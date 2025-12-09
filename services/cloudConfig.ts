@@ -14,8 +14,9 @@
 const getEnv = (key: string, fallback: string) => {
   try {
     // Check for standard process.env (Create React App / Next.js / Vercel)
+    // We check typeof process first to avoid ReferenceErrors in strict browser environments
     // @ts-ignore
-    if (typeof process !== 'undefined' && process.env && process.env[key]) {
+    if (typeof process !== 'undefined' && process && process.env && process.env[key]) {
       // @ts-ignore
       return process.env[key];
     }
@@ -27,6 +28,7 @@ const getEnv = (key: string, fallback: string) => {
     }
   } catch (e) {
     // Ignore errors in restricted environments
+    console.warn("Environment variable access failed:", e);
   }
   return fallback;
 };
@@ -52,5 +54,7 @@ export const firebaseConfig = {
 // If keys are missing, the app stays in "Local Mode" (LocalStorage).
 // If keys are present, the app switches to "Cloud Mode" (Google Cloud).
 export const isCloudConfigured = () => {
-    return firebaseConfig.apiKey.length > 5 && firebaseConfig.projectId.length > 3;
+    // Basic validation to ensure we don't try to initialize with empty strings
+    return firebaseConfig.apiKey && firebaseConfig.apiKey.length > 5 && 
+           firebaseConfig.projectId && firebaseConfig.projectId.length > 3;
 };
