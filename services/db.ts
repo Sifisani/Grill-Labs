@@ -52,6 +52,11 @@ class DatabaseService {
     // Constructor
   }
 
+  // Public getter to check connection mode from UI
+  public get isCloudActive(): boolean {
+      return this.useCloud;
+  }
+
   public async init() {
     if (isCloudConfigured()) {
         try {

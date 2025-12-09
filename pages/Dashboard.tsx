@@ -18,6 +18,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
   const [todaySales, setTodaySales] = useState(0);
   const [tradingStatus, setTradingStatus] = useState<{ status: string; message: string; startTime?: string } | null>(null);
   const [toast, setToast] = useState<{ msg: string, type: 'success' | 'error' } | null>(null);
+  const [isCloud, setIsCloud] = useState(false);
   
   // Chart Filter
   const [chartRange, setChartRange] = useState<'week' | 'month'>('week');
@@ -39,6 +40,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
   const [newBranchLoc, setNewBranchLoc] = useState('');
 
   useEffect(() => {
+    // Check connection type
+    setIsCloud(db.isCloudActive);
+
     if (!user) return;
 
     const loadData = () => {
@@ -351,7 +355,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
       )}
 
       {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
         <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between card-interactive" style={{ animationDelay: '100ms' }}>
           <div>
             <p className="text-sm font-medium text-gray-500">Today's Sales</p>
@@ -374,11 +378,24 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
 
         <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between card-interactive" style={{ animationDelay: '300ms' }}>
           <div>
-            <p className="text-sm font-medium text-gray-500">Businesses Owned</p>
+            <p className="text-sm font-medium text-gray-500">Businesses</p>
             <p className="text-3xl font-bold text-gray-900 mt-1">{businesses.length}</p>
           </div>
           <div className="bg-blue-50 p-3 rounded-full text-blue-600">
             <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
+          </div>
+        </div>
+
+        {/* System Health Card */}
+        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between card-interactive" style={{ animationDelay: '400ms' }}>
+          <div>
+            <p className="text-sm font-medium text-gray-500">System Health</p>
+            <p className={`text-lg font-bold mt-2 uppercase ${isCloud ? 'text-green-600' : 'text-orange-600'}`}>
+                {isCloud ? 'Cloud Connected' : 'Local Mode'}
+            </p>
+          </div>
+          <div className={`p-3 rounded-full ${isCloud ? 'bg-green-50 text-green-600' : 'bg-orange-50 text-orange-600'}`}>
+             <i className={`fas ${isCloud ? 'fa-cloud' : 'fa-database'} text-2xl`}></i>
           </div>
         </div>
       </div>
