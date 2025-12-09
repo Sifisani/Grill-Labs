@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect } from 'react';
 import { db } from '../services/db';
 import { Sale } from '../types';
@@ -87,7 +86,7 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({ selectedButcheryId }
 
   // KPIs
   const totalRevenue = relevantItems.reduce((sum, item) => sum + (item.priceAtSale * item.quantity), 0);
-  const totalCost = relevantItems.reduce((sum, item) => sum + ((item.costPriceAtSale || 0) * item.quantity), 0);
+  const totalCost = relevantItems.reduce((sum, item) => sum + ((item.costPrice || 0) * item.quantity), 0);
   const grossProfit = totalRevenue - totalCost;
   const profitMargin = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
 

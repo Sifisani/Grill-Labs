@@ -19,6 +19,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
   const [tradingStatus, setTradingStatus] = useState<{ status: string; message: string; startTime?: string } | null>(null);
   const [toast, setToast] = useState<{ msg: string, type: 'success' | 'error' } | null>(null);
   const [isCloud, setIsCloud] = useState(false);
+  const [projectId, setProjectId] = useState('');
   
   // Chart Filter
   const [chartRange, setChartRange] = useState<'week' | 'month'>('week');
@@ -42,6 +43,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
   useEffect(() => {
     // Check connection type
     setIsCloud(db.isCloudActive);
+    setProjectId(db.activeProjectId);
 
     if (!user) return;
 
@@ -393,6 +395,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
             <p className={`text-lg font-bold mt-2 uppercase ${isCloud ? 'text-green-600' : 'text-orange-600'}`}>
                 {isCloud ? 'Cloud Connected' : 'Local Mode'}
             </p>
+            {isCloud && (
+                <p className="text-xs text-gray-400 mt-1 font-mono">
+                    Project ID: <span className="text-gray-600 font-bold">{projectId}</span>
+                </p>
+            )}
           </div>
           <div className={`p-3 rounded-full ${isCloud ? 'bg-green-50 text-green-600' : 'bg-orange-50 text-orange-600'}`}>
              <i className={`fas ${isCloud ? 'fa-cloud' : 'fa-database'} text-2xl`}></i>
