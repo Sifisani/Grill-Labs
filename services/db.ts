@@ -1,9 +1,28 @@
+
 import { 
   User, Business, Butchery, InventoryItem, InventoryLog, 
   Sale, Message, TradingHourConfig, LoginResponse, 
   InventoryBatch, CostingMethod, Permission, UserRole,
   AuthState
 } from '../types';
+import { firebaseConfig, isCloudConfigured } from './cloudConfig';
+import { initializeApp } from 'firebase/app';
+import { 
+    getFirestore, collection, addDoc, updateDoc, 
+    doc, onSnapshot, query, where, setDoc 
+} from 'firebase/firestore';
+import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
+
+// Collection Names
+const COLLS = {
+    USERS: 'users',
+    BUSINESSES: 'businesses',
+    BUTCHERIES: 'butcheries',
+    INVENTORY: 'inventory',
+    SALES: 'sales',
+    LOGS: 'logs',
+    MESSAGES: 'messages'
+};
 
 class DatabaseService {
   private cache: {
@@ -25,16 +44,51 @@ class DatabaseService {
   };
 
   private listeners: (() => void)[] = [];
+  private useCloud = false;
+  private db: any = null;
+  private auth: any = null;
 
   constructor() {
     // Constructor
   }
 
   public async init() {
-    this.loadFromStorage();
-    if (this.cache.users.length === 0) {
-        this.seedData();
+    if (isCloudConfigured()) {
+        try {
+            const app = initializeApp(firebaseConfig);
+            this.db = getFirestore(app);
+            this.auth = getAuth(app);
+            this.useCloud = true;
+            console.log("%c[Grill Labs] Connecting to Google Cloud (Firestore)...", "color: #3B82F6");
+            this.connectCloudListeners();
+        } catch (e) {
+            console.error("[Grill Labs] Cloud Connection Failed:", e);
+            console.warn("[Grill Labs] Falling back to LocalStorage.");
+            this.loadFromStorage();
+        }
+    } else {
+        console.log("%c[Grill Labs] Local Mode (No Cloud Config Found)", "color: #F59E0B");
+        this.loadFromStorage();
+        if (this.cache.users.length === 0) {
+            this.seedData();
+        }
     }
+  }
+
+  // --- Hybrid Logic: Cloud Listeners ---
+  private connectCloudListeners() {
+      // Set up real-time listeners for all collections
+      // This populates 'this.cache' automatically when cloud data changes
+      // allowing the UI to remain synchronous (reading from cache)
+      
+      Object.values(COLLS).forEach(collName => {
+          onSnapshot(collection(this.db, collName), (snapshot) => {
+              const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+              // @ts-ignore
+              this.cache[collName] = data;
+              this.notify();
+          });
+      });
   }
 
   private loadFromStorage() {
@@ -49,10 +103,13 @@ class DatabaseService {
   }
 
   private saveToStorage() {
-    try {
-      localStorage.setItem('grill_labs_db', JSON.stringify(this.cache));
-    } catch (e) {
-      console.error('Failed to save DB', e);
+    // Only save to local storage if NOT using cloud
+    if (!this.useCloud) {
+        try {
+            localStorage.setItem('grill_labs_db', JSON.stringify(this.cache));
+        } catch (e) {
+            console.error('Failed to save DB', e);
+        }
     }
   }
 
@@ -64,54 +121,128 @@ class DatabaseService {
   }
 
   public notify() {
-    this.saveToStorage();
+    if (!this.useCloud) this.saveToStorage();
     this.listeners.forEach(l => l());
-  }
-
-  public persist(collection: keyof typeof this.cache, item: any) {
-      this.saveToStorage();
   }
 
   // --- Auth ---
   public verifyToken(token: string): User | null {
+      // Simplistic token check for local, Cloud would use onAuthStateChanged in Context
       const userId = atob(token).split(':')[0];
       return this.cache.users.find(u => u.id === userId) || null;
   }
 
   public async login(email: string, pass: string): Promise<LoginResponse> {
-      const user = this.cache.users.find(u => u.email === email && (u.passwordHash === pass || pass === 'demo123'));
-      if (user) {
-          const token = btoa(`${user.id}:${Date.now()}`);
-          return { success: true, token, user };
+      if (this.useCloud) {
+          try {
+              const cred = await signInWithEmailAndPassword(this.auth, email, pass);
+              // Fetch user role data from Firestore 'users' collection
+              const user = this.cache.users.find(u => u.email === email);
+              if (user) {
+                  const token = btoa(`${user.id}:${Date.now()}`); // Mock token for compatibility
+                  return { success: true, token, user };
+              }
+              return { success: false, error: 'User profile not found in database' };
+          } catch (e: any) {
+              return { success: false, error: e.message };
+          }
+      } else {
+          const user = this.cache.users.find(u => u.email === email && (u.passwordHash === pass || pass === 'demo123'));
+          if (user) {
+              const token = btoa(`${user.id}:${Date.now()}`);
+              return { success: true, token, user };
+          }
+          return { success: false, error: 'Invalid credentials' };
       }
-      return { success: false, error: 'Invalid credentials' };
   }
 
   public async registerOwner(data: any): Promise<LoginResponse> {
-      const existing = this.cache.users.find(u => u.email === data.email);
-      if (existing) return { success: false, error: 'Email already exists' };
-
-      const newUser: User = {
-          id: `u-${Date.now()}`,
+      // Shared User Object
+      const newUserProfile: User = {
+          id: `u-${Date.now()}`, // Will be overwritten by Auth ID in cloud
           email: data.email,
           role: 'owner',
           permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
           createdAt: new Date().toISOString(),
-          passwordHash: data.password
+          passwordHash: this.useCloud ? undefined : data.password
       };
-      this.cache.users.push(newUser);
-      
-      this.createBusiness({
-          name: data.businessName,
-          address: 'Main St, Eswatini',
-          contactNumber: data.phone,
-          ownerId: newUser.id,
-          costingMethod: 'AVCO'
-      });
 
-      this.notify();
-      const token = btoa(`${newUser.id}:${Date.now()}`);
-      return { success: true, token, user: newUser };
+      if (this.useCloud) {
+          try {
+              const cred = await createUserWithEmailAndPassword(this.auth, data.email, data.password);
+              newUserProfile.id = cred.user.uid;
+              
+              // Save Profile
+              await setDoc(doc(this.db, COLLS.USERS, cred.user.uid), newUserProfile);
+              
+              // Create Business
+              await addDoc(collection(this.db, COLLS.BUSINESSES), {
+                  name: data.businessName,
+                  address: 'Main St, Eswatini',
+                  contactNumber: data.phone,
+                  ownerId: cred.user.uid,
+                  costingMethod: 'AVCO'
+              });
+
+              const token = btoa(`${cred.user.uid}:${Date.now()}`);
+              return { success: true, token, user: newUserProfile };
+          } catch (e: any) {
+              return { success: false, error: e.message };
+          }
+      } else {
+          const existing = this.cache.users.find(u => u.email === data.email);
+          if (existing) return { success: false, error: 'Email already exists' };
+
+          this.cache.users.push(newUserProfile);
+          this.createBusiness({
+              name: data.businessName,
+              address: 'Main St, Eswatini',
+              contactNumber: data.phone,
+              ownerId: newUserProfile.id,
+              costingMethod: 'AVCO'
+          });
+
+          this.notify();
+          const token = btoa(`${newUserProfile.id}:${Date.now()}`);
+          return { success: true, token, user: newUserProfile };
+      }
+  }
+
+  // --- CRUD Wrappers (Hybrid) ---
+  // If Cloud: Perform Async Firestore Op. Listeners will update cache automatically.
+  // If Local: Update Cache directly and notify.
+
+  private async write(collectionName: string, data: any, id?: string) {
+      if (this.useCloud) {
+          if (id) {
+              await setDoc(doc(this.db, collectionName, id), data);
+              return { ...data, id };
+          } else {
+              const ref = await addDoc(collection(this.db, collectionName), data);
+              return { ...data, id: ref.id };
+          }
+      } else {
+          const newId = id || `${collectionName.slice(0,3)}-${Date.now()}`;
+          const newItem = { ...data, id: newId };
+          // @ts-ignore
+          this.cache[collectionName].push(newItem);
+          this.notify();
+          return newItem;
+      }
+  }
+
+  private async update(collectionName: string, id: string, data: any) {
+      if (this.useCloud) {
+          await updateDoc(doc(this.db, collectionName, id), data);
+      } else {
+          // @ts-ignore
+          const list = this.cache[collectionName];
+          const idx = list.findIndex((i: any) => i.id === id);
+          if (idx !== -1) {
+              list[idx] = { ...list[idx], ...data };
+              this.notify();
+          }
+      }
   }
 
   // --- Business / Butchery ---
@@ -140,25 +271,23 @@ class DatabaseService {
   }
 
   public createBusiness(data: Omit<Business, 'id'>) {
-      const newBiz: Business = { ...data, id: `biz-${Date.now()}` };
-      this.cache.businesses.push(newBiz);
-      this.notify();
-      return newBiz;
+      this.write(COLLS.BUSINESSES, data);
   }
 
   public createButchery(data: Omit<Butchery, 'id'>) {
-      const newButchery: Butchery = { ...data, id: `br-${Date.now()}` };
-      this.cache.butcheries.push(newButchery);
-      this.notify();
-      return newButchery;
+      this.write(COLLS.BUTCHERIES, data);
   }
 
   public updateBusiness(id: string, updates: Partial<Business>) {
-      const idx = this.cache.businesses.findIndex(b => b.id === id);
-      if (idx !== -1) {
-          this.cache.businesses[idx] = { ...this.cache.businesses[idx], ...updates };
-          this.notify();
-      }
+      this.update(COLLS.BUSINESSES, id, updates);
+  }
+
+  public updateButcheryLayout(butcheryId: string, layout: string[]) {
+      this.update(COLLS.BUTCHERIES, butcheryId, { posLayout: layout });
+  }
+  
+  public updateButcherySettings(butcheryId: string, settings: { gridColumns: number, itemsPerPage: number }) {
+      this.update(COLLS.BUTCHERIES, butcheryId, { posSettings: settings });
   }
 
   public getDefaultTradingHours(): TradingHourConfig[] {
@@ -169,22 +298,6 @@ class DatabaseService {
           openTime: '08:00',
           closeTime: '17:00'
       }));
-  }
-
-  public updateButcheryLayout(butcheryId: string, layout: string[]) {
-      const idx = this.cache.butcheries.findIndex(b => b.id === butcheryId);
-      if (idx !== -1) {
-          this.cache.butcheries[idx].posLayout = layout;
-          this.notify();
-      }
-  }
-  
-  public updateButcherySettings(butcheryId: string, settings: { gridColumns: number, itemsPerPage: number }) {
-      const idx = this.cache.butcheries.findIndex(b => b.id === butcheryId);
-      if (idx !== -1) {
-          this.cache.butcheries[idx].posSettings = settings;
-          this.notify();
-      }
   }
 
   public getTradingStatus(butcheryId: string): { status: string; message: string; startTime?: string } {
@@ -228,16 +341,10 @@ class DatabaseService {
       return this.cache.logs.filter(l => itemIds.includes(l.itemId)).sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }
 
-  public addInventoryItem(item: Omit<InventoryItem, 'id'>, user?: User) {
-      const newItem: InventoryItem = {
-          ...item,
-          id: `item-${Date.now()}-${Math.floor(Math.random() * 1000)}`
-      };
+  public async addInventoryItem(item: Omit<InventoryItem, 'id'>, user?: User) {
+      const newItem = await this.write(COLLS.INVENTORY, item);
       
-      this.cache.inventory.push(newItem);
-      
-      const log: InventoryLog = {
-          id: `log-${Date.now()}`,
+      this.write(COLLS.LOGS, {
           itemId: newItem.id,
           itemName: newItem.name,
           action: 'create',
@@ -246,42 +353,32 @@ class DatabaseService {
           userEmail: user?.email || 'System',
           userRole: user?.role || 'system',
           timestamp: new Date().toISOString()
-      };
-      this.cache.logs.push(log);
-      
-      this.notify();
+      });
       return newItem;
   }
 
   public updateInventoryItem(id: string, changes: Partial<InventoryItem>, user?: User) {
-      const idx = this.cache.inventory.findIndex(i => i.id === id);
-      if (idx !== -1) {
-          const oldItem = this.cache.inventory[idx];
-          const newItem = { ...oldItem, ...changes };
-          this.cache.inventory[idx] = newItem;
+      const item = this.cache.inventory.find(i => i.id === id);
+      if (!item) return;
 
-          const log: InventoryLog = {
-              id: `log-${Date.now()}`,
-              itemId: id,
-              itemName: newItem.name,
-              action: 'edit',
-              changes: changes,
-              userId: user?.id || 'system',
-              userEmail: user?.email || 'System',
-              userRole: user?.role || 'system',
-              timestamp: new Date().toISOString()
-          };
-          this.cache.logs.push(log);
+      this.update(COLLS.INVENTORY, id, changes);
 
-          this.notify();
-      }
+      this.write(COLLS.LOGS, {
+          itemId: id,
+          itemName: item.name,
+          action: 'edit',
+          changes: changes,
+          userId: user?.id || 'system',
+          userEmail: user?.email || 'System',
+          userRole: user?.role || 'system',
+          timestamp: new Date().toISOString()
+      });
   }
 
   public receiveStock(itemId: string, quantityReceived: number, newCostPrice: number, user?: User) {
-      const idx = this.cache.inventory.findIndex(i => i.id === itemId);
-      if (idx === -1) return false;
+      const item = this.cache.inventory.find(i => i.id === itemId);
+      if (!item) return false;
 
-      const item = this.cache.inventory[idx];
       const butchery = this.getButcheryById(item.butcheryId);
       const business = this.getBusinessById(butchery?.businessId || '');
       const method: CostingMethod = business?.costingMethod || 'AVCO';
@@ -302,10 +399,8 @@ class DatabaseService {
           }
           
           updatedCostPrice = Math.round(updatedCostPrice * 100) / 100;
-          
           updatedItem.currentStockLevel += quantityReceived;
           updatedItem.costPrice = updatedCostPrice;
-      
       } else {
           const newBatch: InventoryBatch = {
               id: `batch-${Date.now()}`,
@@ -313,11 +408,9 @@ class DatabaseService {
               quantity: quantityReceived,
               costPrice: newCostPrice
           };
-          
           const existingBatches = item.batches || [];
           updatedItem.batches = [...existingBatches, newBatch];
           updatedItem.currentStockLevel += quantityReceived;
-
           if (item.currentStockLevel <= 0) {
               updatedItem.costPrice = newCostPrice;
           }
@@ -327,8 +420,9 @@ class DatabaseService {
       updatedItem.lastUpdatedBy = user?.email || 'System';
       updatedItem.lastUpdatedRole = user?.role || 'system';
 
-      const changeLog: InventoryLog = {
-          id: Date.now().toString(),
+      this.update(COLLS.INVENTORY, itemId, updatedItem);
+
+      this.write(COLLS.LOGS, {
           itemId: itemId,
           itemName: item.name,
           action: 'receive_stock',
@@ -337,32 +431,22 @@ class DatabaseService {
           userEmail: user?.email || 'System',
           userRole: user?.role || 'system',
           timestamp
-      };
-      
-      this.cache.logs.push(changeLog);
-
-      this.cache.inventory[idx] = updatedItem;
-      this.notify();
+      });
       return true;
     }
 
   public deleteInventoryBatch(itemId: string, batchId: string, user?: User) {
-      const idx = this.cache.inventory.findIndex(i => i.id === itemId);
-      if (idx === -1) return false;
-
-      const item = this.cache.inventory[idx];
-      if (!item.batches) return false;
+      const item = this.cache.inventory.find(i => i.id === itemId);
+      if (!item || !item.batches) return false;
 
       const batchIndex = item.batches.findIndex(b => b.id === batchId);
       if (batchIndex === -1) return false;
 
       const batchToRemove = item.batches[batchIndex];
       const updatedBatches = item.batches.filter(b => b.id !== batchId);
-      
       const newStockLevel = Math.max(0, item.currentStockLevel - batchToRemove.quantity);
 
-      const updatedItem = {
-          ...item,
+      const updates = {
           batches: updatedBatches,
           currentStockLevel: newStockLevel,
           lastUpdatedAt: new Date().toISOString(),
@@ -370,8 +454,9 @@ class DatabaseService {
           lastUpdatedRole: user?.role || 'system'
       };
 
-      const changeLog: InventoryLog = {
-          id: Date.now().toString(),
+      this.update(COLLS.INVENTORY, itemId, updates);
+
+      this.write(COLLS.LOGS, {
           itemId: itemId,
           itemName: item.name,
           action: 'edit', 
@@ -381,11 +466,7 @@ class DatabaseService {
           userEmail: user?.email || 'System',
           userRole: user?.role || 'system',
           timestamp: new Date().toISOString()
-      };
-
-      this.cache.logs.push(changeLog);
-      this.cache.inventory[idx] = updatedItem;
-      this.notify();
+      });
       return true;
     }
   
@@ -406,16 +487,15 @@ class DatabaseService {
 
   // --- Sales ---
   public createSale(data: Omit<Sale, 'id' | 'timestamp'>) {
-      const sale: Sale = {
+      const saleData = {
           ...data,
-          id: `sale-${Date.now()}`,
           timestamp: new Date().toISOString()
       };
       
+      // Update inventory first
       data.items.forEach(saleItem => {
-          const invIdx = this.cache.inventory.findIndex(i => i.id === saleItem.inventoryItemId);
-          if (invIdx !== -1) {
-              const invItem = this.cache.inventory[invIdx];
+          const invItem = this.cache.inventory.find(i => i.id === saleItem.inventoryItemId);
+          if (invItem) {
               let updatedBatches = invItem.batches;
               if (invItem.batches && invItem.batches.length > 0) {
                   let remainingQtyToDeduct = saleItem.quantity;
@@ -432,17 +512,14 @@ class DatabaseService {
                   }).filter(b => b.quantity > 0);
               }
 
-              this.cache.inventory[invIdx] = {
-                  ...invItem,
+              this.update(COLLS.INVENTORY, invItem.id, {
                   currentStockLevel: invItem.currentStockLevel - saleItem.quantity,
                   batches: updatedBatches
-              };
+              });
           }
       });
 
-      this.cache.sales.push(sale);
-      this.notify();
-      return sale;
+      this.write(COLLS.SALES, saleData);
   }
 
   public getSales(butcheryId: string, startDate?: string): Sale[] {
@@ -492,22 +569,19 @@ class DatabaseService {
   }
 
   public createUser(userData: Partial<User>) {
+      // In cloud mode, creating a user usually requires Cloud Functions to avoid exposing admin auth
+      // For this demo, we'll assume we can write to the 'users' collection
       const newUser = {
           ...userData,
-          id: `u-${Date.now()}`,
           createdAt: new Date().toISOString()
-      } as User;
-      this.cache.users.push(newUser);
-      this.notify();
-      return newUser;
+      };
+      // Note: Actual Auth User creation in Firebase is separate from the User Profile doc.
+      // In a real app, you'd use a Cloud Function triggered by this write.
+      this.write(COLLS.USERS, newUser);
   }
 
   public updateUser(id: string, updates: Partial<User>) {
-      const idx = this.cache.users.findIndex(u => u.id === id);
-      if (idx !== -1) {
-          this.cache.users[idx] = { ...this.cache.users[idx], ...updates };
-          this.notify();
-      }
+      this.update(COLLS.USERS, id, updates);
   }
 
   // --- Messages ---
@@ -516,16 +590,11 @@ class DatabaseService {
   }
 
   public markMessageRead(id: string) {
-      const msg = this.cache.messages.find(m => m.id === id);
-      if (msg) {
-          msg.isRead = true;
-          this.notify();
-      }
+      this.update(COLLS.MESSAGES, id, { isRead: true });
   }
   
   public sendSupportMessage(user: User, subject: string, content: string) {
-      const msg: Message = {
-          id: `msg-${Date.now()}`,
+      this.write(COLLS.MESSAGES, {
           sender: 'user',
           userId: user.id,
           userEmail: user.email,
@@ -534,12 +603,11 @@ class DatabaseService {
           type: 'support_ticket',
           timestamp: new Date().toISOString(),
           isRead: false
-      };
-      this.cache.messages.push(msg);
+      });
       
+      // Auto-reply
       setTimeout(() => {
-          this.cache.messages.push({
-              id: `msg-${Date.now() + 1}`,
+          this.write(COLLS.MESSAGES, {
               sender: 'system',
               userId: user.id,
               subject: `Re: ${subject}`,
@@ -548,10 +616,7 @@ class DatabaseService {
               timestamp: new Date().toISOString(),
               isRead: false
           });
-          this.notify();
       }, 2000);
-      
-      this.notify();
   }
 
   public broadcastMessage(sender: User, subject: string, content: string, targetGroup: any, scheduledDate?: string) {
@@ -574,14 +639,12 @@ class DatabaseService {
      };
 
      recipients.forEach(r => {
-         this.cache.messages.push({
+         this.write(COLLS.MESSAGES, {
              ...baseMsg,
-             id: `msg-${Date.now()}-${r.id}`,
              userId: r.id
-         } as Message);
+         });
      });
 
-     this.notify();
      return { recipientCount: recipients.length };
   }
 
@@ -595,6 +658,9 @@ class DatabaseService {
   }
 
   private seedData() {
+      // Only seed in Local Mode
+      if (this.useCloud) return;
+
       const ownerId = 'u-owner-1';
       
       // 1. Create Users

@@ -174,9 +174,12 @@ export const Login: React.FC<LoginProps> = ({ onBack }) => {
                   </div>
                </div>
 
-               <div className="mt-6 text-center">
-                  <p className="text-xs text-gray-400">
-                    &copy; {new Date().getFullYear()} EGROGEN STUDIOS.
+               <div className="mt-6 text-center border-t border-gray-100 pt-4 flex flex-col items-center gap-1">
+                  <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+                    v2.1 Beta Release
+                  </span>
+                  <p className="text-xs text-gray-300">
+                    &copy; {new Date().getFullYear()} EGROGEN STUDIOS
                   </p>
                </div>
            </div>
