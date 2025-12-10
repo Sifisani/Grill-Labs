@@ -244,9 +244,13 @@ class DatabaseService {
           email: data.email,
           role: 'owner',
           permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
-          createdAt: new Date().toISOString(),
-          passwordHash: this.useCloud ? undefined : data.password
+          createdAt: new Date().toISOString()
       };
+
+      // Only add passwordHash for local mode. Cloud mode uses Firebase Auth.
+      if (!this.useCloud) {
+          newUserProfile.passwordHash = data.password;
+      }
 
       if (this.useCloud) {
           try {
