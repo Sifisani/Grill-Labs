@@ -64,7 +64,8 @@ export const UserManagement: React.FC = () => {
     } else {
         db.createUser({
           email: email,
-          passwordHash: password,
+          // Only include passwordHash if a password was actually typed
+          ...(password ? { passwordHash: password } : {}),
           role: selectedRole,
           permissions: permissions
         });

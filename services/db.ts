@@ -142,6 +142,17 @@ class DatabaseService {
       return ['pos_access', 'inventory_view'];
   }
 
+  // --- Helper: Sanitize for Firestore ---
+  private sanitize(data: any) {
+      // Removes undefined fields to prevent Firestore errors
+      if (!data || typeof data !== 'object') return data;
+      const clean = { ...data };
+      Object.keys(clean).forEach(key => {
+          if (clean[key] === undefined) delete clean[key];
+      });
+      return clean;
+  }
+
   // --- Auth ---
   public verifyToken(token: string): User | null {
       try {
@@ -257,8 +268,12 @@ class DatabaseService {
               const cred = await createUserWithEmailAndPassword(this.auth, data.email, data.password);
               newUserProfile.id = cred.user.uid;
               
+              // CRITICAL FIX: Destructure passwordHash out to ensure it is NEVER sent to Firestore
+              // even if it is undefined. Firestore rejects undefined values.
+              const { passwordHash, ...firestoreProfile } = newUserProfile;
+              
               // Save Profile
-              await setDoc(doc(this.db, COLLS.USERS, cred.user.uid), newUserProfile);
+              await setDoc(doc(this.db, COLLS.USERS, cred.user.uid), firestoreProfile);
               
               // Create Business
               await addDoc(collection(this.db, COLLS.BUSINESSES), {
@@ -299,12 +314,13 @@ class DatabaseService {
 
   private async write(collectionName: string, data: any, id?: string) {
       if (this.useCloud) {
+          const cleanData = this.sanitize(data);
           if (id) {
-              await setDoc(doc(this.db, collectionName, id), data);
-              return { ...data, id };
+              await setDoc(doc(this.db, collectionName, id), cleanData);
+              return { ...cleanData, id };
           } else {
-              const ref = await addDoc(collection(this.db, collectionName), data);
-              return { ...data, id: ref.id };
+              const ref = await addDoc(collection(this.db, collectionName), cleanData);
+              return { ...cleanData, id: ref.id };
           }
       } else {
           const newId = id || `${collectionName.slice(0,3)}-${Date.now()}`;
@@ -318,7 +334,8 @@ class DatabaseService {
 
   private async update(collectionName: string, id: string, data: any) {
       if (this.useCloud) {
-          await updateDoc(doc(this.db, collectionName, id), data);
+          const cleanData = this.sanitize(data);
+          await updateDoc(doc(this.db, collectionName, id), cleanData);
       } else {
           // @ts-ignore
           const list = this.cache[collectionName];
