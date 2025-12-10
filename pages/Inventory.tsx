@@ -108,15 +108,27 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
         if (size) itemName += ` - ${size}`;
     }
 
+    const stock = Number(formData.get('stock'));
+    const price = Number(formData.get('price'));
+    const cost = Number(formData.get('cost'));
+    const min = Number(formData.get('min'));
+    const max = Number(formData.get('max'));
+
+    // Validation
+    if (stock < 0 || price < 0 || cost < 0 || min < 0 || max < 0) {
+        setToast({ msg: 'Values cannot be negative.', type: 'error' });
+        return;
+    }
+
     db.addInventoryItem({
       butcheryId: selectedButcheryId,
       name: itemName,
       type: type,
-      currentStockLevel: Number(formData.get('stock')),
-      pricePerUnit: Number(formData.get('price')),
-      costPrice: Number(formData.get('cost')),
-      minStockLevel: Number(formData.get('min')),
-      maxStockLevel: Number(formData.get('max')),
+      currentStockLevel: stock,
+      pricePerUnit: price,
+      costPrice: cost,
+      minStockLevel: min,
+      maxStockLevel: max,
       supplierInfo: formData.get('supplier') as string,
       unitOfMeasure: unit
     }, user); 
@@ -167,6 +179,15 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
     }, user); 
     setEditingId(null);
     setToast({ msg: 'Item updated', type: 'success' });
+  };
+
+  const handleDeleteItem = (id: string) => {
+      if(!user) return;
+      if (confirm("Are you sure you want to delete this item? This action cannot be undone and will remove all stock records.")) {
+          db.deleteInventoryItem(id, user);
+          setEditingId(null);
+          setToast({ msg: 'Item deleted successfully', type: 'success' });
+      }
   };
 
   const handleDeleteBatch = (item: InventoryItem, batchId: string) => {
@@ -226,6 +247,10 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
                                           <span className="px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-purple-100 text-purple-800">
                                               Restock
                                           </span>
+                                      ) : log.action === 'delete' ? (
+                                           <span className="px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">
+                                              Deleted
+                                          </span>
                                       ) : (
                                           <span className="px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-blue-100 text-blue-800">
                                               Updated
@@ -242,6 +267,8 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
                                                   Received: +{log.details.quantityReceived} @ R{log.details.newCostPrice}<br/>
                                                   Method: {log.details.method} | New Total: {log.details.newTotalQty.toFixed(2)}
                                               </div>
+                                          ) : log.action === 'delete' ? (
+                                              <div>Item removed from inventory</div>
                                           ) : log.changes ? (
                                               Object.entries(log.changes).map(([key, val]) => (
                                                   <div key={key} className="flex gap-1">
@@ -470,7 +497,8 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
                             {isEditing ? (
                               <div className="flex justify-end gap-2">
                                 <button onClick={() => saveEdit(item.id)} className="text-green-600 hover:underline text-sm font-bold">Save</button>
-                                <button onClick={() => setEditingId(null)} className="text-gray-400 hover:underline text-sm">Cancel</button>
+                                <button onClick={() => handleDeleteItem(item.id)} className="text-red-500 hover:underline text-sm font-bold ml-1">Delete</button>
+                                <button onClick={() => setEditingId(null)} className="text-gray-400 hover:underline text-sm ml-1">Cancel</button>
                               </div>
                             ) : (
                               <div className="flex items-center justify-end gap-2">
@@ -574,7 +602,8 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
                                 {isEditing ? (
                                     <div className="flex gap-3 w-full">
                                         <button onClick={() => setEditingId(null)} className="flex-1 py-2 text-gray-500 bg-gray-100 rounded-lg font-bold text-sm">Cancel</button>
-                                        <button onClick={() => saveEdit(item.id)} className="flex-1 py-2 text-white bg-green-600 rounded-lg font-bold text-sm shadow">Save Changes</button>
+                                        <button onClick={() => handleDeleteItem(item.id)} className="flex-1 py-2 text-red-600 bg-red-50 border border-red-100 rounded-lg font-bold text-sm">Delete</button>
+                                        <button onClick={() => saveEdit(item.id)} className="flex-1 py-2 text-white bg-green-600 rounded-lg font-bold text-sm shadow">Save</button>
                                     </div>
                                 ) : (
                                     <div className="flex gap-2 w-full">
@@ -847,31 +876,31 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
                      <label className="block text-sm font-medium text-gray-700 mb-1">
                         Current Stock {addItemCategory === 'grocery' ? '(Units)' : '(kg)'}
                      </label>
-                     <input name="stock" type="number" step={addItemCategory === 'grocery' ? "1" : "0.01"} required className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none" />
+                     <input name="stock" type="number" min="0" step={addItemCategory === 'grocery' ? "1" : "0.01"} required className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none" />
                   </div>
                   <div>
                      <label className="block text-sm font-medium text-gray-700 mb-1">
                         Max Capacity {addItemCategory === 'grocery' ? '(Units)' : '(kg)'}
                      </label>
-                     <input name="max" type="number" step={addItemCategory === 'grocery' ? "1" : "0.01"} required className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none" />
+                     <input name="max" type="number" min="0" step={addItemCategory === 'grocery' ? "1" : "0.01"} required className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none" />
                   </div>
                   <div>
                      <label className="block text-sm font-medium text-gray-700 mb-1">
                         Min Alert Level {addItemCategory === 'grocery' ? '(Units)' : '(kg)'}
                      </label>
-                     <input name="min" type="number" step={addItemCategory === 'grocery' ? "1" : "0.01"} required className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none" />
+                     <input name="min" type="number" min="0" step={addItemCategory === 'grocery' ? "1" : "0.01"} required className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none" />
                   </div>
                   <div>
                      <label className="block text-sm font-medium text-gray-700 mb-1">
                         Cost Price (R)
                      </label>
-                     <input name="cost" type="number" step="0.01" required className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none" />
+                     <input name="cost" type="number" min="0" step="0.01" required className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none" />
                   </div>
                   <div>
                      <label className="block text-sm font-medium text-gray-700 mb-1">
                         Selling Price (R)
                      </label>
-                     <input name="price" type="number" step="0.01" required className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none" />
+                     <input name="price" type="number" min="0" step="0.01" required className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none" />
                   </div>
                   
                   <div className="col-span-1 md:col-span-2 flex justify-end gap-3 mt-4">

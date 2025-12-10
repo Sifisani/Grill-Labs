@@ -9,7 +9,7 @@ export const UserManagement: React.FC = () => {
   const { user: currentUser } = useContext(AuthContext);
   const [users, setUsers] = useState<User[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [toast, setToast] = useState<{ msg: string, type: 'success' } | null>(null);
+  const [toast, setToast] = useState<{ msg: string, type: 'success' | 'error' } | null>(null);
 
   // Form State
   const [editingUser, setEditingUser] = useState<User | null>(null);
@@ -18,7 +18,7 @@ export const UserManagement: React.FC = () => {
 
   useEffect(() => {
     setUsers(db.getUsers());
-  }, [isModalOpen]); 
+  }, [isModalOpen, toast]); // Refresh on toast (after delete)
 
   // Defaults based on role only if NOT editing
   useEffect(() => {
@@ -74,6 +74,17 @@ export const UserManagement: React.FC = () => {
     setIsModalOpen(false);
   };
 
+  const handleDeleteUser = (userToDelete: User) => {
+      if (currentUser?.id === userToDelete.id) {
+          setToast({ msg: "You cannot delete your own account.", type: 'error' });
+          return;
+      }
+      if (confirm(`Are you sure you want to delete user ${userToDelete.email}?`)) {
+          db.deleteUser(userToDelete.id);
+          setToast({ msg: 'User deleted successfully', type: 'success' });
+      }
+  };
+
   const togglePermission = (perm: Permission) => {
     setPermissions(prev => 
       prev.includes(perm) 
@@ -101,7 +112,7 @@ export const UserManagement: React.FC = () => {
 
   return (
     <div>
-      {toast && <Toast message={toast.msg} type="success" onClose={() => setToast(null)} />}
+      {toast && <Toast message={toast.msg} type={toast.type || 'success'} onClose={() => setToast(null)} />}
       
       <div className="flex justify-between items-center mb-6 animate-pop">
         <div>
@@ -200,7 +211,7 @@ export const UserManagement: React.FC = () => {
                 <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase tracking-wider">Email</th>
                 <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase tracking-wider">Role</th>
                 <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase tracking-wider">Permissions</th>
-                <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase tracking-wider">Actions</th>
+                <th className="px-6 py-4 text-xs font-bold text-gray-500 uppercase tracking-wider text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -228,12 +239,18 @@ export const UserManagement: React.FC = () => {
                       ))}
                     </div>
                   </td>
-                  <td className="px-6 py-4 align-top">
+                  <td className="px-6 py-4 align-top text-right">
                      <button 
                         onClick={() => handleOpenModal(u)}
-                        className="btn-interactive text-sm font-medium text-primary-600 hover:text-primary-800 bg-primary-50 px-3 py-1 rounded"
+                        className="btn-interactive text-sm font-medium text-primary-600 hover:text-primary-800 bg-primary-50 px-3 py-1 rounded mr-2"
                      >
                         Edit
+                     </button>
+                     <button 
+                        onClick={() => handleDeleteUser(u)}
+                        className="btn-interactive text-sm font-medium text-red-600 hover:text-red-800 bg-red-50 px-3 py-1 rounded"
+                     >
+                        Delete
                      </button>
                   </td>
                 </tr>

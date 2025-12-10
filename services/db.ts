@@ -8,7 +8,7 @@ import {
 import { firebaseConfig, isCloudConfigured } from './cloudConfig';
 import { initializeApp } from 'firebase/app';
 import { 
-    getFirestore, collection, addDoc, updateDoc, 
+    getFirestore, collection, addDoc, updateDoc, deleteDoc,
     doc, onSnapshot, query, where, setDoc 
 } from 'firebase/firestore';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
@@ -269,7 +269,6 @@ class DatabaseService {
               newUserProfile.id = cred.user.uid;
               
               // CRITICAL FIX: Destructure passwordHash out to ensure it is NEVER sent to Firestore
-              // even if it is undefined. Firestore rejects undefined values.
               const { passwordHash, ...firestoreProfile } = newUserProfile;
               
               // Save Profile
@@ -309,8 +308,6 @@ class DatabaseService {
   }
 
   // --- CRUD Wrappers (Hybrid) ---
-  // If Cloud: Perform Async Firestore Op. Listeners will update cache automatically.
-  // If Local: Update Cache directly and notify.
 
   private async write(collectionName: string, data: any, id?: string) {
       if (this.useCloud) {
@@ -344,6 +341,16 @@ class DatabaseService {
               list[idx] = { ...list[idx], ...data };
               this.notify();
           }
+      }
+  }
+
+  private async delete(collectionName: string, id: string) {
+      if (this.useCloud) {
+          await deleteDoc(doc(this.db, collectionName, id));
+      } else {
+          // @ts-ignore
+          this.cache[collectionName] = this.cache[collectionName].filter((i: any) => i.id !== id);
+          this.notify();
       }
   }
 
@@ -475,6 +482,24 @@ class DatabaseService {
           userRole: user?.role || 'system',
           timestamp: new Date().toISOString()
       });
+  }
+
+  public deleteInventoryItem(id: string, user?: User) {
+      const item = this.cache.inventory.find(i => i.id === id);
+      if(item) {
+          this.delete(COLLS.INVENTORY, id);
+          // Log it
+           this.write(COLLS.LOGS, {
+              itemId: id,
+              itemName: item.name,
+              action: 'delete',
+              details: { reason: 'Item Deleted' },
+              userId: user?.id || 'system',
+              userEmail: user?.email || 'System',
+              userRole: user?.role || 'system',
+              timestamp: new Date().toISOString()
+          });
+      }
   }
 
   public receiveStock(itemId: string, quantityReceived: number, newCostPrice: number, user?: User) {
@@ -684,6 +709,10 @@ class DatabaseService {
 
   public updateUser(id: string, updates: Partial<User>) {
       this.update(COLLS.USERS, id, updates);
+  }
+
+  public deleteUser(id: string) {
+      this.delete(COLLS.USERS, id);
   }
 
   // --- Messages ---

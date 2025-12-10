@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect, useContext } from 'react';
 import { db } from '../services/db';
 import { InventoryItem, Butchery } from '../types';
@@ -557,20 +558,21 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
           >
             {displayedItems.map((item, idx) => {
               const unitLabel = item.unitOfMeasure === 'unit' ? 'ea' : 'kg';
+              const isOutOfStock = item.currentStockLevel <= 0;
               return (
                 <button 
                   key={item.id}
                   onClick={() => addToCart(item)}
-                  disabled={tradingStatus?.status === 'closed'}
+                  disabled={tradingStatus?.status === 'closed' || isOutOfStock}
                   style={{ animationDelay: `${idx * 30}ms` }}
-                  className="text-left bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex flex-col h-32 justify-between animate-pop group disabled:opacity-50 disabled:cursor-not-allowed transform transition-all active:scale-95 active:ring-2 active:ring-primary-500 hover:shadow-md hover:border-primary-200 relative overflow-hidden"
+                  className={`text-left bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex flex-col h-32 justify-between animate-pop group disabled:cursor-not-allowed transform transition-all active:scale-95 active:ring-2 active:ring-primary-500 hover:shadow-md hover:border-primary-200 relative overflow-hidden ${isOutOfStock ? 'opacity-60 bg-gray-50' : ''}`}
                 >
                   <div className="absolute top-0 right-0 w-16 h-16 bg-gradient-to-bl from-primary-50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none rounded-tr-xl"></div>
                   
                   <div className="flex justify-between items-start w-full relative z-10">
                      <span className="text-[10px] font-bold uppercase text-primary-700 bg-primary-50 px-2 py-0.5 rounded-full">{item.type}</span>
-                     <span className={`text-xs font-bold ${item.currentStockLevel < 5 ? 'text-red-500' : 'text-gray-400'}`}>
-                        {item.currentStockLevel}{item.unitOfMeasure === 'unit' ? '' : 'kg'}
+                     <span className={`text-xs font-bold ${item.currentStockLevel <= 0 ? 'text-red-500' : item.currentStockLevel < 5 ? 'text-orange-500' : 'text-gray-400'}`}>
+                        {item.currentStockLevel <= 0 ? 'OUT OF STOCK' : `${item.currentStockLevel}${item.unitOfMeasure === 'unit' ? '' : 'kg'}`}
                      </span>
                   </div>
                   <h3 className="font-bold text-gray-900 group-hover:text-primary-700 transition-colors line-clamp-2 leading-tight relative z-10">{item.name}</h3>

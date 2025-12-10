@@ -79,7 +79,7 @@ export interface InventoryLog {
   id: string;
   itemId: string;
   itemName?: string; // Snapshot of name at time of log
-  action: 'create' | 'edit' | 'receive_stock';
+  action: 'create' | 'edit' | 'receive_stock' | 'delete';
   changes?: Partial<InventoryItem>; // The updates applied
   details?: any; // Full item details or batch details
   userId: string;

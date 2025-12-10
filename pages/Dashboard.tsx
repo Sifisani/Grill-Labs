@@ -51,6 +51,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
       // Load Business Structure
       const bizList = db.getBusinesses(user.id);
       setBusinesses(bizList);
+      
+      // Auto-select business for branch creation form if none selected
+      if (!selectedBizForBranch && bizList.length > 0) {
+          setSelectedBizForBranch(bizList[0].id);
+      }
 
       if (selectedButcheryId) {
         // Trading Status
@@ -118,6 +123,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
 
   const handleCreateBranch = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedBizForBranch) return; // Prevention
     db.createButchery({ name: newBranchName, location: newBranchLoc, businessId: selectedBizForBranch });
     setShowBranchForm(false);
     setNewBranchName(''); setNewBranchLoc('');
