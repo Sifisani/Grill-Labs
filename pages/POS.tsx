@@ -7,6 +7,7 @@ import { Toast } from '../components/Toast';
 
 interface POSProps {
   selectedButcheryId: string;
+  onSelectButchery?: (id: string) => void;
 }
 
 interface CartItem extends InventoryItem {
@@ -66,7 +67,7 @@ const QuantityInput = ({
   );
 };
 
-export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
+export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }) => {
   const { user } = useContext(AuthContext);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -82,6 +83,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
 
   // Customization State
   const [currentButchery, setCurrentButchery] = useState<Butchery | undefined>(undefined);
+  const [availableButcheries, setAvailableButcheries] = useState<Butchery[]>([]);
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
   const [customLayout, setCustomLayout] = useState<string[]>([]); 
   
@@ -96,12 +98,22 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
   const [eodReport, setEodReport] = useState<{ totalRevenue: number, cashSales: number, cardSales: number, transactionCount: number } | null>(null);
   const [isSendingReport, setIsSendingReport] = useState(false);
 
+  // Emergency Override State
+  const [forceOpen, setForceOpen] = useState(false);
+
   useEffect(() => {
     const load = () => {
       setInventory(db.getInventory(selectedButcheryId));
       setTradingStatus(db.getTradingStatus(selectedButcheryId));
       const butchery = db.getButcheryById(selectedButcheryId);
       setCurrentButchery(butchery);
+      
+      if (user) {
+          setAvailableButcheries(db.getAllButcheriesForUser(user));
+      }
+      
+      // Reset force open when butchery changes
+      setForceOpen(false);
       
       if (butchery?.posSettings) {
           setGridColumns(butchery.posSettings.gridColumns);
@@ -114,7 +126,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
     load();
     const unsub = db.subscribe(load);
     return unsub;
-  }, [selectedButcheryId]);
+  }, [selectedButcheryId, user]);
 
   const total = cart.reduce((acc, item) => acc + (item.pricePerUnit * item.qty), 0);
 
@@ -126,9 +138,18 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
     }
   }, [paymentMethod, total]);
 
+  // Determine if system is effectively closed
+  const isSystemClosed = tradingStatus?.status === 'closed';
+  const isBranchMissing = tradingStatus?.message === 'Branch not found';
+  const canOverride = user?.role === 'owner' || user?.role === 'manager';
+  
+  // The UI is blocked if: System says closed AND we haven't forced it open
+  // BUT: If branch is missing, we ALWAYS block (can't sell without inventory source)
+  const isBlocked = (isSystemClosed && !forceOpen) || isBranchMissing;
+
   const addToCart = (item: InventoryItem) => {
-    if (tradingStatus?.status === 'closed') {
-       setToast({ msg: 'Sales are closed for the day.', type: 'error' });
+    if (isBlocked) {
+       setToast({ msg: isBranchMissing ? 'Select a branch first.' : 'Sales are closed.', type: 'error' });
        return;
     }
 
@@ -173,7 +194,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
   const handleCheckout = () => {
     if (!user) return;
     if (cart.length === 0) return;
-    if (tradingStatus?.status === 'closed') {
+    if (isBlocked) {
         setToast({ msg: 'Sales are closed.', type: 'error' });
         return;
     }
@@ -459,7 +480,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
 
           <button 
             onClick={handleCheckout}
-            disabled={cart.length === 0 || tradingStatus?.status === 'closed'}
+            disabled={cart.length === 0 || isBlocked}
             className="btn-interactive w-full bg-gradient-to-r from-primary-600 to-primary-500 text-white py-4 rounded-xl font-bold text-lg shadow-lg shadow-primary-500/30 hover:shadow-primary-600/50 hover:-translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none"
           >
             Complete Sale
@@ -473,14 +494,56 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
       {/* Closed Overlay */}
-      {tradingStatus?.status === 'closed' && (
+      {isBlocked && (
         <div className="absolute inset-0 z-20 bg-gray-100 bg-opacity-80 backdrop-blur-sm flex flex-col items-center justify-center rounded-xl border border-red-200 animate-[fadeIn_0.5s]">
             <div className="bg-white p-8 rounded-2xl shadow-2xl text-center max-w-md border-t-4 border-red-500 animate-pop">
-                <div className="w-20 h-20 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-6">
-                   <i className="fas fa-lock text-3xl text-red-600"></i>
-                </div>
-                <h2 className="text-2xl font-bold text-gray-900 mb-2">Sales Closed</h2>
-                <p className="text-gray-500">{tradingStatus.message}</p>
+                {isBranchMissing ? (
+                    <>
+                        <div className="w-20 h-20 bg-orange-100 rounded-full flex items-center justify-center mx-auto mb-6">
+                           <i className="fas fa-store-slash text-3xl text-orange-600"></i>
+                        </div>
+                        <h2 className="text-2xl font-bold text-gray-900 mb-2">No Branch Selected</h2>
+                        <p className="text-gray-500 mb-4">Please select a butchery branch to start selling.</p>
+                        
+                        {onSelectButchery && availableButcheries.length > 0 && (
+                            <div className="mt-4 w-full">
+                                <select 
+                                    className="w-full bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-primary-500 focus:border-primary-500 block p-2.5 font-bold"
+                                    onChange={(e) => onSelectButchery(e.target.value)}
+                                    value={selectedButcheryId || ""}
+                                >
+                                    <option value="" disabled>Select a branch...</option>
+                                    {availableButcheries.map(b => (
+                                        <option key={b.id} value={b.id}>{b.name}</option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+                        {availableButcheries.length === 0 && (
+                            <p className="text-xs text-red-500 font-bold mt-2">No branches available. Ask an owner to create one.</p>
+                        )}
+                    </>
+                ) : (
+                    <>
+                        <div className="w-20 h-20 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-6">
+                           <i className="fas fa-lock text-3xl text-red-600"></i>
+                        </div>
+                        <h2 className="text-2xl font-bold text-gray-900 mb-2">Sales Closed</h2>
+                        <p className="text-gray-500 mb-4">{tradingStatus?.message || 'Current time is outside trading hours'}</p>
+                        <div className="bg-gray-50 p-2 rounded text-xs text-gray-400 font-mono mb-6">
+                            System Time: {new Date().toLocaleTimeString()}
+                        </div>
+                        
+                        {canOverride && (
+                            <button 
+                                onClick={() => setForceOpen(true)}
+                                className="w-full btn-interactive bg-red-600 text-white px-6 py-3 rounded-xl font-bold shadow-lg hover:bg-red-700 flex items-center justify-center gap-2"
+                            >
+                                <i className="fas fa-unlock"></i> Force Open (Manager Override)
+                            </button>
+                        )}
+                    </>
+                )}
             </div>
         </div>
       )}
@@ -532,7 +595,13 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
                   </button>
               )}
 
-              {tradingStatus?.status?.toLowerCase() === 'open' && (
+              {forceOpen ? (
+                   <div className="bg-red-100 text-red-800 px-4 py-2 rounded-full text-sm font-bold flex items-center animate-pulse ml-2">
+                        <i className="fas fa-exclamation-circle mr-2"></i>
+                        <span className="hidden sm:inline">Override Active</span>
+                        <span className="sm:hidden">Override</span>
+                    </div>
+              ) : tradingStatus?.status?.toLowerCase() === 'open' && (
                 <div className="bg-green-100 text-green-800 px-4 py-2 rounded-full text-sm font-bold flex items-center animate-pulse ml-2">
                     <span className="w-2 h-2 bg-green-600 rounded-full mr-2"></span>
                     <span className="hidden sm:inline">Sales Open</span>
@@ -563,7 +632,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
                 <button 
                   key={item.id}
                   onClick={() => addToCart(item)}
-                  disabled={tradingStatus?.status === 'closed' || isOutOfStock}
+                  disabled={isBlocked || isOutOfStock}
                   style={{ animationDelay: `${idx * 30}ms` }}
                   className={`text-left bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex flex-col h-32 justify-between animate-pop group disabled:cursor-not-allowed transform transition-all active:scale-95 active:ring-2 active:ring-primary-500 hover:shadow-md hover:border-primary-200 relative overflow-hidden ${isOutOfStock ? 'opacity-60 bg-gray-50' : ''}`}
                 >
@@ -692,7 +761,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
           </div>
       )}
 
-      {/* Confirmation Modal (Retained as is, just wrapped in fragment if needed, but keeping full code) */}
+      {/* Confirmation Modal */}
       {showConfirmModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4 animate-[fadeIn_0.2s_ease-out]">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden animate-pop">
@@ -759,7 +828,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
         </div>
       )}
 
-      {/* Grid Customization Modal (Retained) */}
+      {/* Grid Customization Modal */}
       {isCustomizeOpen && (
           <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-[60] p-4 animate-[fadeIn_0.2s_ease-out]">
               <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl h-[80vh] flex flex-col overflow-hidden animate-pop">
@@ -883,7 +952,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
                       </div>
                   ) : (
                       <div className="flex-1 p-8 bg-gray-50 flex flex-col gap-8">
-                          {/* Display Settings UI (Retained) */}
+                          {/* Display Settings UI */}
                           <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm max-w-2xl mx-auto w-full">
                               <h4 className="font-bold text-gray-900 mb-6 flex items-center gap-2">
                                   <i className="fas fa-border-all text-primary-500"></i> Grid Configuration

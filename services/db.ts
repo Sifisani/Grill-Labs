@@ -417,23 +417,38 @@ class DatabaseService {
 
       const now = new Date();
       const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-      const todayConfig = business.tradingHours.find(h => h.day === days[now.getDay()]);
+      const currentDayName = days[now.getDay()];
+      const todayConfig = business.tradingHours.find(h => h.day === currentDayName);
 
       if (!todayConfig || !todayConfig.isOpen) {
           return { status: 'closed', message: 'Closed today' };
       }
+      
+      // Safety check for missing time data
+      if (!todayConfig.openTime || !todayConfig.closeTime) {
+           // Default to open if data corrupt to avoid lockout
+           return { status: 'open', message: 'Hours not configured properly', startTime: '08:00' };
+      }
 
-      const currentTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
-      if (currentTime >= todayConfig.openTime && currentTime <= todayConfig.closeTime) {
+      // Helper to convert "HH:MM" to minutes for reliable comparison
+      const getMinutes = (timeStr: string) => {
+          if(!timeStr) return 0;
+          const parts = timeStr.split(':').map(Number);
+          if (parts.length < 2) return 0;
+          return parts[0] * 60 + parts[1];
+      };
+
+      const currentMinutes = now.getHours() * 60 + now.getMinutes();
+      const openMinutes = getMinutes(todayConfig.openTime);
+      const closeMinutes = getMinutes(todayConfig.closeTime);
+
+      // Check if within trading hours
+      if (currentMinutes >= openMinutes && currentMinutes <= closeMinutes) {
           return { status: 'open', message: `Open until ${todayConfig.closeTime}`, startTime: todayConfig.openTime };
       }
       
-      const [closeH, closeM] = todayConfig.closeTime.split(':').map(Number);
-      const closeDate = new Date(now);
-      closeDate.setHours(closeH, closeM, 0);
-      const gracePeriodEnd = new Date(closeDate.getTime() + 3 * 60 * 60 * 1000);
-      
-      if (now > closeDate && now < gracePeriodEnd) {
+      // Grace period (3 hours after close)
+      if (currentMinutes > closeMinutes && currentMinutes <= closeMinutes + 180) {
           return { status: 'warning', message: 'Closing grace period (3hrs)', startTime: todayConfig.openTime };
       }
 

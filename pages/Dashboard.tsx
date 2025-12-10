@@ -13,13 +13,12 @@ interface DashboardProps {
 export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
   const { user } = useContext(AuthContext);
   const [businesses, setBusinesses] = useState<Business[]>([]);
+  const [currentBusiness, setCurrentBusiness] = useState<Business | undefined>(undefined);
   const [lowStockItems, setLowStockItems] = useState<InventoryItem[]>([]);
   const [salesData, setSalesData] = useState<{ date: string; sales: number }[]>([]);
   const [todaySales, setTodaySales] = useState(0);
   const [tradingStatus, setTradingStatus] = useState<{ status: string; message: string; startTime?: string } | null>(null);
   const [toast, setToast] = useState<{ msg: string, type: 'success' | 'error' } | null>(null);
-  const [isCloud, setIsCloud] = useState(false);
-  const [projectId, setProjectId] = useState('');
   
   // Chart Filter
   const [chartRange, setChartRange] = useState<'week' | 'month'>('week');
@@ -41,10 +40,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
   const [newBranchLoc, setNewBranchLoc] = useState('');
 
   useEffect(() => {
-    // Check connection type
-    setIsCloud(db.isCloudActive);
-    setProjectId(db.activeProjectId);
-
     if (!user) return;
 
     const loadData = () => {
@@ -57,10 +52,24 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
           setSelectedBizForBranch(bizList[0].id);
       }
 
+      // Determine Current Business Context
+      let foundBiz: Business | undefined = undefined;
       if (selectedButcheryId) {
-        // Trading Status
+        const butchery = db.getButcheryById(selectedButcheryId);
+        if (butchery) {
+            foundBiz = db.getBusinessById(butchery.businessId);
+        }
+        // Trading Status (depends on butchery)
         setTradingStatus(db.getTradingStatus(selectedButcheryId));
+      }
+      
+      // Fallback: Use first business if specific butchery context isn't ready or found
+      if (!foundBiz && bizList.length > 0) {
+          foundBiz = bizList[0];
+      }
+      setCurrentBusiness(foundBiz);
 
+      if (selectedButcheryId) {
         // Load Sales for Chart
         const endDate = new Date();
         const startDate = new Date();
@@ -176,36 +185,78 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
         </div>
       </div>
 
-      {/* Sales Status Widget */}
-      {selectedButcheryId && tradingStatus && (
-        <div className={`p-4 rounded-xl border shadow-sm flex items-center justify-between card-interactive ${
-          tradingStatus.status === 'open' ? 'bg-green-50 border-green-200 text-green-800' : 
-          tradingStatus.status === 'closed' ? 'bg-red-50 border-red-200 text-red-800' : 
-          'bg-blue-50 border-blue-200 text-blue-800'
-        }`}>
-          <div className="flex items-center gap-3">
-            <div className={`p-2 rounded-full animate-bounce ${
-               tradingStatus.status === 'open' ? 'bg-green-100' : 
-               tradingStatus.status === 'closed' ? 'bg-red-100' : 'bg-blue-100'
-            }`}>
-               <i className={`fas ${
-                 tradingStatus.status === 'open' ? 'fa-door-open' : 
-                 tradingStatus.status === 'closed' ? 'fa-lock' : 'fa-clock'
-               }`}></i>
+      {/* Top Controls Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Sales Status Widget */}
+          <div className={`p-4 rounded-xl border shadow-sm flex items-center justify-between card-interactive ${
+            tradingStatus?.status === 'open' ? 'bg-green-50 border-green-200 text-green-800' : 
+            tradingStatus?.status === 'closed' ? 'bg-red-50 border-red-200 text-red-800' : 
+            'bg-blue-50 border-blue-200 text-blue-800'
+          }`}>
+            <div className="flex items-center gap-3">
+              <div className={`p-2 rounded-full ${
+                 tradingStatus?.status === 'open' ? 'bg-green-100 animate-pulse' : 
+                 tradingStatus?.status === 'closed' ? 'bg-red-100' : 'bg-blue-100'
+              }`}>
+                 <i className={`fas ${
+                   tradingStatus?.status === 'open' ? 'fa-door-open' : 
+                   tradingStatus?.status === 'closed' ? 'fa-lock' : 'fa-clock'
+                 }`}></i>
+              </div>
+              <div>
+                <h3 className="font-bold">Sales Status: <span className="uppercase">{tradingStatus?.status || 'Unknown'}</span></h3>
+                <p className="text-sm opacity-80">{tradingStatus?.message || 'Select a branch to view status'}</p>
+              </div>
             </div>
-            <div>
-              <h3 className="font-bold">Daily Sales Status: <span className="uppercase">{tradingStatus.status}</span></h3>
-              <p className="text-sm opacity-80">{tradingStatus.message}</p>
-            </div>
+            {tradingStatus?.startTime && (
+              <div className="text-right">
+                 <p className="text-xs uppercase font-bold opacity-60">Started At</p>
+                 <p className="font-mono font-bold text-lg">{tradingStatus.startTime}</p>
+              </div>
+            )}
           </div>
-          {tradingStatus.startTime && (
-            <div className="text-right">
-               <p className="text-xs uppercase font-bold opacity-60">Started At</p>
-               <p className="font-mono font-bold text-lg">{tradingStatus.startTime}</p>
-            </div>
-          )}
-        </div>
-      )}
+
+          {/* Quick Trading Hours Edit Card */}
+          <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center justify-between card-interactive">
+              {currentBusiness ? (
+                  <>
+                    <div className="flex items-center gap-3">
+                        <div className="bg-purple-50 p-2 rounded-full text-purple-600 w-10 h-10 flex items-center justify-center">
+                            <i className="fas fa-business-time text-lg"></i>
+                        </div>
+                        <div>
+                            <h3 className="font-bold text-gray-900">Trading Hours</h3>
+                            <p className="text-sm text-gray-500">
+                                {(() => {
+                                    const today = new Date().toLocaleDateString('en-US', { weekday: 'long' });
+                                    const config = currentBusiness.tradingHours?.find(h => h.day === today);
+                                    return config?.isOpen 
+                                        ? `${today}: ${config.openTime} - ${config.closeTime}`
+                                        : `${today}: Closed`;
+                                })()}
+                            </p>
+                        </div>
+                    </div>
+                    <button 
+                        onClick={() => openHoursModal(currentBusiness)}
+                        className="btn-interactive bg-white border border-gray-200 text-gray-700 px-4 py-2 rounded-lg text-sm font-bold hover:bg-gray-50 hover:text-primary-600 transition-colors shadow-sm"
+                    >
+                        Edit
+                    </button>
+                  </>
+              ) : (
+                  <div className="flex items-center gap-3 w-full opacity-60">
+                      <div className="bg-gray-100 p-2 rounded-full text-gray-400 w-10 h-10 flex items-center justify-center">
+                          <i className="fas fa-store-slash"></i>
+                      </div>
+                      <div>
+                          <h3 className="font-bold text-gray-600">No Business Selected</h3>
+                          <p className="text-sm text-gray-400">Create a business to configure hours.</p>
+                      </div>
+                  </div>
+              )}
+          </div>
+      </div>
 
       {/* Forms Modal Overlay */}
       {(showBizForm || showBranchForm) && (
@@ -363,7 +414,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
       )}
 
       {/* Stats Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between card-interactive" style={{ animationDelay: '100ms' }}>
           <div>
             <p className="text-sm font-medium text-gray-500">Today's Sales</p>
@@ -391,24 +442,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
           </div>
           <div className="bg-blue-50 p-3 rounded-full text-blue-600">
             <svg className="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" /></svg>
-          </div>
-        </div>
-
-        {/* System Health Card */}
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center justify-between card-interactive" style={{ animationDelay: '400ms' }}>
-          <div>
-            <p className="text-sm font-medium text-gray-500">System Health</p>
-            <p className={`text-lg font-bold mt-2 uppercase ${isCloud ? 'text-green-600' : 'text-orange-600'}`}>
-                {isCloud ? 'Cloud Connected' : 'Local Mode'}
-            </p>
-            {isCloud && (
-                <p className="text-xs text-gray-400 mt-1 font-mono">
-                    Project ID: <span className="text-gray-600 font-bold">{projectId}</span>
-                </p>
-            )}
-          </div>
-          <div className={`p-3 rounded-full ${isCloud ? 'bg-green-50 text-green-600' : 'bg-orange-50 text-orange-600'}`}>
-             <i className={`fas ${isCloud ? 'fa-cloud' : 'fa-database'} text-2xl`}></i>
           </div>
         </div>
       </div>

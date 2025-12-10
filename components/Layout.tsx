@@ -25,12 +25,8 @@ export const Layout: React.FC<LayoutProps> = ({
   const [butcheries, setButcheries] = useState<Butchery[]>([]);
   const [isMessagesOpen, setIsMessagesOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [connectionStatus, setConnectionStatus] = useState<'cloud' | 'local'>('local');
 
   useEffect(() => {
-    // Check connection mode on mount
-    setConnectionStatus(db.isCloudActive ? 'cloud' : 'local');
-
     if (user) {
       const list = db.getAllButcheriesForUser(user);
       setButcheries(list);
@@ -103,12 +99,6 @@ export const Layout: React.FC<LayoutProps> = ({
             {/* Desktop Controls */}
             <div className="hidden md:flex items-center gap-6">
               
-              {/* System Status Indicator */}
-              <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-gray-800 border border-gray-700 shadow-inner" title={connectionStatus === 'cloud' ? "Connected to Google Cloud" : "Running Locally (Storage)"}>
-                  <div className={`w-2 h-2 rounded-full ${connectionStatus === 'cloud' ? 'bg-green-500 animate-pulse' : 'bg-orange-500'}`}></div>
-                  <span className="text-[10px] text-gray-300 font-bold uppercase tracking-wider">{connectionStatus}</span>
-              </div>
-
               {butcheries.length > 0 && (
                 <div>
                    <label className="text-xs text-gray-400 mr-2 font-bold uppercase">Branch:</label>
@@ -176,15 +166,6 @@ export const Layout: React.FC<LayoutProps> = ({
         {/* Mobile Mobile Menu Overlay */}
         <div className={`fixed inset-0 bg-gray-900/95 backdrop-blur-sm z-30 transition-all duration-300 md:hidden flex flex-col pt-24 px-6 ${isMobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}>
             
-            {/* Mobile Status */}
-            <div className="flex items-center justify-between mb-6 bg-gray-800 p-3 rounded-lg border border-gray-700">
-                <span className="text-gray-400 text-xs font-bold uppercase">System Status</span>
-                <div className="flex items-center gap-2">
-                    <div className={`w-2 h-2 rounded-full ${connectionStatus === 'cloud' ? 'bg-green-500' : 'bg-orange-500'}`}></div>
-                    <span className="text-white text-xs font-bold uppercase">{connectionStatus}</span>
-                </div>
-            </div>
-
             {/* Mobile Branch Selector */}
             {butcheries.length > 0 && (
                 <div className="mb-6">

@@ -82,7 +82,7 @@ const AppContent = () => {
       case 'inventory':
         return <Inventory selectedButcheryId={selectedButcheryId} />;
       case 'pos':
-        return <POS selectedButcheryId={selectedButcheryId} />;
+        return <POS selectedButcheryId={selectedButcheryId} onSelectButchery={setSelectedButcheryId} />;
       case 'sales':
         return <SalesHistory selectedButcheryId={selectedButcheryId} />;
       case 'users':
