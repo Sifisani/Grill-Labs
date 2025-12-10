@@ -8,6 +8,7 @@ import { Inventory } from './pages/Inventory';
 import { POS } from './pages/POS';
 import { SalesHistory } from './pages/SalesHistory';
 import { UserManagement } from './pages/UserManagement';
+import { Profile } from './pages/Profile';
 import { LandingPage } from './pages/LandingPage';
 import { PrivacyPolicy } from './pages/PrivacyPolicy';
 import { TermsOfService } from './pages/TermsOfService';
@@ -87,6 +88,8 @@ const AppContent = () => {
         return <SalesHistory selectedButcheryId={selectedButcheryId} />;
       case 'users':
         return <UserManagement />;
+      case 'profile':
+        return <Profile />;
       default:
         return <Dashboard selectedButcheryId={selectedButcheryId} />;
     }

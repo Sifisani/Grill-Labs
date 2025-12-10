@@ -12,6 +12,9 @@ export type Permission =
 export interface User {
   id: string;
   email: string;
+  firstName?: string; // New
+  lastName?: string; // New
+  phoneNumber?: string; // New
   role: UserRole;
   permissions: Permission[];
   createdAt: string;
@@ -30,11 +33,16 @@ export type CostingMethod = 'AVCO' | 'FIFO';
 export interface Business {
   id: string;
   name: string;
-  address: string;
+  address: string; // Physical
+  postalAddress?: string; // New
   contactNumber: string;
+  billingEmail?: string; // New
   ownerId: string;
   tradingHours?: TradingHourConfig[];
   costingMethod?: CostingMethod; // Defaults to AVCO
+  subscriptionStatus?: 'trial' | 'active' | 'past_due'; // New
+  subscriptionPlan?: 'basic' | 'pro'; // New
+  isSetupComplete?: boolean; // New: triggers dashboard onboarding
 }
 
 export interface Butchery {
@@ -137,11 +145,6 @@ export interface AuthState {
 export interface LoginResponse {
   success: boolean;
   token?: string;
-  user?: {
-    id: string;
-    email: string;
-    role: UserRole;
-    permissions: Permission[];
-  };
+  user?: User;
   error?: string;
 }

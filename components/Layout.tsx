@@ -25,6 +25,7 @@ export const Layout: React.FC<LayoutProps> = ({
   const [butcheries, setButcheries] = useState<Butchery[]>([]);
   const [isMessagesOpen, setIsMessagesOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -114,19 +115,43 @@ export const Layout: React.FC<LayoutProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center gap-4">
-                <div className="text-right">
-                  <p className="font-bold text-sm text-white">{user?.email}</p>
+              <div className="flex items-center gap-4 relative">
+                <div 
+                    className="text-right cursor-pointer hover:opacity-80 transition-opacity"
+                    onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
+                >
+                  <p className="font-bold text-sm text-white">{user?.firstName ? `${user.firstName} ${user.lastName?.charAt(0)}.` : user?.email}</p>
                   <p className="text-[10px] text-gray-400 uppercase tracking-wider font-bold">
                     {user?.role}
                   </p>
                 </div>
-                <button
-                  onClick={logout}
-                  className="bg-gray-700 text-white px-4 py-1.5 rounded-lg text-xs font-bold shadow-sm btn-interactive hover:bg-red-600 hover:text-white transition-colors border border-gray-600"
+                <div 
+                    className="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center border border-gray-600 cursor-pointer hover:border-primary-500 transition-colors"
+                    onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
                 >
-                  Logout
-                </button>
+                    <i className="fas fa-user text-gray-300"></i>
+                </div>
+
+                {/* Dropdown Menu */}
+                {isProfileMenuOpen && (
+                    <div className="absolute top-12 right-0 bg-white rounded-xl shadow-xl border border-gray-200 w-48 py-2 z-50 animate-pop">
+                        <div className="px-4 py-2 border-b border-gray-100">
+                             <p className="text-xs font-bold text-gray-500 uppercase">Account</p>
+                        </div>
+                        <button 
+                            onClick={() => { setCurrentPage('profile'); setIsProfileMenuOpen(false); }}
+                            className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 hover:text-primary-600 transition-colors flex items-center gap-2"
+                        >
+                            <i className="fas fa-cog"></i> Settings
+                        </button>
+                        <button 
+                            onClick={logout}
+                            className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors flex items-center gap-2"
+                        >
+                            <i className="fas fa-sign-out-alt"></i> Logout
+                        </button>
+                    </div>
+                )}
               </div>
             </div>
 
@@ -200,6 +225,21 @@ export const Layout: React.FC<LayoutProps> = ({
                         {item.label}
                     </button>
                 ))}
+                
+                {/* Mobile Profile Link */}
+                <button
+                    onClick={() => { setCurrentPage('profile'); setIsMobileMenuOpen(false); }}
+                    className={`w-full p-4 rounded-xl flex items-center gap-4 text-lg font-bold transition-all ${
+                        currentPage === 'profile' 
+                        ? 'bg-primary-600 text-white shadow-lg' 
+                        : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+                    }`}
+                >
+                    <div className={`w-10 h-10 rounded-full flex items-center justify-center ${currentPage === 'profile' ? 'bg-white/20' : 'bg-gray-700'}`}>
+                         <i className="fas fa-cog"></i>
+                    </div>
+                    Settings & Profile
+                </button>
             </div>
 
             {/* Mobile User Footer */}

@@ -1,13 +1,22 @@
+
 import React, { createContext, useState, useEffect, ReactNode } from 'react';
-import { User, LoginResponse } from '../types';
+import { User, LoginResponse, TradingHourConfig, CostingMethod } from '../types';
 import { db } from './db';
 
 interface RegisterData {
-  name: string;
+  // Account
+  name: string; // Combined first/last from UI, or split
+  firstName: string;
+  lastName: string;
   email: string;
   password: string;
+  userPhone: string;
+  
+  // Business
   businessName: string;
-  phone: string;
+  businessAddress: string;
+  businessPostal: string;
+  businessPhone: string;
 }
 
 interface AuthContextType {
@@ -15,6 +24,7 @@ interface AuthContextType {
   token: string | null;
   login: (email: string, pass: string) => Promise<LoginResponse>;
   register: (data: RegisterData) => Promise<LoginResponse>;
+  completeSetup: (bizId: string, data: { butcheryName: string, costingMethod: CostingMethod, tradingHours: TradingHourConfig[] }) => Promise<void>;
   logout: () => void;
   isLoading: boolean;
 }
@@ -24,6 +34,7 @@ export const AuthContext = createContext<AuthContextType>({
   token: null,
   login: async () => ({ success: false }),
   register: async () => ({ success: false }),
+  completeSetup: async () => {},
   logout: () => {},
   isLoading: true,
 });
@@ -75,6 +86,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return res;
   };
 
+  const completeSetup = async (bizId: string, data: { butcheryName: string, costingMethod: CostingMethod, tradingHours: TradingHourConfig[] }) => {
+     await db.completeBusinessSetup(bizId, data);
+     // Force refresh user context/business context logic if needed, 
+     // but usually the DB subscription in Dashboard handles the data refresh.
+  };
+
   const logout = () => {
     setToken(null);
     setUser(null);
@@ -82,7 +99,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, login, register, logout, isLoading }}>
+    <AuthContext.Provider value={{ user, token, login, register, completeSetup, logout, isLoading }}>
       {children}
     </AuthContext.Provider>
   );

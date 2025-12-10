@@ -88,9 +88,6 @@ class DatabaseService {
   // --- Hybrid Logic: Cloud Listeners ---
   private connectCloudListeners() {
       // Set up real-time listeners for all collections
-      // This populates 'this.cache' automatically when cloud data changes
-      // allowing the UI to remain synchronous (reading from cache)
-      
       Object.values(COLLS).forEach(collName => {
           onSnapshot(collection(this.db, collName), (snapshot) => {
               const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
@@ -113,7 +110,6 @@ class DatabaseService {
   }
 
   private saveToStorage() {
-    // Only save to local storage if NOT using cloud
     if (!this.useCloud) {
         try {
             localStorage.setItem('grill_labs_db', JSON.stringify(this.cache));
@@ -144,7 +140,6 @@ class DatabaseService {
 
   // --- Helper: Sanitize for Firestore ---
   private sanitize(data: any) {
-      // Removes undefined fields to prevent Firestore errors
       if (!data || typeof data !== 'object') return data;
       const clean = { ...data };
       Object.keys(clean).forEach(key => {
@@ -157,13 +152,10 @@ class DatabaseService {
   public verifyToken(token: string): User | null {
       try {
           const userId = atob(token).split(':')[0];
-          
-          // 1. Check cache first (Cloud or Local)
           const cached = this.cache.users.find(u => u.id === userId);
           if (cached) return cached;
-
-          // 2. Reconstruct Demo User (if missing from cache, e.g. Cloud mode fresh reload)
-          // This allows "Fast Login" users to stay logged in even if they aren't in Firestore
+          
+          // Reconstruct Demo User
           if (userId.startsWith('u-') && (userId.includes('owner') || userId.includes('manager') || userId.includes('cashier'))) {
              const role = userId.includes('owner') ? 'owner' : userId.includes('manager') ? 'manager' : 'cashier';
              const email = `${role}@grilllabs.com`;
@@ -174,11 +166,9 @@ class DatabaseService {
                  permissions: this.getPermissionsForRole(role as UserRole),
                  createdAt: new Date().toISOString()
              };
-             // Add to cache so subsequent lookups succeed
              this.cache.users.push(u); 
              return u;
           }
-          
           return null;
       } catch (e) {
           return null;
@@ -186,8 +176,7 @@ class DatabaseService {
   }
 
   public async login(email: string, pass: string): Promise<LoginResponse> {
-      // --- INTERCEPT DEMO ACCOUNTS ---
-      // Allows reviewers/demo users to login immediately without setting up Firebase Auth accounts
+      // Demo Logic
       if (email.endsWith('@grilllabs.com') && pass === 'demo123') {
           const roleMap: Record<string, UserRole> = {
               'owner@grilllabs.com': 'owner',
@@ -197,18 +186,15 @@ class DatabaseService {
           const role = roleMap[email];
           if (role) {
               const mockUser: User = {
-                  id: `u-${role}-1`, // Consistent ID for demo users
+                  id: `u-${role}-1`,
                   email,
                   role,
                   permissions: this.getPermissionsForRole(role),
                   createdAt: new Date().toISOString()
               };
-              
-              // Ensure this user exists in our local cache
               if (!this.cache.users.find(u => u.id === mockUser.id)) {
                   this.cache.users.push(mockUser);
               }
-
               const token = btoa(`${mockUser.id}:${Date.now()}`);
               return { success: true, token, user: mockUser };
           }
@@ -217,17 +203,16 @@ class DatabaseService {
       if (this.useCloud) {
           try {
               const cred = await signInWithEmailAndPassword(this.auth, email, pass);
-              // Fetch user role data from Firestore 'users' collection
               const user = this.cache.users.find(u => u.email === email);
               if (user) {
-                  const token = btoa(`${user.id}:${Date.now()}`); // Mock token for compatibility
+                  const token = btoa(`${user.id}:${Date.now()}`);
                   return { success: true, token, user };
               }
-              // Fallback: If auth exists but no profile doc (rare), create basic profile in memory
+              // Fallback
               const fallbackUser: User = {
                   id: cred.user.uid,
                   email: email,
-                  role: 'owner', // Defaulting to owner for safety in this beta
+                  role: 'owner',
                   permissions: this.getPermissionsForRole('owner'),
                   createdAt: new Date().toISOString()
               };
@@ -249,39 +234,44 @@ class DatabaseService {
   }
 
   public async registerOwner(data: any): Promise<LoginResponse> {
-      // Shared User Object
+      // Step 1: Create User Object
       const newUserProfile: User = {
-          id: `u-${Date.now()}`, // Will be overwritten by Auth ID in cloud
+          id: `u-${Date.now()}`,
           email: data.email,
+          firstName: data.firstName,
+          lastName: data.lastName,
+          phoneNumber: data.userPhone, // Personal Cell
           role: 'owner',
           permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
           createdAt: new Date().toISOString()
       };
 
-      // Only add passwordHash for local mode. Cloud mode uses Firebase Auth.
       if (!this.useCloud) {
           newUserProfile.passwordHash = data.password;
       }
+
+      // Step 2: Create Business Object (Incomplete Setup)
+      const newBusiness: Omit<Business, 'id'> = {
+          name: data.businessName,
+          address: data.businessAddress,
+          postalAddress: data.businessPostal,
+          contactNumber: data.businessPhone,
+          billingEmail: data.email,
+          ownerId: newUserProfile.id,
+          subscriptionStatus: 'trial',
+          subscriptionPlan: 'pro',
+          isSetupComplete: false // CRITICAL: This flags the dashboard interceptor
+      };
 
       if (this.useCloud) {
           try {
               const cred = await createUserWithEmailAndPassword(this.auth, data.email, data.password);
               newUserProfile.id = cred.user.uid;
+              newBusiness.ownerId = cred.user.uid;
               
-              // CRITICAL FIX: Destructure passwordHash out to ensure it is NEVER sent to Firestore
               const { passwordHash, ...firestoreProfile } = newUserProfile;
-              
-              // Save Profile
               await setDoc(doc(this.db, COLLS.USERS, cred.user.uid), firestoreProfile);
-              
-              // Create Business
-              await addDoc(collection(this.db, COLLS.BUSINESSES), {
-                  name: data.businessName,
-                  address: 'Main St, Eswatini',
-                  contactNumber: data.phone,
-                  ownerId: cred.user.uid,
-                  costingMethod: 'AVCO'
-              });
+              await addDoc(collection(this.db, COLLS.BUSINESSES), newBusiness);
 
               const token = btoa(`${cred.user.uid}:${Date.now()}`);
               return { success: true, token, user: newUserProfile };
@@ -293,18 +283,34 @@ class DatabaseService {
           if (existing) return { success: false, error: 'Email already exists' };
 
           this.cache.users.push(newUserProfile);
-          this.createBusiness({
-              name: data.businessName,
-              address: 'Main St, Eswatini',
-              contactNumber: data.phone,
-              ownerId: newUserProfile.id,
-              costingMethod: 'AVCO'
-          });
+          this.createBusiness(newBusiness);
 
           this.notify();
           const token = btoa(`${newUserProfile.id}:${Date.now()}`);
           return { success: true, token, user: newUserProfile };
       }
+  }
+
+  // --- Onboarding Completion ---
+  public async completeBusinessSetup(businessId: string, data: { 
+      butcheryName: string, 
+      costingMethod: CostingMethod, 
+      tradingHours: TradingHourConfig[] 
+  }) {
+      // 1. Update Business
+      await this.updateBusiness(businessId, {
+          costingMethod: data.costingMethod,
+          tradingHours: data.tradingHours,
+          isSetupComplete: true
+      });
+
+      // 2. Create Initial Butchery
+      await this.createButchery({
+          name: data.butcheryName,
+          location: 'Main Branch',
+          businessId: businessId,
+          posSettings: { gridColumns: 0, itemsPerPage: 0 }
+      });
   }
 
   // --- CRUD Wrappers (Hybrid) ---
@@ -379,16 +385,16 @@ class DatabaseService {
       return this.cache.butcheries.filter(b => b.businessId === businessId);
   }
 
-  public createBusiness(data: Omit<Business, 'id'>) {
-      this.write(COLLS.BUSINESSES, data);
+  public async createBusiness(data: Omit<Business, 'id'>) {
+      return await this.write(COLLS.BUSINESSES, data);
   }
 
-  public createButchery(data: Omit<Butchery, 'id'>) {
-      this.write(COLLS.BUTCHERIES, data);
+  public async createButchery(data: Omit<Butchery, 'id'>) {
+      return await this.write(COLLS.BUTCHERIES, data);
   }
 
-  public updateBusiness(id: string, updates: Partial<Business>) {
-      this.update(COLLS.BUSINESSES, id, updates);
+  public async updateBusiness(id: string, updates: Partial<Business>) {
+      await this.update(COLLS.BUSINESSES, id, updates);
   }
 
   public updateButcheryLayout(butcheryId: string, layout: string[]) {
@@ -424,13 +430,10 @@ class DatabaseService {
           return { status: 'closed', message: 'Closed today' };
       }
       
-      // Safety check for missing time data
       if (!todayConfig.openTime || !todayConfig.closeTime) {
-           // Default to open if data corrupt to avoid lockout
            return { status: 'open', message: 'Hours not configured properly', startTime: '08:00' };
       }
 
-      // Helper to convert "HH:MM" to minutes for reliable comparison
       const getMinutes = (timeStr: string) => {
           if(!timeStr) return 0;
           const parts = timeStr.split(':').map(Number);
@@ -442,12 +445,10 @@ class DatabaseService {
       const openMinutes = getMinutes(todayConfig.openTime);
       const closeMinutes = getMinutes(todayConfig.closeTime);
 
-      // Check if within trading hours
       if (currentMinutes >= openMinutes && currentMinutes <= closeMinutes) {
           return { status: 'open', message: `Open until ${todayConfig.closeTime}`, startTime: todayConfig.openTime };
       }
       
-      // Grace period (3 hours after close)
       if (currentMinutes > closeMinutes && currentMinutes <= closeMinutes + 180) {
           return { status: 'warning', message: 'Closing grace period (3hrs)', startTime: todayConfig.openTime };
       }
@@ -455,7 +456,7 @@ class DatabaseService {
       return { status: 'closed', message: `Closed. Opens ${todayConfig.openTime}`, startTime: todayConfig.openTime };
   }
 
-  // --- Inventory ---
+  // --- Inventory & Sales (Same as before) ---
   public getInventory(butcheryId: string): InventoryItem[] {
       return this.cache.inventory.filter(i => i.butcheryId === butcheryId);
   }
@@ -467,7 +468,6 @@ class DatabaseService {
 
   public async addInventoryItem(item: Omit<InventoryItem, 'id'>, user?: User) {
       const newItem = await this.write(COLLS.INVENTORY, item);
-      
       this.write(COLLS.LOGS, {
           itemId: newItem.id,
           itemName: newItem.name,
@@ -484,9 +484,7 @@ class DatabaseService {
   public updateInventoryItem(id: string, changes: Partial<InventoryItem>, user?: User) {
       const item = this.cache.inventory.find(i => i.id === id);
       if (!item) return;
-
       this.update(COLLS.INVENTORY, id, changes);
-
       this.write(COLLS.LOGS, {
           itemId: id,
           itemName: item.name,
@@ -503,7 +501,6 @@ class DatabaseService {
       const item = this.cache.inventory.find(i => i.id === id);
       if(item) {
           this.delete(COLLS.INVENTORY, id);
-          // Log it
            this.write(COLLS.LOGS, {
               itemId: id,
               itemName: item.name,
@@ -533,13 +530,11 @@ class DatabaseService {
           const currentValue = item.currentStockLevel * item.costPrice;
           const incomingValue = quantityReceived * newCostPrice;
           const totalQty = item.currentStockLevel + quantityReceived;
-          
           if (totalQty > 0) {
               updatedCostPrice = (currentValue + incomingValue) / totalQty;
           } else {
               updatedCostPrice = newCostPrice;
           }
-          
           updatedCostPrice = Math.round(updatedCostPrice * 100) / 100;
           updatedItem.currentStockLevel += quantityReceived;
           updatedItem.costPrice = updatedCostPrice;
@@ -627,14 +622,12 @@ class DatabaseService {
       return [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
   }
 
-  // --- Sales ---
   public createSale(data: Omit<Sale, 'id' | 'timestamp'>) {
       const saleData = {
           ...data,
           timestamp: new Date().toISOString()
       };
       
-      // Update inventory first
       data.items.forEach(saleItem => {
           const invItem = this.cache.inventory.find(i => i.id === saleItem.inventoryItemId);
           if (invItem) {
@@ -711,14 +704,10 @@ class DatabaseService {
   }
 
   public createUser(userData: Partial<User>) {
-      // In cloud mode, creating a user usually requires Cloud Functions to avoid exposing admin auth
-      // For this demo, we'll assume we can write to the 'users' collection
       const newUser = {
           ...userData,
           createdAt: new Date().toISOString()
       };
-      // Note: Actual Auth User creation in Firebase is separate from the User Profile doc.
-      // In a real app, you'd use a Cloud Function triggered by this write.
       this.write(COLLS.USERS, newUser);
   }
 
@@ -751,7 +740,6 @@ class DatabaseService {
           isRead: false
       });
       
-      // Auto-reply
       setTimeout(() => {
           this.write(COLLS.MESSAGES, {
               sender: 'system',
@@ -804,7 +792,6 @@ class DatabaseService {
   }
 
   private seedData() {
-      // Only seed in Local Mode
       if (this.useCloud) return;
 
       const ownerId = 'u-owner-1';
@@ -814,6 +801,8 @@ class DatabaseService {
           id: ownerId,
           email: 'owner@grilllabs.com',
           role: 'owner',
+          firstName: 'Demo',
+          lastName: 'Owner',
           permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
           createdAt: new Date().toISOString(),
           passwordHash: 'demo123'
@@ -823,6 +812,8 @@ class DatabaseService {
           id: 'u-manager-1',
           email: 'manager@grilllabs.com',
           role: 'manager',
+          firstName: 'Demo',
+          lastName: 'Manager',
           permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view'],
           createdAt: new Date().toISOString(),
           passwordHash: 'demo123'
@@ -832,6 +823,8 @@ class DatabaseService {
           id: 'u-cashier-1',
           email: 'cashier@grilllabs.com',
           role: 'cashier',
+          firstName: 'Demo',
+          lastName: 'Cashier',
           permissions: ['pos_access', 'inventory_view'],
           createdAt: new Date().toISOString(),
           passwordHash: 'demo123'
@@ -843,10 +836,15 @@ class DatabaseService {
           id: bizId,
           name: 'Demo Butchery',
           address: '123 Main St, Manzini',
+          postalAddress: 'P.O. Box 123',
           contactNumber: '+268 7600 0000',
+          billingEmail: 'owner@grilllabs.com',
           ownerId: ownerId,
           costingMethod: 'AVCO',
-          tradingHours: this.getDefaultTradingHours()
+          tradingHours: this.getDefaultTradingHours(),
+          subscriptionStatus: 'active',
+          subscriptionPlan: 'pro',
+          isSetupComplete: true // Demo users skip onboarding
       });
 
       // 3. Create Butchery Branch
@@ -859,7 +857,7 @@ class DatabaseService {
           posSettings: { gridColumns: 0, itemsPerPage: 0 }
       });
 
-      // 4. Create Inventory
+      // 4. Create Inventory (Existing data maintained)
       const items = [
           { name: 'T-Bone Steak', type: 'Beef', stock: 45.5, price: 189, cost: 110, unit: 'kg' },
           { name: 'Pork Chops', type: 'Pork', stock: 12.5, price: 119, cost: 75, unit: 'kg' },
