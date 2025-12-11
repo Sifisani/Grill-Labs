@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import { db } from '../services/db';
 import { User, UserRole, Permission } from '../types';
 import { AuthContext } from '../services/AuthContext';
@@ -127,44 +128,46 @@ export const UserManagement: React.FC = () => {
         </button>
       </div>
 
-      {/* Add/Edit User Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 animate-[fadeIn_0.2s_ease-out]">
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden animate-pop">
-            <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50">
-              <h3 className="font-bold text-lg">{editingUser ? 'Edit User' : 'Add New User'}</h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-gray-400 hover:text-gray-600 btn-interactive">&times;</button>
+      {/* Add/Edit User Modal - Portal to Body to escape z-index stacking */}
+      {isModalOpen && createPortal(
+        <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[70] p-4 animate-[fadeIn_0.2s_ease-out]">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden animate-pop flex flex-col max-h-[90vh]">
+            <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50 flex-shrink-0">
+              <h3 className="font-bold text-lg text-gray-800">{editingUser ? 'Edit User' : 'Add New User'}</h3>
+              <button onClick={() => setIsModalOpen(false)} className="text-gray-400 hover:text-gray-600 btn-interactive text-2xl leading-none">&times;</button>
             </div>
-            <form onSubmit={handleSaveUser} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+            <form onSubmit={handleSaveUser} className="p-6 space-y-4 overflow-y-auto custom-scrollbar">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Email Address</label>
                 <input 
                     name="email" 
                     type="email" 
                     required 
                     defaultValue={editingUser?.email}
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 outline-none transition-all focus:scale-[1.01]" 
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2.5 focus:ring-2 focus:ring-primary-500 outline-none transition-all focus:scale-[1.01]" 
+                    placeholder="user@example.com"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Password {editingUser && <span className="text-gray-400 font-normal">(Leave blank to keep current)</span>}
+                <label className="block text-sm font-bold text-gray-700 mb-1">
+                    Password {editingUser && <span className="text-gray-400 font-normal text-xs ml-1">(Leave blank to keep current)</span>}
                 </label>
                 <input 
                     name="password" 
                     type="password" 
                     required={!editingUser} 
-                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 outline-none transition-all focus:scale-[1.01]" 
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2.5 focus:ring-2 focus:ring-primary-500 outline-none transition-all focus:scale-[1.01]" 
+                    placeholder="••••••••"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Role</label>
+                <label className="block text-sm font-bold text-gray-700 mb-1">Role</label>
                 <select 
                   name="role" 
                   value={selectedRole}
                   onChange={(e) => setSelectedRole(e.target.value as UserRole)}
                   required 
-                  className="w-full border border-gray-300 rounded-lg px-3 py-2 outline-none cursor-pointer transition-all focus:scale-[1.01]"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2.5 outline-none cursor-pointer transition-all focus:scale-[1.01] bg-white"
                 >
                   <option value="cashier">Cashier</option>
                   <option value="manager">Manager</option>
@@ -174,9 +177,9 @@ export const UserManagement: React.FC = () => {
 
               <div className="border-t border-gray-100 pt-4 mt-4">
                 <label className="block text-sm font-bold text-gray-900 mb-3">Permissions</label>
-                <div className="space-y-3">
+                <div className="space-y-3 bg-gray-50 p-3 rounded-lg border border-gray-100">
                   {availablePermissions.map(perm => (
-                    <label key={perm.id} className="flex items-start p-2 rounded hover:bg-gray-50 cursor-pointer border border-transparent hover:border-gray-100 transition-colors">
+                    <label key={perm.id} className="flex items-start p-2 rounded hover:bg-white cursor-pointer border border-transparent hover:border-gray-200 transition-colors">
                       <input 
                         type="checkbox" 
                         checked={permissions.includes(perm.id)}
@@ -184,7 +187,7 @@ export const UserManagement: React.FC = () => {
                         className="mt-1 rounded text-primary-600 focus:ring-primary-500 w-4 h-4 border-gray-300"
                       />
                       <div className="ml-3">
-                        <div className="text-sm font-medium text-gray-900">{perm.label}</div>
+                        <div className="text-sm font-bold text-gray-800">{perm.label}</div>
                         <div className="text-xs text-gray-500">{perm.desc}</div>
                       </div>
                     </label>
@@ -192,15 +195,16 @@ export const UserManagement: React.FC = () => {
                 </div>
               </div>
 
-              <div className="pt-4 flex gap-3">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="btn-interactive flex-1 py-2 border border-gray-300 rounded-lg text-gray-600 font-medium hover:bg-gray-50">Cancel</button>
-                <button type="submit" className="btn-interactive flex-1 py-2 bg-primary-600 rounded-lg text-white font-medium hover:bg-primary-700 shadow-md">
+              <div className="pt-4 flex gap-3 sticky bottom-0 bg-white pb-1">
+                <button type="button" onClick={() => setIsModalOpen(false)} className="btn-interactive flex-1 py-3 border border-gray-300 rounded-xl text-gray-600 font-bold hover:bg-gray-50">Cancel</button>
+                <button type="submit" className="btn-interactive flex-1 py-3 bg-primary-600 rounded-xl text-white font-bold hover:bg-primary-700 shadow-lg">
                     {editingUser ? 'Save Changes' : 'Create User'}
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden card-interactive">
