@@ -58,6 +58,16 @@ export const UserManagement: React.FC = () => {
     const email = formData.get('email') as string;
     const password = formData.get('password') as string;
 
+    // Validation: Check for duplicate email across the system
+    if (!editingUser) {
+        const allUsers = db.getUsers(); // Get all to ensure global uniqueness
+        const existing = allUsers.find(u => u.email.toLowerCase() === email.toLowerCase());
+        if (existing) {
+            setToast({ msg: 'A user with this email address already exists.', type: 'error' });
+            return;
+        }
+    }
+
     if (editingUser) {
         db.updateUser(editingUser.id, {
             email: email,
