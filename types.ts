@@ -12,13 +12,14 @@ export type Permission =
 export interface User {
   id: string;
   email: string;
-  firstName?: string; // New
-  lastName?: string; // New
-  phoneNumber?: string; // New
+  firstName?: string;
+  lastName?: string;
+  phoneNumber?: string;
   role: UserRole;
   permissions: Permission[];
   createdAt: string;
   passwordHash?: string; // Mock only
+  ownerId?: string; // Links employees (Manager/Cashier) to the Business Owner
 }
 
 export interface TradingHourConfig {

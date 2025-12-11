@@ -166,6 +166,8 @@ class DatabaseService {
                  permissions: this.getPermissionsForRole(role as UserRole),
                  createdAt: new Date().toISOString()
              };
+             if(role !== 'owner') u.ownerId = 'u-owner-1'; // Link demo staff to demo owner
+             
              this.cache.users.push(u); 
              return u;
           }
@@ -192,6 +194,8 @@ class DatabaseService {
                   permissions: this.getPermissionsForRole(role),
                   createdAt: new Date().toISOString()
               };
+              if (role !== 'owner') mockUser.ownerId = 'u-owner-1';
+              
               if (!this.cache.users.find(u => u.id === mockUser.id)) {
                   this.cache.users.push(mockUser);
               }
@@ -373,12 +377,17 @@ class DatabaseService {
       return this.cache.butcheries.find(b => b.id === id);
   }
 
+  // UPDATED: Gets butcheries for Owner OR their Employees
   public getAllButcheriesForUser(user: User): Butchery[] {
-      if (user.role === 'owner') {
-          const businesses = this.getBusinesses(user.id);
-          return this.cache.butcheries.filter(b => businesses.some(biz => biz.id === b.businessId));
+      let targetOwnerId = user.id;
+      
+      // If user is staff, find their owner
+      if (user.role !== 'owner' && user.ownerId) {
+          targetOwnerId = user.ownerId;
       }
-      return this.cache.butcheries;
+      
+      const businesses = this.getBusinesses(targetOwnerId);
+      return this.cache.butcheries.filter(b => businesses.some(biz => biz.id === b.businessId));
   }
 
   public getButcheries(businessId: string): Butchery[] {
@@ -699,14 +708,24 @@ class DatabaseService {
   }
 
   // --- Users ---
-  public getUsers(): User[] {
-      return this.cache.users;
+  // UPDATED: Return only users associated with the current owner context
+  public getUsers(ownerId?: string): User[] {
+      if (!ownerId) return this.cache.users;
+      // Return the owner themselves plus their employees
+      return this.cache.users.filter(u => u.id === ownerId || u.ownerId === ownerId);
   }
 
-  public createUser(userData: Partial<User>) {
-      const newUser = {
-          ...userData,
-          createdAt: new Date().toISOString()
+  // UPDATED: Allow passing a creator ID to link new users
+  public createUser(userData: Partial<User>, creatorId?: string) {
+      const newUser: User = {
+          id: `u-${Date.now()}`,
+          email: userData.email || '',
+          role: userData.role || 'cashier',
+          permissions: userData.permissions || [],
+          createdAt: new Date().toISOString(),
+          passwordHash: userData.passwordHash,
+          // If created by an owner, link them.
+          ownerId: creatorId 
       };
       this.write(COLLS.USERS, newUser);
   }
@@ -816,7 +835,8 @@ class DatabaseService {
           lastName: 'Manager',
           permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view'],
           createdAt: new Date().toISOString(),
-          passwordHash: 'demo123'
+          passwordHash: 'demo123',
+          ownerId: ownerId
       });
 
       this.cache.users.push({
@@ -827,7 +847,8 @@ class DatabaseService {
           lastName: 'Cashier',
           permissions: ['pos_access', 'inventory_view'],
           createdAt: new Date().toISOString(),
-          passwordHash: 'demo123'
+          passwordHash: 'demo123',
+          ownerId: ownerId
       });
 
       // 2. Create Business
