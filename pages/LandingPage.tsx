@@ -78,7 +78,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
       setStep(prev => prev + 1);
   };
 
-  const handleFinalSubmit = async (e: React.FormEvent) => {
+  const handleFinalSubmit = async (e: React.FormEvent | React.MouseEvent) => {
     e.preventDefault();
     setIsRegistering(true);
     
@@ -578,23 +578,35 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                         </div>
                     )}
 
-                    <div className="pt-4 flex gap-3">
-                        {step > 1 && (
+                    <div className="pt-4 flex flex-col gap-3">
+                        <div className="flex gap-3">
+                            {step > 1 && (
+                                <button 
+                                    type="button" 
+                                    onClick={() => setStep(prev => prev - 1)}
+                                    className="px-6 py-3 border border-gray-300 rounded-xl text-gray-600 font-bold hover:bg-gray-50 transition-colors"
+                                >
+                                    Back
+                                </button>
+                            )}
                             <button 
-                                type="button" 
-                                onClick={() => setStep(prev => prev - 1)}
-                                className="px-6 py-3 border border-gray-300 rounded-xl text-gray-600 font-bold hover:bg-gray-50 transition-colors"
+                                type="submit" 
+                                disabled={isRegistering}
+                                className="flex-1 bg-primary-600 text-white font-bold py-3 rounded-xl hover:bg-primary-700 transition-all shadow-lg shadow-primary-500/30 disabled:opacity-50"
                             >
-                                Back
+                                {isRegistering ? 'Processing...' : step === 3 ? 'Start Free Trial' : 'Continue'}
+                            </button>
+                        </div>
+                        {step === 3 && (
+                            <button
+                                type="button"
+                                onClick={handleFinalSubmit}
+                                disabled={isRegistering}
+                                className="text-center text-xs text-gray-500 hover:text-gray-800 hover:underline py-2 transition-colors disabled:opacity-50"
+                            >
+                                Skip payment details (Register for Free Beta)
                             </button>
                         )}
-                        <button 
-                            type="submit" 
-                            disabled={isRegistering}
-                            className="flex-1 bg-primary-600 text-white font-bold py-3 rounded-xl hover:bg-primary-700 transition-all shadow-lg shadow-primary-500/30 disabled:opacity-50"
-                        >
-                            {isRegistering ? 'Processing...' : step === 3 ? 'Start Free Trial' : 'Continue'}
-                        </button>
                     </div>
                 </form>
             </div>
