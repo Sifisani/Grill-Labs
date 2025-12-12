@@ -72,6 +72,10 @@ export const UserManagement: React.FC = () => {
             setToast({ msg: 'A user with this email address already exists.', type: 'error' });
             return;
         }
+        if (!password) {
+            setToast({ msg: 'Password is required for new users.', type: 'error' });
+            return;
+        }
     }
 
     if (editingUser) {
@@ -87,8 +91,8 @@ export const UserManagement: React.FC = () => {
         // Create user linked to current Owner
         db.createUser({
           email: email,
-          // Only include passwordHash if a password was actually typed
-          ...(password ? { passwordHash: password } : {}),
+          // Explicitly passing passwordHash which is needed for the DB login fallback
+          passwordHash: password,
           role: selectedRole,
           permissions: permissions
         }, currentUser.id); // Pass owner ID as creator
@@ -304,7 +308,7 @@ export const UserManagement: React.FC = () => {
                                 <i className="fas fa-edit mr-1"></i> Edit
                             </button>
                             <button 
-                                onClick={() => handleDeleteUser(u)}
+                                onClick={(e) => { e.stopPropagation(); handleDeleteUser(u); }}
                                 className="btn-interactive text-xs font-bold text-red-600 hover:text-red-800 bg-red-50 px-3 py-1.5 rounded"
                             >
                                 <i className="fas fa-trash-alt mr-1"></i> Delete

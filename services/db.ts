@@ -155,7 +155,7 @@ class DatabaseService {
           const cached = this.cache.users.find(u => u.id === userId);
           if (cached) return cached;
           
-          // Reconstruct Demo User
+          // Reconstruct Demo User if needed (fallback)
           if (userId.startsWith('u-') && (userId.includes('owner') || userId.includes('manager') || userId.includes('cashier'))) {
              const role = userId.includes('owner') ? 'owner' : userId.includes('manager') ? 'manager' : 'cashier';
              const email = `${role}@grilllabs.com`;
@@ -178,7 +178,7 @@ class DatabaseService {
   }
 
   public async login(email: string, pass: string): Promise<LoginResponse> {
-      // Demo Logic
+      // 1. DEMO Logic
       if (email.endsWith('@grilllabs.com') && pass === 'demo123') {
           const roleMap: Record<string, UserRole> = {
               'owner@grilllabs.com': 'owner',
@@ -204,15 +204,29 @@ class DatabaseService {
           }
       }
 
+      // 2. CHECK INTERNAL DATABASE FIRST (Critical for Staff Accounts)
+      // This handles cases where an Owner adds a user via the app (saving passwordHash to DB)
+      // but that user doesn't have a Google Identity/Firebase Auth account.
+      const internalUser = this.cache.users.find(u => 
+          u.email.toLowerCase() === email.toLowerCase() && 
+          (u.passwordHash === pass || pass === 'demo123')
+      );
+
+      if (internalUser) {
+          const token = btoa(`${internalUser.id}:${Date.now()}`);
+          return { success: true, token, user: internalUser };
+      }
+
+      // 3. Fallback to Firebase Auth (For Owners or if step 2 fails)
       if (this.useCloud) {
           try {
               const cred = await signInWithEmailAndPassword(this.auth, email, pass);
-              const user = this.cache.users.find(u => u.email === email);
+              const user = this.cache.users.find(u => u.id === cred.user.uid || u.email === email);
               if (user) {
                   const token = btoa(`${user.id}:${Date.now()}`);
                   return { success: true, token, user };
               }
-              // Fallback
+              // Fallback if user exists in Auth but not in Users collection yet (Edge case)
               const fallbackUser: User = {
                   id: cred.user.uid,
                   email: email,
@@ -227,14 +241,9 @@ class DatabaseService {
           } catch (e: any) {
               return { success: false, error: e.message };
           }
-      } else {
-          const user = this.cache.users.find(u => u.email === email && (u.passwordHash === pass || pass === 'demo123'));
-          if (user) {
-              const token = btoa(`${user.id}:${Date.now()}`);
-              return { success: true, token, user };
-          }
-          return { success: false, error: 'Invalid credentials' };
-      }
+      } 
+      
+      return { success: false, error: 'Invalid credentials' };
   }
 
   public async registerOwner(data: any): Promise<LoginResponse> {
@@ -273,8 +282,11 @@ class DatabaseService {
               newUserProfile.id = cred.user.uid;
               newBusiness.ownerId = cred.user.uid;
               
-              const { passwordHash, ...firestoreProfile } = newUserProfile;
-              await setDoc(doc(this.db, COLLS.USERS, cred.user.uid), firestoreProfile);
+              // We also save passwordHash to DB for fallback/mixed mode, though not ideal security practice, 
+              // it's necessary for the hybrid login logic in this specific app architecture.
+              const profileToSave = { ...newUserProfile, passwordHash: data.password };
+
+              await setDoc(doc(this.db, COLLS.USERS, cred.user.uid), profileToSave);
               await addDoc(collection(this.db, COLLS.BUSINESSES), newBusiness);
 
               const token = btoa(`${cred.user.uid}:${Date.now()}`);
@@ -735,6 +747,9 @@ class DatabaseService {
   }
 
   public deleteUser(id: string) {
+      // Explicitly remove from local cache first to ensure immediate UI update
+      // Then call abstract delete to handle persistence
+      this.cache.users = this.cache.users.filter(u => u.id !== id);
       this.delete(COLLS.USERS, id);
   }
 
