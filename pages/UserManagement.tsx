@@ -18,11 +18,17 @@ export const UserManagement: React.FC = () => {
   const [permissions, setPermissions] = useState<Permission[]>([]);
 
   useEffect(() => {
-    // Only fetch users belonging to this owner
-    if (currentUser) {
-        setUsers(db.getUsers(currentUser.id));
-    }
-  }, [isModalOpen, toast, currentUser]);
+    const loadUsers = () => {
+        if (currentUser) {
+            setUsers(db.getUsers(currentUser.id));
+        }
+    };
+
+    loadUsers();
+    // Subscribe to DB changes to ensure UI updates on delete/add/edit
+    const unsubscribe = db.subscribe(loadUsers);
+    return unsubscribe;
+  }, [currentUser]);
 
   // Defaults based on role only if NOT editing
   useEffect(() => {
@@ -99,6 +105,7 @@ export const UserManagement: React.FC = () => {
       if (confirm(`Are you sure you want to delete user ${userToDelete.email}?`)) {
           db.deleteUser(userToDelete.id);
           setToast({ msg: 'User deleted successfully', type: 'success' });
+          if (isModalOpen) setIsModalOpen(false);
       }
   };
 
@@ -226,6 +233,16 @@ export const UserManagement: React.FC = () => {
               </div>
 
               <div className="pt-4 flex gap-3 sticky bottom-0 bg-white pb-1 border-t border-gray-100 mt-2">
+                {editingUser && (
+                  <button 
+                    type="button" 
+                    onClick={() => handleDeleteUser(editingUser)}
+                    className="btn-interactive px-4 py-3 bg-red-50 text-red-600 rounded-xl font-bold hover:bg-red-100 border border-red-100 transition-colors"
+                    title="Delete User"
+                  >
+                    <i className="fas fa-trash-alt"></i>
+                  </button>
+                )}
                 <button type="button" onClick={() => setIsModalOpen(false)} className="btn-interactive flex-1 py-3 border border-gray-300 rounded-xl text-gray-600 font-bold hover:bg-gray-50">Cancel</button>
                 <button type="submit" className="btn-interactive flex-1 py-3 bg-primary-600 rounded-xl text-white font-bold hover:bg-primary-700 shadow-lg">
                     {editingUser ? 'Save Changes' : 'Create User'}

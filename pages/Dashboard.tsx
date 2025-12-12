@@ -1,5 +1,6 @@
 
 import React, { useEffect, useState, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { db } from '../services/db';
 import { AuthContext } from '../services/AuthContext';
@@ -116,6 +117,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
   // Chart Filter
   const [chartRange, setChartRange] = useState<'week' | 'month'>('week');
 
+  // Edit Hours Modal State
+  const [isEditHoursModalOpen, setIsEditHoursModalOpen] = useState(false);
+  const [editableHours, setEditableHours] = useState<TradingHourConfig[]>([]);
+
   useEffect(() => {
     if (!user) return;
 
@@ -183,6 +188,28 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
       window.location.reload(); // Simple reload to refresh all context/state
   };
 
+  const openEditHours = () => {
+    if (currentBusiness?.tradingHours) {
+        setEditableHours(JSON.parse(JSON.stringify(currentBusiness.tradingHours))); // Deep copy
+    } else {
+        setEditableHours(db.getDefaultTradingHours());
+    }
+    setIsEditHoursModalOpen(true);
+  };
+
+  const updateEditableHour = (index: number, field: keyof TradingHourConfig, value: any) => {
+      const newHours = [...editableHours];
+      newHours[index] = { ...newHours[index], [field]: value };
+      setEditableHours(newHours);
+  };
+
+  const saveTradingHours = async () => {
+      if (!currentBusiness) return;
+      await db.updateBusiness(currentBusiness.id, { tradingHours: editableHours });
+      setToast({ msg: 'Trading hours updated successfully', type: 'success' });
+      setIsEditHoursModalOpen(false);
+  };
+
   // --- INTERCEPTOR LOGIC ---
   if (currentBusiness && currentBusiness.isSetupComplete === false) {
       return <SetupInterceptor business={currentBusiness} onComplete={handleSetupComplete} />;
@@ -231,25 +258,34 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
           </div>
           
           {/* Trading Hours Preview */}
-          <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center justify-between card-interactive">
+          <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm flex items-center justify-between card-interactive relative group">
               {currentBusiness ? (
-                  <div className="flex items-center gap-3">
-                      <div className="bg-purple-50 p-2 rounded-full text-purple-600 w-10 h-10 flex items-center justify-center">
-                          <i className="fas fa-business-time text-lg"></i>
+                  <>
+                      <div className="flex items-center gap-3">
+                          <div className="bg-purple-50 p-2 rounded-full text-purple-600 w-10 h-10 flex items-center justify-center">
+                              <i className="fas fa-business-time text-lg"></i>
+                          </div>
+                          <div>
+                              <h3 className="font-bold text-gray-900">Trading Hours</h3>
+                              <p className="text-sm text-gray-500">
+                                  {(() => {
+                                      const today = new Date().toLocaleDateString('en-US', { weekday: 'long' });
+                                      const config = currentBusiness.tradingHours?.find(h => h.day === today);
+                                      return config?.isOpen 
+                                          ? `${today}: ${config.openTime} - ${config.closeTime}`
+                                          : `${today}: Closed`;
+                                  })()}
+                              </p>
+                          </div>
                       </div>
-                      <div>
-                          <h3 className="font-bold text-gray-900">Trading Hours</h3>
-                          <p className="text-sm text-gray-500">
-                              {(() => {
-                                  const today = new Date().toLocaleDateString('en-US', { weekday: 'long' });
-                                  const config = currentBusiness.tradingHours?.find(h => h.day === today);
-                                  return config?.isOpen 
-                                      ? `${today}: ${config.openTime} - ${config.closeTime}`
-                                      : `${today}: Closed`;
-                              })()}
-                          </p>
-                      </div>
-                  </div>
+                      <button 
+                          onClick={openEditHours}
+                          className="absolute top-4 right-4 text-gray-400 hover:text-primary-600 bg-gray-50 hover:bg-white border border-transparent hover:border-gray-200 p-2 rounded-lg transition-all"
+                          title="Edit Trading Hours"
+                      >
+                          <i className="fas fa-pencil-alt"></i>
+                      </button>
+                  </>
               ) : (
                   <div className="opacity-50">No Business Selected</div>
               )}
@@ -343,6 +379,62 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
             ))}
           </div>
         </div>
+      )}
+
+      {/* Edit Hours Modal */}
+      {isEditHoursModalOpen && createPortal(
+          <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[70] p-4 animate-[fadeIn_0.2s_ease-out]">
+            <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg overflow-hidden animate-pop flex flex-col max-h-[90vh]">
+              <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50 flex-shrink-0">
+                <div>
+                    <h3 className="font-bold text-lg text-gray-800">Edit Trading Hours</h3>
+                    <p className="text-xs text-gray-500">Configure when sales can be processed.</p>
+                </div>
+                <button onClick={() => setIsEditHoursModalOpen(false)} className="text-gray-400 hover:text-gray-600 btn-interactive text-2xl leading-none">&times;</button>
+              </div>
+              
+              <div className="p-6 overflow-y-auto custom-scrollbar">
+                  <div className="space-y-4">
+                    {editableHours.map((h, i) => (
+                        <div key={h.day} className="flex items-center gap-3 p-3 rounded-lg border border-gray-100 hover:border-primary-100 transition-colors">
+                            <div className="w-28 font-bold text-gray-700">{h.day}</div>
+                            <div className="flex items-center gap-2">
+                                <label className="relative inline-flex items-center cursor-pointer">
+                                  <input type="checkbox" className="sr-only peer" checked={h.isOpen} onChange={e => updateEditableHour(i, 'isOpen', e.target.checked)} />
+                                  <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-600"></div>
+                                </label>
+                            </div>
+                            <div className={`flex items-center gap-2 transition-opacity ${h.isOpen ? 'opacity-100' : 'opacity-40 pointer-events-none'}`}>
+                                <input 
+                                    type="time" 
+                                    value={h.openTime} 
+                                    onChange={e => updateEditableHour(i, 'openTime', e.target.value)} 
+                                    className="border border-gray-300 rounded px-2 py-1 text-sm outline-none focus:border-primary-500" 
+                                />
+                                <span className="text-gray-400">-</span>
+                                <input 
+                                    type="time" 
+                                    value={h.closeTime} 
+                                    onChange={e => updateEditableHour(i, 'closeTime', e.target.value)} 
+                                    className="border border-gray-300 rounded px-2 py-1 text-sm outline-none focus:border-primary-500" 
+                                />
+                            </div>
+                        </div>
+                    ))}
+                  </div>
+              </div>
+
+              <div className="px-6 py-4 bg-gray-50 border-t border-gray-100 flex gap-3 justify-end">
+                  <button onClick={() => setIsEditHoursModalOpen(false)} className="px-4 py-2 bg-white border border-gray-300 rounded-lg text-gray-700 font-bold hover:bg-gray-50">
+                      Cancel
+                  </button>
+                  <button onClick={saveTradingHours} className="px-6 py-2 bg-primary-600 text-white rounded-lg font-bold shadow hover:bg-primary-700">
+                      Save Schedule
+                  </button>
+              </div>
+            </div>
+          </div>,
+          document.body
       )}
     </div>
   );
