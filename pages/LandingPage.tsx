@@ -8,9 +8,10 @@ interface LandingPageProps {
   onNavigate: (page: 'landing' | 'login' | 'privacy' | 'terms' | 'support') => void;
 }
 
-// Visual Card Component
+// --- Visual Components ---
+
 const CreditCardMockup = ({ name, number }: { name: string, number: string }) => (
-    <div className="w-full aspect-[1.586] rounded-xl bg-gradient-to-br from-gray-800 to-black text-white p-6 relative overflow-hidden shadow-2xl border border-gray-700">
+    <div className="w-full aspect-[1.586] rounded-xl bg-gradient-to-br from-gray-800 to-black text-white p-6 relative overflow-hidden shadow-2xl border border-gray-700 transform transition-transform hover:scale-105 duration-500">
         <div className="absolute top-0 right-0 -mr-10 -mt-10 w-40 h-40 bg-primary-600 rounded-full opacity-20 blur-2xl"></div>
         <div className="absolute bottom-0 left-0 -ml-10 -mb-10 w-40 h-40 bg-blue-600 rounded-full opacity-20 blur-2xl"></div>
         
@@ -36,6 +37,30 @@ const CreditCardMockup = ({ name, number }: { name: string, number: string }) =>
         <div className="absolute bottom-6 right-6 z-10 text-xl font-bold italic opacity-80">VISA</div>
     </div>
 );
+
+const FAQItem = ({ question, answer }: { question: string, answer: string }) => {
+    const [isOpen, setIsOpen] = useState(false);
+    return (
+        <div className="border-b border-gray-800">
+            <button 
+                onClick={() => setIsOpen(!isOpen)}
+                className="w-full py-6 flex justify-between items-center text-left focus:outline-none group"
+            >
+                <span className={`text-lg font-medium transition-colors ${isOpen ? 'text-primary-500' : 'text-gray-300 group-hover:text-white'}`}>
+                    {question}
+                </span>
+                <span className={`ml-6 flex-shrink-0 transition-transform duration-300 ${isOpen ? 'rotate-180 text-primary-500' : 'text-gray-500'}`}>
+                    <i className="fas fa-chevron-down"></i>
+                </span>
+            </button>
+            <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isOpen ? 'max-h-96 opacity-100 pb-6' : 'max-h-0 opacity-0'}`}>
+                <p className="text-gray-400 leading-relaxed">
+                    {answer}
+                </p>
+            </div>
+        </div>
+    );
+};
 
 export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
   const { register } = useContext(AuthContext);
@@ -119,7 +144,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
   return (
     <div className="font-sans text-gray-300 bg-gray-900 selection:bg-primary-500 selection:text-white">
       {/* Sticky Navigation */}
-      <nav className={`fixed top-0 w-full z-40 transition-all duration-300 ${isScrolled ? 'bg-gray-900/90 backdrop-blur-lg shadow-lg border-b border-gray-800 py-3' : 'bg-transparent py-5'}`}>
+      <nav className={`fixed top-0 w-full z-40 transition-all duration-300 ${isScrolled ? 'bg-gray-900/95 backdrop-blur-md shadow-lg border-b border-gray-800 py-3' : 'bg-transparent py-5'}`}>
         <div className="container mx-auto px-4">
           <div className="flex justify-between items-center">
             <div className="flex items-center gap-3 cursor-pointer group" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
@@ -134,7 +159,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
             </div>
             
             <div className="hidden md:flex items-center space-x-8">
-              {['features', 'costing-logic', 'pricing'].map((item) => (
+              {['how-it-works', 'features', 'costing', 'pricing'].map((item) => (
                 <button 
                   key={item}
                   onClick={() => scrollToSection(item)}
@@ -219,16 +244,111 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* Trusted By Marquee */}
-      <div className="border-y border-gray-800 bg-gray-900/50 py-8 overflow-hidden relative">
-          <div className="absolute inset-y-0 left-0 w-32 bg-gradient-to-r from-gray-900 to-transparent z-10"></div>
-          <div className="absolute inset-y-0 right-0 w-32 bg-gradient-to-l from-gray-900 to-transparent z-10"></div>
-          <div className="flex gap-12 animate-marquee whitespace-nowrap">
-              {[...trustedButcheries, ...trustedButcheries].map((name, i) => (
-                  <span key={i} className="text-xl font-bold text-gray-600 uppercase tracking-widest">{name}</span>
-              ))}
+      {/* Impact Stats Section (Social Proof) */}
+      <section className="border-y border-gray-800 bg-gray-900 relative z-20">
+          <div className="container mx-auto px-4">
+              <div className="grid grid-cols-2 md:grid-cols-4 divide-x divide-gray-800">
+                  {[
+                      { label: "Butcheries", val: "150+" },
+                      { label: "Transactions", val: "1.2M+" },
+                      { label: "Meat Processed", val: "500k kg" },
+                      { label: "Uptime", val: "99.9%" }
+                  ].map((stat, i) => (
+                      <div key={i} className="py-8 text-center group hover:bg-gray-800/50 transition-colors cursor-default">
+                          <div className="text-3xl lg:text-4xl font-extrabold text-white mb-1 group-hover:text-primary-500 transition-colors">{stat.val}</div>
+                          <div className="text-xs font-bold text-gray-500 uppercase tracking-widest">{stat.label}</div>
+                      </div>
+                  ))}
+              </div>
           </div>
-      </div>
+      </section>
+
+      {/* How It Works Section */}
+      <section id="how-it-works" className="py-24 bg-gray-900 relative border-b border-gray-800">
+          <div className="container mx-auto px-4">
+              <div className="text-center mb-16">
+                  <span className="text-primary-500 font-bold tracking-widest uppercase text-sm mb-2 block">Workflow</span>
+                  <h2 className="text-4xl font-extrabold text-white mb-4">Complete Control in 5 Steps</h2>
+                  <p className="text-gray-400 max-w-2xl mx-auto">From setup to sales, see how Grill Labs streamlines your daily operations.</p>
+              </div>
+
+              <div className="relative max-w-4xl mx-auto">
+                  {/* Vertical Line */}
+                  <div className="absolute left-[28px] md:left-1/2 top-0 bottom-0 w-0.5 bg-gray-800 -z-10"></div>
+
+                  {[
+                      { 
+                          step: 1, 
+                          title: "Smart Configuration", 
+                          icon: "fa-cogs",
+                          desc: "Configure your butchery's profile. Select your preferred costing method (AVCO or FIFO) to ensure your margin calculations match your business reality from Day 1.",
+                          benefit: "Start on the right foot."
+                      },
+                      { 
+                          step: 2, 
+                          title: "Precision Inventory Control", 
+                          icon: "fa-scale-balanced",
+                          desc: "Input stock by weight (kg) or unit. Use the 'Receive Stock' feature to update quantities and costs simultaneously, automatically recalculating your average cost price.",
+                          benefit: "Protect your margins."
+                      },
+                      { 
+                          step: 3, 
+                          title: "Seamless Point of Sale", 
+                          icon: "fa-cash-register",
+                          desc: "Process transactions instantly. Staff can select cuts via a visual grid, enter exact weights, and handle payments. Stock levels are deducted immediately to prevent overselling.",
+                          benefit: "Keep the queue moving."
+                      },
+                      { 
+                          step: 4, 
+                          title: "Actionable Analytics", 
+                          icon: "fa-chart-line",
+                          desc: "Visualize daily revenue and gross profit instantly. Generate automated End-of-Day reports to reconcile cash drawers and spot discrepancies immediately.",
+                          benefit: "Know your numbers."
+                      },
+                      { 
+                          step: 5, 
+                          title: "Secure Staff Management", 
+                          icon: "fa-user-shield",
+                          desc: "Assign specific roles (Manager, Cashier) with granular permissions. Control who can edit inventory prices versus who can only process sales.",
+                          benefit: "Delegate with confidence."
+                      }
+                  ].map((item, index) => (
+                      <div key={index} className={`flex flex-col md:flex-row items-center gap-8 mb-16 ${index % 2 === 0 ? 'md:flex-row-reverse' : ''}`}>
+                          <div className="flex-1 md:text-right">
+                              {index % 2 !== 0 && (
+                                  <div className="hidden md:block">
+                                      <h3 className="text-2xl font-bold text-white mb-2">{item.title}</h3>
+                                      <p className="text-gray-400 text-sm leading-relaxed mb-3">{item.desc}</p>
+                                      <span className="text-primary-500 text-xs font-bold uppercase tracking-wide bg-primary-900/20 px-3 py-1 rounded-full border border-primary-900/50">{item.benefit}</span>
+                                  </div>
+                              )}
+                          </div>
+                          
+                          <div className="relative shrink-0">
+                              <div className="w-14 h-14 rounded-full bg-gray-800 border-4 border-gray-900 flex items-center justify-center text-xl text-primary-500 shadow-xl shadow-primary-900/20 z-10 relative group transition-colors hover:border-primary-500 hover:bg-gray-700">
+                                  <i className={`fas ${item.icon} group-hover:scale-110 transition-transform`}></i>
+                              </div>
+                          </div>
+
+                          <div className="flex-1">
+                              <div className="block md:hidden pl-16 -mt-20 mb-8">
+                                  <h3 className="text-xl font-bold text-white mb-2">{item.title}</h3>
+                                  <p className="text-gray-400 text-sm leading-relaxed mb-3">{item.desc}</p>
+                                  <span className="text-primary-500 text-xs font-bold uppercase tracking-wide bg-primary-900/20 px-3 py-1 rounded-full border border-primary-900/50">{item.benefit}</span>
+                              </div>
+                              {index % 2 === 0 && (
+                                  <div className="hidden md:block">
+                                      <h3 className="text-2xl font-bold text-white mb-2">{item.title}</h3>
+                                      <p className="text-gray-400 text-sm leading-relaxed mb-3">{item.desc}</p>
+                                      <span className="text-primary-500 text-xs font-bold uppercase tracking-wide bg-primary-900/20 px-3 py-1 rounded-full border border-primary-900/50">{item.benefit}</span>
+                                  </div>
+                              )}
+                          </div>
+                      </div>
+                  ))}
+              </div>
+          </div>
+      </section>
 
       {/* Features Grid */}
       <section id="features" className="py-24 bg-gray-900 relative">
@@ -260,7 +380,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
       </section>
 
       {/* Costing Logic Interactive */}
-      <section id="costing-logic" className="py-24 bg-gray-800 relative overflow-hidden">
+      <section id="costing" className="py-24 bg-gray-800 relative overflow-hidden">
           <div className="absolute top-0 right-0 -mr-20 -mt-20 w-96 h-96 bg-primary-600/10 rounded-full blur-[100px]"></div>
           <div className="container mx-auto px-4 relative z-10">
               <div className="flex flex-col lg:flex-row items-center gap-16">
@@ -268,32 +388,31 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                       <span className="text-primary-500 font-bold tracking-widest uppercase text-sm mb-2 block">Smart Costing</span>
                       <h2 className="text-4xl font-extrabold text-white mb-6 leading-tight">Master Your Margins with <br/>Advanced Logic</h2>
                       <p className="text-gray-400 mb-8 text-lg leading-relaxed">
-                          Grill Labs supports both Weighted Average (AVCO) and First-In First-Out (FIFO) costing methods.
-                          Choose the strategy that fits your operational style.
+                          Most POS systems simply average your cost. Grill Labs supports sophisticated strategies to track perishable goods.
                       </p>
                       
                       <div className="space-y-6">
-                          <div className="flex gap-4 p-4 bg-gray-900/50 rounded-xl border border-gray-700 hover:border-primary-500/30 transition-colors">
-                              <div className="w-12 h-12 rounded-full bg-blue-900/30 text-blue-400 flex items-center justify-center shrink-0 border border-blue-500/20">
-                                  <span className="font-bold text-xs">AVCO</span>
+                          <div className="flex gap-4 p-6 bg-gray-900/50 rounded-2xl border border-gray-700 hover:border-primary-500/50 transition-colors group">
+                              <div className="w-12 h-12 rounded-full bg-blue-900/20 text-blue-400 flex items-center justify-center shrink-0 border border-blue-500/20 group-hover:bg-blue-500 group-hover:text-white transition-all">
+                                  <i className="fas fa-balance-scale"></i>
                               </div>
                               <div>
-                                  <h4 className="text-white font-bold text-lg">Weighted Average Cost</h4>
-                                  <p className="text-gray-400 text-sm mt-1">Simpler. Blends costs of old and new stock. Ideal for continuous processing and mixed cuts.</p>
+                                  <h4 className="text-white font-bold text-lg">AVCO (Weighted Average)</h4>
+                                  <p className="text-gray-400 text-sm mt-1">Blends costs of old and new stock. Ideal for continuous processing like mince or sausage production.</p>
                               </div>
                           </div>
-                          <div className="flex gap-4 p-4 bg-gray-900/50 rounded-xl border border-gray-700 hover:border-primary-500/30 transition-colors">
-                              <div className="w-12 h-12 rounded-full bg-green-900/30 text-green-400 flex items-center justify-center shrink-0 border border-green-500/20">
-                                  <span className="font-bold text-xs">FIFO</span>
+                          <div className="flex gap-4 p-6 bg-gray-900/50 rounded-2xl border border-gray-700 hover:border-primary-500/50 transition-colors group">
+                              <div className="w-12 h-12 rounded-full bg-green-900/20 text-green-400 flex items-center justify-center shrink-0 border border-green-500/20 group-hover:bg-green-500 group-hover:text-white transition-all">
+                                  <i className="fas fa-layer-group"></i>
                               </div>
                               <div>
-                                  <h4 className="text-white font-bold text-lg">First-In First-Out</h4>
-                                  <p className="text-gray-400 text-sm mt-1">Precise. Sells oldest stock first. Tracks profitability per batch. Best for perishable inventory control.</p>
+                                  <h4 className="text-white font-bold text-lg">FIFO (First-In First-Out)</h4>
+                                  <p className="text-gray-400 text-sm mt-1">Precise batch tracking. Ensures you sell the oldest stock first and calculates profit based on the actual batch cost.</p>
                               </div>
                           </div>
                       </div>
                   </div>
-                  <div className="lg:w-1/2 bg-gray-900 rounded-2xl p-8 border border-gray-700 shadow-2xl relative">
+                  <div className="lg:w-1/2 bg-gray-900 rounded-2xl p-8 border border-gray-700 shadow-2xl relative transform hover:rotate-1 transition-transform duration-500">
                       <div className="absolute top-4 right-4 flex gap-2">
                           <div className="w-3 h-3 bg-red-500 rounded-full"></div>
                           <div className="w-3 h-3 bg-yellow-500 rounded-full"></div>
@@ -305,21 +424,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                               <span>Calculation</span>
                           </div>
                           <div className="flex justify-between items-center">
-                              <span className="text-green-400">Receive Stock</span>
+                              <span className="text-green-400">+ Receive Stock</span>
                               <span>10kg @ R80.00</span>
                           </div>
                           <div className="flex justify-between items-center">
-                              <span className="text-green-400">Receive Stock</span>
+                              <span className="text-green-400">+ Receive Stock</span>
                               <span>10kg @ R100.00</span>
                           </div>
-                          <div className="p-3 bg-gray-800 rounded border border-gray-700 my-4">
-                              <div className="text-xs text-gray-500 mb-1">AVCO Result</div>
-                              <div className="flex justify-between font-bold">
+                          <div className="p-4 bg-gray-800 rounded-xl border border-gray-700 my-4 shadow-inner">
+                              <div className="text-xs text-gray-500 mb-1 font-bold uppercase">System Result (AVCO)</div>
+                              <div className="flex justify-between font-bold items-center">
                                   <span>New Cost Price</span>
-                                  <span className="text-white">R90.00 / kg</span>
+                                  <span className="text-white text-xl">R90.00 <span className="text-sm text-gray-500 font-normal">/ kg</span></span>
                               </div>
                           </div>
                           <div className="text-xs text-gray-500 italic text-center pt-2">
+                              <i className="fas fa-check-circle text-primary-500 mr-1"></i>
                               System automatically updates value in real-time.
                           </div>
                       </div>
@@ -328,24 +448,64 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
           </div>
       </section>
 
+      {/* Trusted By Marquee */}
+      <div className="border-y border-gray-800 bg-gray-900/50 py-10 overflow-hidden relative">
+          <div className="absolute inset-y-0 left-0 w-32 bg-gradient-to-r from-gray-900 to-transparent z-10"></div>
+          <div className="absolute inset-y-0 right-0 w-32 bg-gradient-to-l from-gray-900 to-transparent z-10"></div>
+          <div className="flex gap-16 animate-marquee whitespace-nowrap">
+              {[...trustedButcheries, ...trustedButcheries].map((name, i) => (
+                  <span key={i} className="text-xl font-bold text-gray-700 hover:text-gray-500 transition-colors uppercase tracking-widest cursor-default">{name}</span>
+              ))}
+          </div>
+      </div>
+
+      {/* FAQ Section */}
+      <section className="py-24 bg-gray-900 relative">
+          <div className="container mx-auto px-4 max-w-3xl">
+              <div className="text-center mb-16">
+                  <h2 className="text-3xl font-extrabold text-white mb-4">Frequently Asked Questions</h2>
+                  <p className="text-gray-400">Everything you need to know about the product and billing.</p>
+              </div>
+              
+              <div className="space-y-2">
+                  {[
+                      { q: "Do I need special hardware?", a: "No. Grill Labs works on any device with a web browser (laptop, tablet, or smartphone). However, it works best on a touchscreen tablet for the Point of Sale." },
+                      { q: "Can I manage multiple branches?", a: "Yes! The Owner Dashboard allows you to switch between multiple butchery branches instantly and view consolidated reports." },
+                      { q: "Is my data safe?", a: "Absolutely. We use Google Firebase for enterprise-grade security, encryption, and automatic backups. Your data is yours." },
+                      { q: "What happens after the free trial?", a: "You can choose to upgrade to the Pro plan to keep access to premium features like detailed analytics and unlimited staff accounts. Your data will be preserved." },
+                      { q: "Does it work offline?", a: "Grill Labs is a cloud-first application requiring an internet connection to sync inventory in real-time across devices. A robust offline mode is coming in v2.2." }
+                  ].map((faq, i) => (
+                      <FAQItem key={i} question={faq.q} answer={faq.a} />
+                  ))}
+              </div>
+          </div>
+      </section>
+
       {/* CTA / Pricing Preview */}
-      <section id="pricing" className="py-24 relative">
+      <section id="pricing" className="py-24 relative overflow-hidden">
           <div className="absolute inset-0 bg-gradient-to-b from-gray-900 to-black"></div>
+          {/* Decorative Rings */}
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] border border-gray-800 rounded-full opacity-50"></div>
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] border border-gray-800 rounded-full opacity-30"></div>
+          
           <div className="container mx-auto px-4 relative z-10 text-center">
-              <h2 className="text-4xl font-extrabold text-white mb-6">Start Your Free Trial Today</h2>
+              <h2 className="text-5xl font-extrabold text-white mb-6">Ready to Modernize?</h2>
               <p className="text-gray-400 max-w-xl mx-auto mb-10 text-lg">
-                  Join hundreds of butchery owners who have modernized their business. No credit card charge until your trial ends.
+                  Join hundreds of butchery owners who have moved from paper to profit. 
+                  <br/><span className="text-primary-500 font-bold">No credit card required for Beta access.</span>
               </p>
               
               <button 
                 onClick={() => { setShowSignupModal(true); setStep(1); }}
-                className="bg-primary-600 hover:bg-primary-500 text-white font-bold py-4 px-10 rounded-full text-xl shadow-lg shadow-primary-600/30 transition-all hover:scale-105"
+                className="bg-primary-600 hover:bg-primary-500 text-white font-bold py-5 px-12 rounded-full text-xl shadow-lg shadow-primary-600/30 transition-all hover:scale-105 hover:shadow-primary-600/50"
               >
-                  Launch My Dashboard
+                  Start Your Free Account
               </button>
-              <p className="mt-4 text-xs text-gray-500">
-                  Full access to Pro features • Cancel anytime • 24/7 Support
-              </p>
+              <div className="mt-8 flex justify-center gap-6 text-sm text-gray-500">
+                  <span className="flex items-center gap-2"><i className="fas fa-check text-green-500"></i> Free during Beta</span>
+                  <span className="flex items-center gap-2"><i className="fas fa-check text-green-500"></i> Cancel anytime</span>
+                  <span className="flex items-center gap-2"><i className="fas fa-check text-green-500"></i> 24/7 Support</span>
+              </div>
           </div>
       </section>
 
@@ -365,18 +525,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                   <div>
                       <h4 className="font-bold text-white mb-4">Product</h4>
                       <ul className="space-y-2 text-gray-500">
-                          <li><button onClick={() => scrollToSection('features')} className="hover:text-primary-500">Features</button></li>
-                          <li><button onClick={() => scrollToSection('pricing')} className="hover:text-primary-500">Pricing</button></li>
-                          <li><button onClick={() => scrollToSection('costing-logic')} className="hover:text-primary-500">Costing Logic</button></li>
+                          <li><button onClick={() => scrollToSection('how-it-works')} className="hover:text-primary-500 transition-colors">How It Works</button></li>
+                          <li><button onClick={() => scrollToSection('features')} className="hover:text-primary-500 transition-colors">Features</button></li>
+                          <li><button onClick={() => scrollToSection('pricing')} className="hover:text-primary-500 transition-colors">Pricing</button></li>
+                          <li><button onClick={() => scrollToSection('costing')} className="hover:text-primary-500 transition-colors">Costing Logic</button></li>
                       </ul>
                   </div>
                   <div>
                       <h4 className="font-bold text-white mb-4">Company</h4>
                       <ul className="space-y-2 text-gray-500">
-                          <li><button onClick={() => onNavigate('support')} className="hover:text-primary-500">About Us</button></li>
-                          <li><button onClick={() => onNavigate('support')} className="hover:text-primary-500">Contact</button></li>
-                          <li><button onClick={() => onNavigate('privacy')} className="hover:text-primary-500">Privacy Policy</button></li>
-                          <li><button onClick={() => onNavigate('terms')} className="hover:text-primary-500">Terms of Service</button></li>
+                          <li><button onClick={() => onNavigate('support')} className="hover:text-primary-500 transition-colors">About Us</button></li>
+                          <li><button onClick={() => onNavigate('support')} className="hover:text-primary-500 transition-colors">Contact</button></li>
+                          <li><button onClick={() => onNavigate('privacy')} className="hover:text-primary-500 transition-colors">Privacy Policy</button></li>
+                          <li><button onClick={() => onNavigate('terms')} className="hover:text-primary-500 transition-colors">Terms of Service</button></li>
                       </ul>
                   </div>
                   <div>
