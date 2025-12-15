@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from 'react';
 import { db } from '../services/db';
 import { Sale } from '../types';
@@ -281,6 +282,7 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({ selectedButcheryId }
               <tr>
                 <th className="px-6 py-3 text-xs font-bold text-gray-500 uppercase">Date & Time</th>
                 <th className="px-6 py-3 text-xs font-bold text-gray-500 uppercase">Sale ID</th>
+                <th className="px-6 py-3 text-xs font-bold text-gray-500 uppercase">Sold By</th>
                 <th className="px-6 py-3 text-xs font-bold text-gray-500 uppercase text-center">Method</th>
                 <th className="px-6 py-3 text-xs font-bold text-gray-500 uppercase text-right">Items</th>
                 <th className="px-6 py-3 text-xs font-bold text-gray-500 uppercase text-right">Total</th>
@@ -305,6 +307,16 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({ selectedButcheryId }
                         <div className="text-xs text-gray-400">{new Date(sale.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</div>
                       </td>
                       <td className="px-6 py-4 text-sm text-gray-500 font-mono">{sale.id.split('-').slice(1).join('-')}</td>
+                      <td className="px-6 py-4">
+                          <div className="font-medium text-gray-900 text-sm">{sale.cashierName || 'Unknown'}</div>
+                          <span className={`text-[10px] uppercase font-bold px-1.5 py-0.5 rounded ${
+                              sale.cashierRole === 'owner' ? 'bg-purple-100 text-purple-700' :
+                              sale.cashierRole === 'manager' ? 'bg-blue-100 text-blue-700' :
+                              'bg-gray-100 text-gray-600'
+                          }`}>
+                              {sale.cashierRole || 'Staff'}
+                          </span>
+                      </td>
                       <td className="px-6 py-4 text-center">
                         <span className={`text-xs font-bold px-2 py-1 rounded uppercase ${sale.paymentMethod === 'card' ? 'bg-blue-100 text-blue-700' : 'bg-green-100 text-green-700'}`}>
                           {sale.paymentMethod || 'Cash'}
@@ -324,7 +336,7 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({ selectedButcheryId }
                     {/* Expanded Details Row */}
                     {isExpanded && (
                       <tr className="bg-gray-50 border-b border-gray-200 animate-[fadeIn_0.3s]">
-                         <td colSpan={6} className="px-6 py-4">
+                         <td colSpan={7} className="px-6 py-4">
                            <div className="bg-white rounded-lg border border-gray-200 shadow-inner p-4">
                               <h4 className="font-bold text-sm text-gray-700 mb-3 uppercase tracking-wide">Items Breakdown</h4>
                               <table className="w-full text-sm">
@@ -380,7 +392,11 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({ selectedButcheryId }
                             <div className="flex justify-between items-start mb-2">
                                 <div>
                                     <div className="font-bold text-gray-900">{new Date(sale.timestamp).toLocaleDateString()}</div>
-                                    <div className="text-xs text-gray-500">{new Date(sale.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})} • #{sale.id.split('-').slice(1,2).join('')}</div>
+                                    <div className="text-xs text-gray-500 mb-1">{new Date(sale.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})} • #{sale.id.split('-').slice(1,2).join('')}</div>
+                                    {/* Mobile: Show cashier info */}
+                                    <div className="text-[10px] text-gray-400 font-medium">
+                                        Sold by: <span className="text-gray-600">{sale.cashierName || 'Unknown'}</span>
+                                    </div>
                                 </div>
                                 <div className="text-right">
                                     <div className="font-bold text-lg text-gray-900">R{sale.totalAmount.toFixed(2)}</div>

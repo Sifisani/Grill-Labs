@@ -205,9 +205,17 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
         setToast({ msg: 'Cart is empty', type: 'error' });
         return;
     }
+
+    // Capture cashier details
+    const cashierName = user.firstName 
+        ? `${user.firstName} ${user.lastName ? user.lastName.charAt(0) + '.' : ''}` 
+        : user.email.split('@')[0];
+
     db.createSale({
       butcheryId: selectedButcheryId,
       cashierId: user.id,
+      cashierName: cashierName,
+      cashierRole: user.role,
       totalAmount: total,
       amountTendered: parseFloat(amountTendered),
       changeGiven: change,
@@ -480,7 +488,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
                   
                   <div className="p-4 relative z-10 bg-gradient-to-t from-white via-white/80 to-transparent pt-6">
                       <h3 className="font-bold text-gray-900 group-hover:text-primary-700 transition-colors line-clamp-1 leading-tight">{item.name}</h3>
-                      <p className="text-lg font-bold text-gray-900">R{item.pricePerUnit.toFixed(2)}<span className="text-xs text-gray-400 font-normal">/{unitLabel}</span></p>
+                      <p className="text-lg font-bold text-gray-900">R{item.pricePerUnit.toFixed(2)}<span className="text-xs text-gray-400 font-normal">/unit</span></p>
                   </div>
                 </button>
               );

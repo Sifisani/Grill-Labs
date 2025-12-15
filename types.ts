@@ -64,6 +64,7 @@ export interface InventoryBatch {
   dateAdded: string;
   quantity: number; // Remaining quantity in this batch
   costPrice: number; // Cost per unit for this specific batch
+  supplier?: string; // Supplier for this specific batch
 }
 
 export interface InventoryItem {
@@ -113,6 +114,8 @@ export interface Sale {
   id: string;
   butcheryId: string;
   cashierId: string;
+  cashierName?: string; // NEW: Name of person who made sale
+  cashierRole?: string; // NEW: Role of person at time of sale
   totalAmount: number;
   amountTendered: number;
   changeGiven: number;

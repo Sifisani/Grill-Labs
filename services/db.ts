@@ -577,7 +577,7 @@ class DatabaseService {
       }
   }
 
-  public receiveStock(itemId: string, quantityReceived: number, newCostPrice: number, user?: User) {
+  public receiveStock(itemId: string, quantityReceived: number, newCostPrice: number, user?: User, supplier?: string) {
       const item = this.cache.inventory.find(i => i.id === itemId);
       if (!item) return false;
 
@@ -602,16 +602,19 @@ class DatabaseService {
           updatedItem.currentStockLevel += quantityReceived;
           updatedItem.costPrice = updatedCostPrice;
       } else {
+          // FIFO Logic
           const newBatch: InventoryBatch = {
               id: `batch-${Date.now()}`,
               dateAdded: timestamp,
               quantity: quantityReceived,
-              costPrice: newCostPrice
+              costPrice: newCostPrice,
+              supplier: supplier || item.supplierInfo
           };
           const existingBatches = item.batches || [];
           updatedItem.batches = [...existingBatches, newBatch];
           updatedItem.currentStockLevel += quantityReceived;
-          if (item.currentStockLevel <= 0) {
+          // If this is the first stock, or we were out of stock, update the visible cost price to this batch's cost
+          if (item.currentStockLevel <= 0 || existingBatches.length === 0) {
               updatedItem.costPrice = newCostPrice;
           }
       }
@@ -626,7 +629,7 @@ class DatabaseService {
           itemId: itemId,
           itemName: item.name,
           action: 'receive_stock',
-          details: { quantityReceived, newCostPrice, method, newTotalQty: updatedItem.currentStockLevel, newCost: updatedCostPrice },
+          details: { quantityReceived, newCostPrice, method, supplier, newTotalQty: updatedItem.currentStockLevel, newCost: updatedCostPrice },
           userId: user?.id || 'system',
           userEmail: user?.email || 'System',
           userRole: user?.role || 'system',
@@ -646,9 +649,26 @@ class DatabaseService {
       const updatedBatches = item.batches.filter(b => b.id !== batchId);
       const newStockLevel = Math.max(0, item.currentStockLevel - batchToRemove.quantity);
 
+      // If we deleted the oldest batch (index 0) and FIFO is active, we might need to update costPrice
+      const butchery = this.getButcheryById(item.butcheryId);
+      const business = this.getBusinessById(butchery?.businessId || '');
+      let newCostPrice = item.costPrice;
+      
+      if (business?.costingMethod === 'FIFO') {
+          // Re-sort just in case to find the true oldest
+          const sorted = [...updatedBatches].sort((a,b) => new Date(a.dateAdded).getTime() - new Date(b.dateAdded).getTime());
+          if (sorted.length > 0) {
+              newCostPrice = sorted[0].costPrice;
+          } else {
+              // No batches left, keep last known cost or set to 0? 
+              // Keeping last known usually better for reference, but let's leave as is unless it was 0.
+          }
+      }
+
       const updates = {
           batches: updatedBatches,
           currentStockLevel: newStockLevel,
+          costPrice: newCostPrice,
           lastUpdatedAt: new Date().toISOString(),
           lastUpdatedBy: user?.email || 'System',
           lastUpdatedRole: user?.role || 'system'
@@ -660,7 +680,7 @@ class DatabaseService {
           itemId: itemId,
           itemName: item.name,
           action: 'edit', 
-          changes: { batches: updatedBatches, currentStockLevel: newStockLevel },
+          changes: { batches: updatedBatches, currentStockLevel: newStockLevel, costPrice: newCostPrice },
           details: { removedBatch: batchToRemove, reason: 'Manual Batch Deletion' },
           userId: user?.id || 'system',
           userEmail: user?.email || 'System',
@@ -694,25 +714,48 @@ class DatabaseService {
       data.items.forEach(saleItem => {
           const invItem = this.cache.inventory.find(i => i.id === saleItem.inventoryItemId);
           if (invItem) {
-              let updatedBatches = invItem.batches;
-              if (invItem.batches && invItem.batches.length > 0) {
+              let updatedBatches = invItem.batches || [];
+              let newCostPrice = invItem.costPrice;
+
+              // FIFO Logic: Sort batches by date to ensure we sell oldest first
+              // We copy the array to avoid mutating the cache directly before update
+              let sortedBatches = [...updatedBatches].sort((a,b) => new Date(a.dateAdded).getTime() - new Date(b.dateAdded).getTime());
+
+              if (sortedBatches.length > 0) {
                   let remainingQtyToDeduct = saleItem.quantity;
-                  updatedBatches = invItem.batches.map(b => {
+                  
+                  // Iterate and deduct
+                  sortedBatches = sortedBatches.map(b => {
                       if (remainingQtyToDeduct <= 0) return b;
-                      if (b.quantity >= remainingQtyToDeduct) {
+                      
+                      if (b.quantity > remainingQtyToDeduct) {
+                          // Partial deduction from this batch
                           const nb = { ...b, quantity: b.quantity - remainingQtyToDeduct };
                           remainingQtyToDeduct = 0;
                           return nb;
                       } else {
+                          // Full deduction (batch exhausted)
                           remainingQtyToDeduct -= b.quantity;
                           return { ...b, quantity: 0 };
                       }
-                  }).filter(b => b.quantity > 0);
+                  }).filter(b => b.quantity > 0); // Remove exhausted batches
+              }
+
+              // Check if costing method is FIFO to update the item's main cost price to the NEXT available batch
+              const butchery = this.getButcheryById(invItem.butcheryId);
+              const business = this.getBusinessById(butchery?.businessId || '');
+              
+              if (business?.costingMethod === 'FIFO') {
+                  if (sortedBatches.length > 0) {
+                      // The new oldest batch determines the current cost of sales for the next unit
+                      newCostPrice = sortedBatches[0].costPrice;
+                  }
               }
 
               this.update(COLLS.INVENTORY, invItem.id, {
                   currentStockLevel: invItem.currentStockLevel - saleItem.quantity,
-                  batches: updatedBatches
+                  batches: sortedBatches,
+                  costPrice: newCostPrice
               });
           }
       });

@@ -32,6 +32,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
   const [receivingItem, setReceivingItem] = useState<InventoryItem | null>(null);
   const [receiveQty, setReceiveQty] = useState('');
   const [receiveCost, setReceiveCost] = useState('');
+  const [receiveSupplier, setReceiveSupplier] = useState(''); // New State for Supplier
   const [costingMethod, setCostingMethod] = useState<'AVCO' | 'FIFO'>('AVCO');
 
   // Batch Management State
@@ -179,6 +180,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
       setReceivingItem(item);
       setReceiveQty('');
       setReceiveCost(item.costPrice.toString()); 
+      setReceiveSupplier(item.supplierInfo || ''); // Pre-fill with default supplier
       setIsReceiveStockOpen(true);
   };
 
@@ -188,13 +190,14 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
       
       const qty = parseFloat(receiveQty);
       const cost = parseFloat(receiveCost);
+      const supplier = receiveSupplier;
       
       if (isNaN(qty) || qty <= 0) {
           setToast({ msg: 'Invalid quantity', type: 'error' });
           return;
       }
       
-      db.receiveStock(receivingItem.id, qty, cost, user);
+      db.receiveStock(receivingItem.id, qty, cost, user, supplier);
       setIsReceiveStockOpen(false);
       setToast({ msg: 'Stock received successfully', type: 'success' });
   };
@@ -239,8 +242,12 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
       if (!user) return;
       if (confirm('Are you sure you want to delete this batch? This will reduce the total stock count.')) {
           db.deleteInventoryBatch(item.id, batchId, user);
+          // Since DB updates are async/event based, we should wait for the state update via subscription
+          // But to be responsive, let's manually close or update if needed.
+          // The subscription in useEffect will refresh 'items' automatically.
+          // However, viewingBatchesItem is a local state copy, so we need to update it.
           const updatedItem = db.getInventory(selectedButcheryId).find(i => i.id === item.id);
-          setViewingBatchesItem(updatedItem || null);
+          setViewingBatchesItem(updatedItem || null); 
           setToast({ msg: 'Batch removed successfully', type: 'success' });
       }
   };
@@ -448,17 +455,23 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
                     </div>
 
                     {canEdit && (
-                        <div className="flex gap-2 w-full md:w-auto mt-2 md:mt-0">
+                        <div className="flex flex-col gap-2 w-full md:w-auto mt-2 md:mt-0 justify-center">
                             {isEditing ? (
-                                <>
+                                <div className="flex gap-2">
                                     <button onClick={() => saveEdit(item.id)} className="bg-green-600 text-white px-3 py-2 rounded-lg text-xs font-bold shadow hover:bg-green-700">Save</button>
                                     <button onClick={() => setEditingId(null)} className="bg-gray-200 text-gray-600 px-3 py-2 rounded-lg text-xs font-bold hover:bg-gray-300">Cancel</button>
-                                </>
+                                </div>
                             ) : (
-                                <>
+                                <div className="flex gap-2">
                                     <button onClick={() => openReceiveStock(item)} className="bg-primary-600 text-white px-4 py-2 rounded-lg text-xs font-bold shadow hover:bg-primary-700">Receive</button>
                                     <button onClick={() => startEdit(item)} className="border border-gray-200 text-gray-600 px-3 py-2 rounded-lg text-xs font-bold hover:bg-gray-50">Edit</button>
-                                </>
+                                </div>
+                            )}
+                            
+                            {!isEditing && item.batches && item.batches.length > 0 && (
+                                <button onClick={() => setViewingBatchesItem(item)} className="bg-purple-100 text-purple-700 px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-purple-200 flex items-center justify-center gap-1">
+                                    <i className="fas fa-layer-group"></i> Batches ({item.batches.length})
+                                </button>
                             )}
                         </div>
                     )}
@@ -485,10 +498,78 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
                           <label className="block text-sm font-bold text-gray-700 mb-1">Cost Per Unit</label>
                           <input type="number" step="0.01" required className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 outline-none" value={receiveCost} onChange={e => setReceiveCost(e.target.value)} />
                       </div>
+                      <div>
+                          <label className="block text-sm font-bold text-gray-700 mb-1">Supplier (Batch Source)</label>
+                          <input type="text" className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-500 outline-none" value={receiveSupplier} onChange={e => setReceiveSupplier(e.target.value)} placeholder="e.g. Farm Fresh #1023" />
+                          <p className="text-xs text-gray-400 mt-1">Specific supplier or invoice # for this batch.</p>
+                      </div>
                       <button type="submit" className="w-full bg-primary-600 text-white py-3 rounded-xl font-bold shadow-lg hover:bg-primary-700 transition-all">Confirm Receipt</button>
                   </form>
               </div>
           </div>
+      )}
+
+      {/* Batches View Modal */}
+      {viewingBatchesItem && (
+        <div className="fixed inset-0 bg-black bg-opacity-70 z-50 flex items-center justify-center p-4 animate-[fadeIn_0.2s_ease-out]">
+            <div className="bg-white rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden animate-pop flex flex-col max-h-[90vh]">
+                <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50">
+                    <h3 className="font-bold text-lg text-gray-800">Stock Batches: {viewingBatchesItem.name}</h3>
+                    <button onClick={() => setViewingBatchesItem(null)} className="text-gray-400 hover:text-gray-600 text-2xl leading-none">&times;</button>
+                </div>
+                <div className="p-0 overflow-y-auto custom-scrollbar">
+                    <table className="w-full text-left text-sm border-collapse">
+                        <thead className="bg-gray-50 text-gray-500 font-bold text-xs uppercase sticky top-0 z-10 shadow-sm">
+                            <tr>
+                                <th className="px-6 py-3 border-b border-gray-200">Date Received</th>
+                                <th className="px-6 py-3 border-b border-gray-200">Supplier/Source</th>
+                                <th className="px-6 py-3 border-b border-gray-200 text-right">Cost Price</th>
+                                <th className="px-6 py-3 border-b border-gray-200 text-right">Remaining Qty</th>
+                                <th className="px-6 py-3 border-b border-gray-200 text-right">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100">
+                            {[...(viewingBatchesItem.batches || [])]
+                                .sort((a,b) => new Date(a.dateAdded).getTime() - new Date(b.dateAdded).getTime())
+                                .map((batch, idx) => (
+                                <tr key={batch.id} className={`hover:bg-gray-50 transition-colors ${idx === 0 ? 'bg-green-50/40' : ''}`}>
+                                    <td className="px-6 py-3">
+                                        <div className="font-medium text-gray-900">{new Date(batch.dateAdded).toLocaleDateString()}</div>
+                                        <div className="text-xs text-gray-500">{new Date(batch.dateAdded).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}</div>
+                                        {idx === 0 && <span className="inline-block mt-1 text-[9px] bg-green-200 text-green-800 px-1.5 py-0.5 rounded font-bold uppercase tracking-wide">Next to Sell (FIFO)</span>}
+                                    </td>
+                                    <td className="px-6 py-3 text-gray-700">{batch.supplier || <span className="text-gray-400 italic">Unknown</span>}</td>
+                                    <td className="px-6 py-3 text-right font-medium">R{batch.costPrice.toFixed(2)}</td>
+                                    <td className="px-6 py-3 text-right font-bold text-gray-800">{batch.quantity}</td>
+                                    <td className="px-6 py-3 text-right">
+                                        <button 
+                                            onClick={() => handleDeleteBatch(viewingBatchesItem, batch.id)} 
+                                            className="text-gray-400 hover:text-red-600 hover:bg-red-50 p-2 rounded-lg transition-colors"
+                                            title="Delete Batch"
+                                        >
+                                            <i className="fas fa-trash-alt"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            ))}
+                            {(!viewingBatchesItem.batches || viewingBatchesItem.batches.length === 0) && (
+                                <tr>
+                                    <td colSpan={5} className="text-center py-8 text-gray-400">No active batches found.</td>
+                                </tr>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+                <div className="bg-gray-50 px-6 py-3 border-t border-gray-100 flex justify-between items-center text-xs text-gray-500">
+                    <div>
+                        Current Total Stock: <span className="font-bold text-gray-800">{viewingBatchesItem.currentStockLevel}</span>
+                    </div>
+                    <div>
+                        FIFO Strategy Active
+                    </div>
+                </div>
+            </div>
+        </div>
       )}
 
       {/* Add Item Modal with Image Upload */}
