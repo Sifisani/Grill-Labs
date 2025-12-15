@@ -1,9 +1,8 @@
-
 import React, { createContext, useState, useEffect, ReactNode } from 'react';
 import { User, LoginResponse, TradingHourConfig, CostingMethod } from '../types';
 import { db } from './db';
 
-interface RegisterData {
+export interface RegisterData {
   // Account
   name: string; // Combined first/last from UI, or split
   firstName: string;
@@ -19,7 +18,7 @@ interface RegisterData {
   businessPhone: string;
 }
 
-interface AuthContextType {
+export interface AuthContextType {
   user: User | null;
   token: string | null;
   login: (email: string, pass: string) => Promise<LoginResponse>;

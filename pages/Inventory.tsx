@@ -43,6 +43,9 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
 
+  // Loss Warning State
+  const [pendingAddItem, setPendingAddItem] = useState<{data: any, file: File | null} | null>(null);
+
   useEffect(() => {
     const load = () => {
       setItems(db.getInventory(selectedButcheryId));
@@ -97,6 +100,28 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
       }
   };
 
+  // 1. Logic to Save to DB (extracted)
+  const processAddItem = async (itemData: any, imageFile: File | null) => {
+      if (!user) return;
+      
+      // Create item to get ID
+      const createdItem = await db.addInventoryItem(itemData, user);
+
+      // If image exists, upload it now using the ID
+      if (imageFile && db.isCloudActive) {
+          setUploadingImage(true);
+          const imageUrl = await db.uploadProductImage(imageFile, createdItem.id);
+          if (imageUrl) {
+              db.updateInventoryItem(createdItem.id, { imageUrl }, user);
+          }
+          setUploadingImage(false);
+      }
+
+      setIsModalOpen(false);
+      setPendingAddItem(null);
+      setToast({ msg: 'Item added successfully', type: 'success' });
+  };
+
   const handleAddItem = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!user) return; 
@@ -139,21 +164,15 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
       unitOfMeasure: unit
     };
 
-    // First create item to get ID
-    const createdItem = await db.addInventoryItem(newItemData, user);
-
-    // If image exists, upload it now using the ID
-    if (selectedImageFile && db.isCloudActive) {
-        setUploadingImage(true);
-        const imageUrl = await db.uploadProductImage(selectedImageFile, createdItem.id);
-        if (imageUrl) {
-            db.updateInventoryItem(createdItem.id, { imageUrl }, user);
-        }
-        setUploadingImage(false);
+    // Alert if Selling Price is below Cost Price
+    if (price < cost) {
+        // Trigger Custom Modal
+        setPendingAddItem({ data: newItemData, file: selectedImageFile });
+        return;
     }
 
-    setIsModalOpen(false);
-    setToast({ msg: 'Item added successfully', type: 'success' });
+    // Proceed if safe
+    await processAddItem(newItemData, selectedImageFile);
   };
 
   const openReceiveStock = (item: InventoryItem) => {
@@ -189,6 +208,15 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
 
   const saveEdit = (id: string) => {
     if (!user) return; 
+    
+    // Check profit margin on edit (Native confirm is acceptable here as it's a minor action)
+    if (Number(editPrice) < Number(editCost)) {
+        // Fallback for inline edit
+        if (!confirm("Warning: Selling price is below cost price. Save anyway?")) {
+            return;
+        }
+    }
+
     db.updateInventoryItem(id, {
       maxStockLevel: Number(editMax),
       pricePerUnit: Number(editPrice),
@@ -358,6 +386,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
               const isEditing = editingId === item.id;
               const isLow = item.currentStockLevel <= item.minStockLevel;
               const unitLabel = item.unitOfMeasure === 'unit' ? 'ea' : 'kg';
+              const isLoss = item.pricePerUnit < item.costPrice;
               
               return (
                 <div key={item.id} className="bg-white rounded-xl shadow-sm border border-gray-100 p-4 animate-[slideUp_0.3s_ease-out] flex flex-col md:flex-row gap-4 items-center" style={{ animationDelay: `${idx * 50}ms` }}>
@@ -374,7 +403,14 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
 
                     <div className="flex-1 w-full">
                         <div className="flex justify-between items-start mb-1">
-                            <h3 className="font-bold text-gray-900 text-lg">{item.name}</h3>
+                            <h3 className="font-bold text-gray-900 text-lg flex items-center gap-2">
+                                {item.name}
+                                {isLoss && !isEditing && (
+                                    <span className="bg-orange-100 text-orange-700 text-[10px] font-bold px-2 py-0.5 rounded border border-orange-200" title="Selling Price is lower than Cost Price">
+                                        <i className="fas fa-exclamation-triangle mr-1"></i>Loss
+                                    </span>
+                                )}
+                            </h3>
                             {isLow && <span className="bg-red-100 text-red-800 text-xs font-bold px-2 py-1 rounded-full animate-pulse">Low Stock</span>}
                         </div>
                         <div className="text-xs text-gray-500 mb-2">{item.type} • {item.supplierInfo}</div>
@@ -390,7 +426,23 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
                             </div>
                             <div>
                                 <span className="text-gray-400 block text-xs font-bold uppercase">Price</span>
-                                {isEditing ? <input type="number" className="border rounded w-20 px-1 py-0.5" value={editPrice} onChange={e => setEditPrice(e.target.value)} /> : <span className="font-bold text-primary-600">R{item.pricePerUnit.toFixed(2)}</span>}
+                                {isEditing ? (
+                                    <div className="relative">
+                                        <input 
+                                            type="number" 
+                                            className={`border rounded w-20 px-1 py-0.5 outline-none focus:ring-1 ${Number(editPrice) < Number(editCost) ? 'border-orange-500 focus:ring-orange-500 bg-orange-50' : 'focus:ring-primary-500'}`} 
+                                            value={editPrice} 
+                                            onChange={e => setEditPrice(e.target.value)} 
+                                        />
+                                        {Number(editPrice) < Number(editCost) && (
+                                            <div className="absolute -bottom-4 left-0 text-[9px] text-orange-600 font-bold whitespace-nowrap">
+                                                Below Cost!
+                                            </div>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <span className={`font-bold ${isLoss ? 'text-orange-600' : 'text-primary-600'}`}>R{item.pricePerUnit.toFixed(2)}</span>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -535,6 +587,51 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
                 </form>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* NEW: Custom Loss Warning Modal */}
+      {pendingAddItem && (
+        <div className="fixed inset-0 bg-black bg-opacity-70 z-[70] flex items-center justify-center p-4 animate-[fadeIn_0.2s_ease-out]">
+            <div className="bg-white rounded-xl p-6 max-w-sm w-full shadow-2xl animate-pop border-l-4 border-orange-500 relative">
+                <button 
+                    onClick={() => setPendingAddItem(null)}
+                    className="absolute top-3 right-3 text-gray-400 hover:text-gray-600"
+                >
+                    <i className="fas fa-times"></i>
+                </button>
+                <div className="flex items-center gap-3 mb-3 text-orange-600">
+                    <i className="fas fa-exclamation-triangle text-2xl"></i>
+                    <h3 className="text-xl font-bold">Selling Below Cost</h3>
+                </div>
+                <p className="text-gray-600 mb-4 text-sm leading-relaxed">
+                    You are about to add an item where the Selling Price is lower than the Cost Price.
+                </p>
+                <div className="bg-gray-50 rounded-lg p-3 mb-6 grid grid-cols-2 gap-4 text-sm">
+                    <div>
+                        <span className="block text-xs text-gray-500 uppercase font-bold">Cost</span>
+                        <span className="font-bold text-gray-800">R{pendingAddItem.data.costPrice.toFixed(2)}</span>
+                    </div>
+                    <div>
+                        <span className="block text-xs text-gray-500 uppercase font-bold">Selling Price</span>
+                        <span className="font-bold text-red-600">R{pendingAddItem.data.pricePerUnit.toFixed(2)}</span>
+                    </div>
+                </div>
+                <div className="flex gap-3">
+                    <button 
+                        onClick={() => setPendingAddItem(null)} 
+                        className="flex-1 py-2.5 bg-gray-100 text-gray-700 rounded-lg font-bold hover:bg-gray-200 transition-colors"
+                    >
+                        Edit Price
+                    </button>
+                    <button 
+                        onClick={() => processAddItem(pendingAddItem.data, pendingAddItem.file)} 
+                        className="flex-1 py-2.5 bg-orange-600 text-white rounded-lg font-bold hover:bg-orange-700 shadow-md transition-colors"
+                    >
+                        Confirm Add
+                    </button>
+                </div>
+            </div>
         </div>
       )}
     </div>
