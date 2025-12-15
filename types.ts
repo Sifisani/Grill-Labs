@@ -20,6 +20,7 @@ export interface User {
   createdAt: string;
   passwordHash?: string; // Mock only
   ownerId?: string; // Links employees (Manager/Cashier) to the Business Owner
+  fcmToken?: string; // For Push Notifications
 }
 
 export interface TradingHourConfig {
@@ -78,6 +79,7 @@ export interface InventoryItem {
   supplierInfo: string;
   unitOfMeasure?: 'kg' | 'unit';
   batches?: InventoryBatch[]; // For FIFO tracking
+  imageUrl?: string; // NEW: Product Image URL
   // Change Tracking
   lastUpdatedAt?: string;
   lastUpdatedBy?: string; // Email or Name
@@ -117,6 +119,9 @@ export interface Sale {
   paymentMethod: 'cash' | 'card';
   items: SaleItem[];
   timestamp: string;
+  // NEW: Digital Receipt Info
+  customerEmail?: string; 
+  customerPhone?: string;
 }
 
 export type MessageType = 'system_update' | 'promotion' | 'alert' | 'support_ticket' | 'broadcast';

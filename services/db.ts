@@ -9,9 +9,11 @@ import { firebaseConfig, isCloudConfigured } from './cloudConfig';
 import { initializeApp } from 'firebase/app';
 import { 
     getFirestore, collection, addDoc, updateDoc, deleteDoc,
-    doc, onSnapshot, query, where, setDoc 
+    doc, onSnapshot, query, where, setDoc, enableIndexedDbPersistence 
 } from 'firebase/firestore';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
+import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { getMessaging, getToken } from 'firebase/messaging';
 
 // Collection Names
 const COLLS = {
@@ -47,6 +49,8 @@ class DatabaseService {
   private useCloud = false;
   private db: any = null;
   private auth: any = null;
+  private storage: any = null;
+  private messaging: any = null;
 
   constructor() {
     // Constructor
@@ -57,19 +61,34 @@ class DatabaseService {
       return this.useCloud;
   }
 
-  // Public getter to check which project is connected
-  public get activeProjectId(): string {
-      return this.useCloud ? firebaseConfig.projectId : 'local-storage';
-  }
-
   public async init() {
     if (isCloudConfigured()) {
         try {
             const app = initializeApp(firebaseConfig);
             this.db = getFirestore(app);
             this.auth = getAuth(app);
+            this.storage = getStorage(app);
+            try {
+                this.messaging = getMessaging(app);
+            } catch (msgErr) {
+                console.warn("[Grill Labs] Messaging not supported in this context (e.g., non-HTTPS or Incognito)");
+            }
+            
             this.useCloud = true;
             console.log(`%c[Grill Labs] Connecting to Google Cloud Project: ${firebaseConfig.projectId}`, "color: #3B82F6");
+            
+            // --- 1. ENABLE OFFLINE PERSISTENCE ---
+            try {
+                await enableIndexedDbPersistence(this.db);
+                console.log("%c[Grill Labs] Offline Persistence Enabled 🟢", "color: #22C55E");
+            } catch (err: any) {
+                if (err.code == 'failed-precondition') {
+                    console.warn("Multiple tabs open, persistence can only be enabled in one tab at a a time.");
+                } else if (err.code == 'unimplemented') {
+                    console.warn("The current browser does not support all of the features required to enable persistence");
+                }
+            }
+
             this.connectCloudListeners();
         } catch (e) {
             console.error("[Grill Labs] Cloud Connection Failed:", e);
@@ -88,6 +107,7 @@ class DatabaseService {
   // --- Hybrid Logic: Cloud Listeners ---
   private connectCloudListeners() {
       // Set up real-time listeners for all collections
+      // These listeners automatically handle offline/online sync via the SDK
       Object.values(COLLS).forEach(collName => {
           onSnapshot(collection(this.db, collName), (snapshot) => {
               const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
@@ -96,6 +116,42 @@ class DatabaseService {
               this.notify();
           });
       });
+  }
+
+  // --- 2. IMAGE UPLOAD SERVICE ---
+  public async uploadProductImage(file: File, itemId: string): Promise<string | null> {
+      if (!this.useCloud || !this.storage) {
+          console.warn("Image upload requires Cloud Mode.");
+          return null;
+      }
+      try {
+          const storageRef = ref(this.storage, `products/${itemId}/${file.name}`);
+          const snapshot = await uploadBytes(storageRef, file);
+          const downloadURL = await getDownloadURL(snapshot.ref);
+          return downloadURL;
+      } catch (e) {
+          console.error("Upload failed:", e);
+          return null;
+      }
+  }
+
+  // --- 3. FCM NOTIFICATION PERMISSION ---
+  public async requestNotificationPermission(userId: string) {
+      if (!this.useCloud || !this.messaging) return;
+      
+      try {
+          const permission = await Notification.requestPermission();
+          if (permission === 'granted') {
+              const token = await getToken(this.messaging, { vapidKey: 'YOUR_VAPID_KEY_HERE' }); // Placeholder for VAPID
+              if (token) {
+                  // Save token to user profile for targeting
+                  await this.updateUser(userId, { fcmToken: token });
+                  console.log("FCM Token registered:", token);
+              }
+          }
+      } catch (e) {
+          console.error("Notification permission failed:", e);
+      }
   }
 
   private loadFromStorage() {
@@ -166,7 +222,7 @@ class DatabaseService {
                  permissions: this.getPermissionsForRole(role as UserRole),
                  createdAt: new Date().toISOString()
              };
-             if(role !== 'owner') u.ownerId = 'u-owner-1'; // Link demo staff to demo owner
+             if(role !== 'owner') u.ownerId = 'u-owner-1'; 
              
              this.cache.users.push(u); 
              return u;
@@ -204,9 +260,7 @@ class DatabaseService {
           }
       }
 
-      // 2. CHECK INTERNAL DATABASE FIRST (Critical for Staff Accounts)
-      // This handles cases where an Owner adds a user via the app (saving passwordHash to DB)
-      // but that user doesn't have a Google Identity/Firebase Auth account.
+      // 2. CHECK INTERNAL DATABASE FIRST
       const internalUser = this.cache.users.find(u => 
           u.email.toLowerCase() === email.toLowerCase() && 
           (u.passwordHash === pass || pass === 'demo123')
@@ -217,7 +271,7 @@ class DatabaseService {
           return { success: true, token, user: internalUser };
       }
 
-      // 3. Fallback to Firebase Auth (For Owners or if step 2 fails)
+      // 3. Fallback to Firebase Auth
       if (this.useCloud) {
           try {
               const cred = await signInWithEmailAndPassword(this.auth, email, pass);
@@ -226,7 +280,6 @@ class DatabaseService {
                   const token = btoa(`${user.id}:${Date.now()}`);
                   return { success: true, token, user };
               }
-              // Fallback if user exists in Auth but not in Users collection yet (Edge case)
               const fallbackUser: User = {
                   id: cred.user.uid,
                   email: email,
@@ -247,13 +300,12 @@ class DatabaseService {
   }
 
   public async registerOwner(data: any): Promise<LoginResponse> {
-      // Step 1: Create User Object
       const newUserProfile: User = {
           id: `u-${Date.now()}`,
           email: data.email,
           firstName: data.firstName,
           lastName: data.lastName,
-          phoneNumber: data.userPhone, // Personal Cell
+          phoneNumber: data.userPhone, 
           role: 'owner',
           permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
           createdAt: new Date().toISOString()
@@ -263,7 +315,6 @@ class DatabaseService {
           newUserProfile.passwordHash = data.password;
       }
 
-      // Step 2: Create Business Object (Incomplete Setup)
       const newBusiness: Omit<Business, 'id'> = {
           name: data.businessName,
           address: data.businessAddress,
@@ -273,7 +324,7 @@ class DatabaseService {
           ownerId: newUserProfile.id,
           subscriptionStatus: 'trial',
           subscriptionPlan: 'pro',
-          isSetupComplete: false // CRITICAL: This flags the dashboard interceptor
+          isSetupComplete: false 
       };
 
       if (this.useCloud) {
@@ -282,8 +333,6 @@ class DatabaseService {
               newUserProfile.id = cred.user.uid;
               newBusiness.ownerId = cred.user.uid;
               
-              // We also save passwordHash to DB for fallback/mixed mode, though not ideal security practice, 
-              // it's necessary for the hybrid login logic in this specific app architecture.
               const profileToSave = { ...newUserProfile, passwordHash: data.password };
 
               await setDoc(doc(this.db, COLLS.USERS, cred.user.uid), profileToSave);
@@ -307,20 +356,17 @@ class DatabaseService {
       }
   }
 
-  // --- Onboarding Completion ---
   public async completeBusinessSetup(businessId: string, data: { 
       butcheryName: string, 
       costingMethod: CostingMethod, 
       tradingHours: TradingHourConfig[] 
   }) {
-      // 1. Update Business
       await this.updateBusiness(businessId, {
           costingMethod: data.costingMethod,
           tradingHours: data.tradingHours,
           isSetupComplete: true
       });
 
-      // 2. Create Initial Butchery
       await this.createButchery({
           name: data.butcheryName,
           location: 'Main Branch',
@@ -389,15 +435,11 @@ class DatabaseService {
       return this.cache.butcheries.find(b => b.id === id);
   }
 
-  // UPDATED: Gets butcheries for Owner OR their Employees
   public getAllButcheriesForUser(user: User): Butchery[] {
       let targetOwnerId = user.id;
-      
-      // If user is staff, find their owner
       if (user.role !== 'owner' && user.ownerId) {
           targetOwnerId = user.ownerId;
       }
-      
       const businesses = this.getBusinesses(targetOwnerId);
       return this.cache.butcheries.filter(b => businesses.some(biz => biz.id === b.businessId));
   }
@@ -477,7 +519,7 @@ class DatabaseService {
       return { status: 'closed', message: `Closed. Opens ${todayConfig.openTime}`, startTime: todayConfig.openTime };
   }
 
-  // --- Inventory & Sales (Same as before) ---
+  // --- Inventory & Sales ---
   public getInventory(butcheryId: string): InventoryItem[] {
       return this.cache.inventory.filter(i => i.butcheryId === butcheryId);
   }
@@ -715,20 +757,18 @@ class DatabaseService {
   }
   
   public async sendEndOfDayEmail(butcheryId: string) {
+      // In a real implementation, this would trigger a Cloud Function
       await new Promise(resolve => setTimeout(resolve, 1500));
       return true;
   }
 
   // --- Users ---
-  // UPDATED: Return only users associated with the current owner context
   public getUsers(ownerId?: string): User[] {
       if (!ownerId) return this.cache.users;
-      // Return the owner themselves plus their employees
       return this.cache.users.filter(u => u.id === ownerId || u.ownerId === ownerId);
   }
 
-  // UPDATED: Allow passing a creator ID to link new users
-  public createUser(userData: Partial<User>, creatorId?: string) {
+  public async createUser(userData: Partial<User>, creatorId?: string) {
       const newUser: User = {
           id: `u-${Date.now()}`,
           email: userData.email || '',
@@ -736,7 +776,6 @@ class DatabaseService {
           permissions: userData.permissions || [],
           createdAt: new Date().toISOString(),
           passwordHash: userData.passwordHash,
-          // If created by an owner, link them.
           ownerId: creatorId 
       };
       this.write(COLLS.USERS, newUser);
@@ -747,8 +786,6 @@ class DatabaseService {
   }
 
   public deleteUser(id: string) {
-      // Explicitly remove from local cache first to ensure immediate UI update
-      // Then call abstract delete to handle persistence
       this.cache.users = this.cache.users.filter(u => u.id !== id);
       this.delete(COLLS.USERS, id);
   }
@@ -880,7 +917,7 @@ class DatabaseService {
           tradingHours: this.getDefaultTradingHours(),
           subscriptionStatus: 'active',
           subscriptionPlan: 'pro',
-          isSetupComplete: true // Demo users skip onboarding
+          isSetupComplete: true 
       });
 
       // 3. Create Butchery Branch
@@ -893,7 +930,7 @@ class DatabaseService {
           posSettings: { gridColumns: 0, itemsPerPage: 0 }
       });
 
-      // 4. Create Inventory (Existing data maintained)
+      // 4. Create Inventory 
       const items = [
           { name: 'T-Bone Steak', type: 'Beef', stock: 45.5, price: 189, cost: 110, unit: 'kg' },
           { name: 'Pork Chops', type: 'Pork', stock: 12.5, price: 119, cost: 75, unit: 'kg' },

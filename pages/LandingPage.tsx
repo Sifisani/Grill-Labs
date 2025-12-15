@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useContext } from 'react';
 import { Logo } from '../components/Logo';
 import { AuthContext } from '../services/AuthContext';
@@ -38,7 +37,7 @@ const CreditCardMockup = ({ name, number }: { name: string, number: string }) =>
     </div>
 );
 
-const FAQItem = ({ question, answer }: { question: string, answer: string }) => {
+const FAQItem: React.FC<{ question: string; answer: string }> = ({ question, answer }) => {
     const [isOpen, setIsOpen] = useState(false);
     return (
         <div className="border-b border-gray-800">
