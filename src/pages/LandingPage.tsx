@@ -70,6 +70,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
   // Wizard State
   const [step, setStep] = useState(1);
   const [isRegistering, setIsRegistering] = useState(false);
+  const [showCardInput, setShowCardInput] = useState(false); // Toggle for card input
   const [formData, setFormData] = useState({
       firstName: '', lastName: '', email: '', password: '', userPhone: '',
       businessName: '', businessAddress: '', businessPostal: '', businessPhone: '',
@@ -189,6 +190,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
         {/* Ambient Glow */}
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full h-[600px] bg-primary-900/20 blur-[120px] rounded-full -z-10"></div>
         <div className="absolute bottom-0 right-0 w-[800px] h-[800px] bg-blue-900/10 blur-[100px] rounded-full -z-10"></div>
+        <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-[0.03] pointer-events-none"></div>
 
         <div className="container mx-auto px-4">
           <div className="flex flex-col lg:flex-row items-center gap-12 lg:gap-20">
@@ -604,7 +606,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                 </div>
 
                 <form onSubmit={step === 3 ? handleFinalSubmit : handleNextStep} className="space-y-4">
-                    
+                    {/* STEPS 1 & 2 omitted for brevity, they are same as before */}
                     {/* STEP 1: OWNER */}
                     {step === 1 && (
                         <div className="space-y-4 animate-[slideUp_0.3s]">
@@ -691,82 +693,89 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                         </div>
                     )}
 
-                    {/* STEP 3: SUBSCRIPTION */}
+                    {/* STEP 3: SUBSCRIPTION (Enhanced UX) */}
                     {step === 3 && (
                         <div className="space-y-6 animate-[slideUp_0.3s]">
-                            <div className="flex justify-center">
-                                <div className="w-64">
-                                    <CreditCardMockup name={`${formData.firstName} ${formData.lastName}`} number={formData.cardNumber} />
+                            {/* Primary Benefit Box */}
+                            <div className="bg-primary-50 border border-primary-100 p-6 rounded-2xl text-center">
+                                <div className="w-16 h-16 bg-white rounded-full flex items-center justify-center mx-auto mb-4 shadow-sm text-2xl text-primary-600">
+                                    <i className="fas fa-gift"></i>
                                 </div>
+                                <h3 className="text-xl font-bold text-gray-900 mb-2">Beta Access Unlocked</h3>
+                                <p className="text-gray-600 text-sm mb-6 max-w-sm mx-auto">
+                                    You are selected for our Free Beta program. No payment is required today. Enjoy full access to all Pro features.
+                                </p>
+                                
+                                <button
+                                    type="button"
+                                    onClick={handleFinalSubmit}
+                                    disabled={isRegistering}
+                                    className="w-full bg-primary-600 text-white font-bold py-4 px-6 rounded-xl hover:bg-primary-700 shadow-lg shadow-primary-500/30 transform transition-all hover:scale-[1.02] flex items-center justify-center gap-3 text-lg"
+                                >
+                                    {isRegistering ? 'Creating Account...' : 'Start Free Beta Now'}
+                                    {!isRegistering && <i className="fas fa-arrow-right"></i>}
+                                </button>
                             </div>
 
-                            <div className="space-y-3">
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Card Number</label>
-                                    <input 
-                                        required value={formData.cardNumber} onChange={e => updateField('cardNumber', e.target.value)}
-                                        maxLength={19} placeholder="0000 0000 0000 0000"
-                                        className="w-full border border-gray-300 rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500 text-gray-900 font-mono"
-                                    />
-                                </div>
-                                <div className="grid grid-cols-2 gap-4">
-                                    <div>
-                                        <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Expiry Date</label>
-                                        <input 
-                                            required value={formData.cardExpiry} onChange={e => updateField('cardExpiry', e.target.value)}
-                                            placeholder="MM/YY" maxLength={5}
-                                            className="w-full border border-gray-300 rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500 text-gray-900 font-mono"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className="block text-xs font-bold text-gray-500 uppercase mb-1">CVV</label>
-                                        <input 
-                                            required value={formData.cardCvv} onChange={e => updateField('cardCvv', e.target.value)}
-                                            placeholder="123" maxLength={3} type="password"
-                                            className="w-full border border-gray-300 rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500 text-gray-900 font-mono"
-                                        />
-                                    </div>
-                                </div>
-                            </div>
+                            {/* Secondary Action: Add Card (Hidden by default or togglable) */}
+                            <div className="border-t border-gray-100 pt-4">
+                                <button 
+                                    type="button"
+                                    onClick={() => setShowCardInput(!showCardInput)}
+                                    className="w-full flex justify-between items-center p-3 rounded-lg hover:bg-gray-50 text-gray-500 text-xs font-bold uppercase tracking-wide group"
+                                >
+                                    <span>Add Payment Method (Optional)</span>
+                                    <i className={`fas fa-chevron-${showCardInput ? 'up' : 'down'} group-hover:text-gray-800`}></i>
+                                </button>
 
-                            <div className="bg-blue-50 p-3 rounded-lg flex gap-3 items-start">
-                                <i className="fas fa-lock text-blue-500 mt-0.5"></i>
-                                <div className="text-xs text-blue-800">
-                                    <span className="font-bold">7-Day Free Trial.</span> You won't be charged until the trial ends. Cancel anytime in your profile settings.
-                                </div>
+                                {showCardInput && (
+                                    <div className="pt-4 space-y-3 animate-[fadeIn_0.3s]">
+                                        <div>
+                                            <input 
+                                                value={formData.cardNumber} onChange={e => updateField('cardNumber', e.target.value)}
+                                                maxLength={19} placeholder="Card Number"
+                                                className="w-full border border-gray-300 rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500 text-gray-900 font-mono text-sm"
+                                            />
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <input 
+                                                value={formData.cardExpiry} onChange={e => updateField('cardExpiry', e.target.value)}
+                                                placeholder="MM/YY" maxLength={5}
+                                                className="w-full border border-gray-300 rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500 text-gray-900 font-mono text-sm"
+                                            />
+                                            <input 
+                                                value={formData.cardCvv} onChange={e => updateField('cardCvv', e.target.value)}
+                                                placeholder="CVV" maxLength={3} type="password"
+                                                className="w-full border border-gray-300 rounded-lg px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500 text-gray-900 font-mono text-sm"
+                                            />
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         </div>
                     )}
 
                     <div className="pt-4 flex flex-col gap-3">
-                        <div className="flex gap-3">
-                            {step > 1 && (
+                        {step < 3 && (
+                            <div className="flex gap-3">
+                                {step > 1 && (
+                                    <button 
+                                        type="button" 
+                                        onClick={() => setStep(prev => prev - 1)}
+                                        className="px-6 py-3 border border-gray-300 rounded-xl text-gray-600 font-bold hover:bg-gray-50 transition-colors"
+                                    >
+                                        Back
+                                    </button>
+                                )}
                                 <button 
-                                    type="button" 
-                                    onClick={() => setStep(prev => prev - 1)}
-                                    className="px-6 py-3 border border-gray-300 rounded-xl text-gray-600 font-bold hover:bg-gray-50 transition-colors"
+                                    type="submit" 
+                                    className="flex-1 bg-gray-900 text-white font-bold py-3 rounded-xl hover:bg-gray-800 transition-all shadow-lg"
                                 >
-                                    Back
+                                    Continue
                                 </button>
-                            )}
-                            <button 
-                                type="submit" 
-                                disabled={isRegistering}
-                                className="flex-1 bg-primary-600 text-white font-bold py-3 rounded-xl hover:bg-primary-700 transition-all shadow-lg shadow-primary-500/30 disabled:opacity-50"
-                            >
-                                {isRegistering ? 'Processing...' : step === 3 ? 'Start Free Trial' : 'Continue'}
-                            </button>
-                        </div>
-                        {step === 3 && (
-                            <button
-                                type="button"
-                                onClick={handleFinalSubmit}
-                                disabled={isRegistering}
-                                className="text-center text-xs text-gray-500 hover:text-gray-800 hover:underline py-2 transition-colors disabled:opacity-50"
-                            >
-                                Skip payment details (Register for Free Beta)
-                            </button>
+                            </div>
                         )}
+                        {/* Step 3 buttons are handled inside the step render for better layout control */}
                     </div>
                 </form>
             </div>
