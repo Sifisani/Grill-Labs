@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { Logo } from '../components/Logo';
-import { AuthContext } from '../services/AuthContext';
+import { AuthContext, AuthContextType } from '../services/AuthContext';
 import { AppWalkthrough } from '../components/AppWalkthrough';
 
 interface LandingPageProps {
@@ -62,7 +62,7 @@ const FAQItem: React.FC<{ question: string; answer: string }> = ({ question, ans
 };
 
 export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
-  const { register } = useContext(AuthContext);
+  const { register } = useContext(AuthContext) as AuthContextType;
   const [isScrolled, setIsScrolled] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
   const [showSignupModal, setShowSignupModal] = useState(false);

@@ -838,6 +838,33 @@ class DatabaseService {
       return this.cache.messages.filter(m => m.userId === userId || m.recipientGroup === 'all' || (m.sender === 'user' && m.userId === userId)).sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }
 
+  // New Method: Allow admin to see support tickets from all users
+  public getAllSupportTickets(): Message[] {
+      return this.cache.messages
+        .filter(m => m.sender === 'user' && m.type === 'support_ticket')
+        .sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  }
+
+  // New Method: Allow admin to reply to a specific user
+  public replyToTicket(originalMsg: Message, replyContent: string) {
+      const replyMsg: Partial<Message> = {
+          sender: 'admin',
+          userId: originalMsg.userId,
+          userEmail: originalMsg.userEmail, // Important for display context
+          subject: `Re: ${originalMsg.subject}`,
+          content: replyContent,
+          type: 'support_ticket',
+          timestamp: new Date().toISOString(),
+          isRead: false
+      };
+      this.write(COLLS.MESSAGES, replyMsg);
+  }
+
+  // New Method: Get unread count for badge
+  public getUnreadCount(userId: string): number {
+      return this.getUserMessages(userId).filter(m => !m.isRead && (m.sender === 'system' || m.sender === 'admin')).length;
+  }
+
   public markMessageRead(id: string) {
       this.update(COLLS.MESSAGES, id, { isRead: true });
   }

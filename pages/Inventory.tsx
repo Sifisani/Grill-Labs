@@ -44,8 +44,9 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
 
-  // Loss Warning State
+  // Modal Warning States
   const [pendingAddItem, setPendingAddItem] = useState<{data: any, file: File | null} | null>(null);
+  const [itemToDelete, setItemToDelete] = useState<string | null>(null); // For custom delete modal
 
   useEffect(() => {
     const load = () => {
@@ -229,23 +230,18 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
     setToast({ msg: 'Item updated', type: 'success' });
   };
 
-  const handleDeleteItem = (id: string) => {
-      if(!user) return;
-      if (confirm("Are you sure you want to delete this item? This action cannot be undone and will remove all stock records.")) {
-          db.deleteInventoryItem(id, user);
-          setEditingId(null);
-          setToast({ msg: 'Item deleted successfully', type: 'success' });
-      }
+  const confirmDeleteItem = () => {
+      if(!user || !itemToDelete) return;
+      db.deleteInventoryItem(itemToDelete, user);
+      setEditingId(null);
+      setItemToDelete(null);
+      setToast({ msg: 'Item deleted successfully', type: 'success' });
   };
 
   const handleDeleteBatch = (item: InventoryItem, batchId: string) => {
       if (!user) return;
       if (confirm('Are you sure you want to delete this batch? This will reduce the total stock count.')) {
           db.deleteInventoryBatch(item.id, batchId, user);
-          // Since DB updates are async/event based, we should wait for the state update via subscription
-          // But to be responsive, let's manually close or update if needed.
-          // The subscription in useEffect will refresh 'items' automatically.
-          // However, viewingBatchesItem is a local state copy, so we need to update it.
           const updatedItem = db.getInventory(selectedButcheryId).find(i => i.id === item.id);
           setViewingBatchesItem(updatedItem || null); 
           setToast({ msg: 'Batch removed successfully', type: 'success' });
@@ -418,7 +414,18 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
                                     </span>
                                 )}
                             </h3>
-                            {isLow && <span className="bg-red-100 text-red-800 text-xs font-bold px-2 py-1 rounded-full animate-pulse">Low Stock</span>}
+                            <div className="flex items-center gap-2">
+                                {isLow && <span className="bg-red-100 text-red-800 text-xs font-bold px-2 py-1 rounded-full animate-pulse">Low Stock</span>}
+                                {canEdit && isEditing && (
+                                    <button 
+                                        onClick={() => setItemToDelete(item.id)}
+                                        className="w-8 h-8 rounded-full bg-red-50 text-red-500 hover:bg-red-100 flex items-center justify-center transition-colors"
+                                        title="Delete Item"
+                                    >
+                                        <i className="fas fa-trash-alt text-xs"></i>
+                                    </button>
+                                )}
+                            </div>
                         </div>
                         <div className="text-xs text-gray-500 mb-2">{item.type} • {item.supplierInfo}</div>
                         
@@ -505,6 +512,35 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId }) => {
                       </div>
                       <button type="submit" className="w-full bg-primary-600 text-white py-3 rounded-xl font-bold shadow-lg hover:bg-primary-700 transition-all">Confirm Receipt</button>
                   </form>
+              </div>
+          </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {itemToDelete && (
+          <div className="fixed inset-0 bg-black bg-opacity-70 z-[70] flex items-center justify-center p-4 animate-[fadeIn_0.2s_ease-out]">
+              <div className="bg-white rounded-xl p-6 max-w-sm w-full shadow-2xl animate-pop text-center">
+                  <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4 text-red-600">
+                      <i className="fas fa-trash-alt text-2xl"></i>
+                  </div>
+                  <h3 className="text-xl font-bold text-gray-900 mb-2">Confirm Deletion</h3>
+                  <p className="text-gray-500 mb-6 text-sm">
+                      Are you sure you want to delete this item? This will remove all associated stock records permanently.
+                  </p>
+                  <div className="flex gap-3">
+                      <button 
+                          onClick={() => setItemToDelete(null)}
+                          className="flex-1 py-2.5 bg-gray-100 text-gray-700 rounded-lg font-bold hover:bg-gray-200 transition-colors"
+                      >
+                          Cancel
+                      </button>
+                      <button 
+                          onClick={confirmDeleteItem}
+                          className="flex-1 py-2.5 bg-red-600 text-white rounded-lg font-bold hover:bg-red-700 shadow-md transition-colors"
+                      >
+                          Delete
+                      </button>
+                  </div>
               </div>
           </div>
       )}

@@ -26,6 +26,9 @@ export const Layout: React.FC<LayoutProps> = ({
   const [isMessagesOpen, setIsMessagesOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  
+  // Notification State
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     if (user) {
@@ -35,6 +38,14 @@ export const Layout: React.FC<LayoutProps> = ({
       if (list.length > 0 && (!selectedButcheryId || !list.find(b => b.id === selectedButcheryId))) {
         setSelectedButcheryId(list[0].id);
       }
+
+      // Check Messages
+      const checkMessages = () => {
+          setUnreadCount(db.getUnreadCount(user.id));
+      };
+      checkMessages();
+      const unsub = db.subscribe(checkMessages);
+      return unsub;
     }
   }, [user, selectedButcheryId, setSelectedButcheryId]);
 
@@ -43,6 +54,7 @@ export const Layout: React.FC<LayoutProps> = ({
     label: string;
     permission: Permission | 'any';
     icon: string;
+    isMessages?: boolean;
   }
 
   const navItems: NavItem[] = [
@@ -50,7 +62,7 @@ export const Layout: React.FC<LayoutProps> = ({
     { id: 'inventory', label: 'Inventory', permission: 'inventory_view', icon: 'fa-boxes-stacked' },
     { id: 'pos', label: 'Point of Sale', permission: 'pos_access', icon: 'fa-cash-register' },
     { id: 'sales', label: 'Sales History', permission: 'sales_view', icon: 'fa-history' },
-    { id: 'messages', label: 'Messages', permission: 'any', icon: 'fa-envelope' },
+    { id: 'messages', label: 'Messages', permission: 'any', icon: 'fa-envelope', isMessages: true },
     { id: 'users', label: 'Users', permission: 'users_manage', icon: 'fa-users' },
   ];
 
@@ -160,7 +172,12 @@ export const Layout: React.FC<LayoutProps> = ({
               className="md:hidden text-white p-2 focus:outline-none z-40 relative"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
             >
-              <i className={`fas ${isMobileMenuOpen ? 'fa-times' : 'fa-bars'} text-2xl transition-all duration-300`}></i>
+              <div className="relative">
+                  <i className={`fas ${isMobileMenuOpen ? 'fa-times' : 'fa-bars'} text-2xl transition-all duration-300`}></i>
+                  {unreadCount > 0 && !isMobileMenuOpen && (
+                      <span className="absolute -top-1 -right-1 w-3 h-3 bg-red-500 rounded-full border-2 border-gray-900 animate-pulse"></span>
+                  )}
+              </div>
             </button>
           </div>
         </div>
@@ -174,13 +191,20 @@ export const Layout: React.FC<LayoutProps> = ({
                   key={item.id}
                   onClick={() => handleNavClick(item.id)}
                   style={{ animationDelay: `${idx * 50}ms` }}
-                  className={`px-4 py-2 rounded-lg font-bold text-sm whitespace-nowrap btn-interactive flex items-center gap-2 transition-all ${
+                  className={`px-4 py-2 rounded-lg font-bold text-sm whitespace-nowrap btn-interactive flex items-center gap-2 transition-all relative ${
                     currentPage === item.id 
                       ? 'bg-primary-50 text-primary-700 border border-primary-200' 
                       : 'hover:bg-gray-50 text-gray-500 border border-transparent'
                   } animate-pop`}
                 >
-                  <i className={`fas ${item.icon} ${currentPage === item.id ? 'text-primary-600' : 'text-gray-400'}`}></i>
+                  <div className="relative">
+                      <i className={`fas ${item.icon} ${currentPage === item.id ? 'text-primary-600' : 'text-gray-400'}`}></i>
+                      {item.isMessages && unreadCount > 0 && (
+                          <span className="absolute -top-2 -right-2 bg-red-500 text-white text-[9px] w-4 h-4 flex items-center justify-center rounded-full border-2 border-white">
+                              {unreadCount > 9 ? '9+' : unreadCount}
+                          </span>
+                      )}
+                  </div>
                   {item.label}
                 </button>
               ))}
@@ -219,8 +243,11 @@ export const Layout: React.FC<LayoutProps> = ({
                             : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
                         }`}
                     >
-                        <div className={`w-10 h-10 rounded-full flex items-center justify-center ${currentPage === item.id ? 'bg-white/20' : 'bg-gray-700'}`}>
+                        <div className={`w-10 h-10 rounded-full flex items-center justify-center relative ${currentPage === item.id ? 'bg-white/20' : 'bg-gray-700'}`}>
                              <i className={`fas ${item.icon}`}></i>
+                             {item.isMessages && unreadCount > 0 && (
+                                <span className="absolute -top-1 -right-1 w-3 h-3 bg-red-500 rounded-full border-2 border-gray-800"></span>
+                             )}
                         </div>
                         {item.label}
                     </button>

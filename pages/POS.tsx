@@ -61,7 +61,7 @@ const QuantityInput = ({
       value={localVal}
       onChange={handleChange}
       onBlur={handleBlur}
-      className="w-16 text-center font-bold text-gray-800 border border-gray-200 rounded py-1 px-1 focus:ring-2 focus:ring-primary-500 outline-none text-sm mx-1"
+      className="w-14 text-center font-bold text-gray-900 border-y border-gray-200 py-2 focus:ring-0 outline-none text-base h-10 bg-gray-50"
     />
   );
 };
@@ -87,14 +87,11 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
   // Customization State
   const [currentButchery, setCurrentButchery] = useState<Butchery | undefined>(undefined);
   const [availableButcheries, setAvailableButcheries] = useState<Butchery[]>([]);
-  const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
-  const [customLayout, setCustomLayout] = useState<string[]>([]); 
   
   // Grid Config State
   const [gridColumns, setGridColumns] = useState<number>(0);
   const [itemsPerPage, setItemsPerPage] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState(1);
-  const [customizeTab, setCustomizeTab] = useState<'layout' | 'display'>('layout');
 
   const [forceOpen, setForceOpen] = useState(false);
 
@@ -298,7 +295,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar">
+        <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
           {cart.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-gray-400 space-y-4 animate-[fadeIn_0.5s] p-8 border-2 border-dashed border-gray-200 rounded-xl m-2 bg-gray-50/50">
                <div className="w-20 h-20 bg-gray-100 rounded-full flex items-center justify-center mb-2">
@@ -316,24 +313,19 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
               const step = isUnit ? "1" : "0.001";
               
               return (
-                <div key={item.id} className="flex items-center justify-between bg-white border border-gray-100 p-3 rounded-lg animate-[slideUp_0.3s_ease-out] shadow-sm" style={{ animationDelay: `${idx * 30}ms` }}>
-                  <button 
-                    onClick={() => removeFromCart(item.id)}
-                    className="mr-2 text-gray-400 hover:text-red-500 hover:bg-red-50 w-8 h-8 flex items-center justify-center rounded-full transition-colors btn-interactive"
-                  >
-                    <i className="fas fa-trash-alt text-xs"></i>
-                  </button>
-
-                  <div className="flex-1 min-w-0 mr-2">
-                    <p className="font-bold text-sm text-gray-900 line-clamp-1">{item.name}</p>
-                    <p className="text-xs text-gray-500">R{item.pricePerUnit}/{unitLabel}</p>
+                <div key={item.id} className="flex items-center justify-between bg-white border border-gray-100 p-4 rounded-xl animate-[slideUp_0.2s_ease-out] shadow-sm hover:shadow-md transition-all" style={{ animationDelay: `${idx * 30}ms` }}>
+                  
+                  <div className="flex-1 min-w-0 mr-4">
+                    <p className="font-bold text-base text-gray-900 line-clamp-1">{item.name}</p>
+                    <p className="text-xs text-gray-500">R{item.pricePerUnit}/{unitLabel} • Total: <span className="font-bold text-gray-800">R{(item.qty * item.pricePerUnit).toFixed(2)}</span></p>
                   </div>
-                  <div className="flex items-center">
+
+                  <div className="flex items-center bg-gray-50 rounded-lg border border-gray-200 overflow-hidden">
                      <button 
                         onClick={() => updateQty(item.id, item.qty - (isUnit ? 1 : 0.5))} 
-                        className="w-8 h-8 bg-gray-50 border border-gray-200 rounded flex items-center justify-center hover:bg-red-50 hover:text-red-500 hover:border-red-200 text-gray-600 font-bold transition-colors btn-interactive text-sm"
+                        className="w-10 h-10 flex items-center justify-center hover:bg-red-100 hover:text-red-600 text-gray-500 font-bold transition-colors btn-interactive active:scale-90"
                      >
-                        -
+                        <i className="fas fa-minus text-xs"></i>
                      </button>
                      <QuantityInput 
                         value={item.qty}
@@ -343,13 +335,10 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
                      />
                      <button 
                         onClick={() => updateQty(item.id, item.qty + (isUnit ? 1 : 0.5))} 
-                        className="w-8 h-8 bg-gray-50 border border-gray-200 rounded flex items-center justify-center hover:bg-green-50 hover:text-green-500 hover:border-green-200 text-gray-600 font-bold transition-colors btn-interactive text-sm"
+                        className="w-10 h-10 flex items-center justify-center hover:bg-green-100 hover:text-green-600 text-gray-500 font-bold transition-colors btn-interactive active:scale-90"
                      >
-                        +
+                        <i className="fas fa-plus text-xs"></i>
                      </button>
-                  </div>
-                  <div className="w-16 text-right font-bold text-gray-900 text-sm">
-                     R{(item.qty * item.pricePerUnit).toFixed(2)}
                   </div>
                 </div>
               );
@@ -357,6 +346,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
           )}
         </div>
 
+        {/* ... Payment Section remains the same ... */}
         <div className={`p-6 bg-white border-t border-gray-100 space-y-4 shadow-[0_-10px_40px_rgba(0,0,0,0.05)] relative z-10 ${isMobile ? 'pb-20' : ''}`}>
           <div className="flex justify-between text-lg font-bold text-gray-800">
             <span>Total</span>
