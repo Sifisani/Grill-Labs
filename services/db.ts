@@ -189,6 +189,7 @@ class DatabaseService {
 
   // --- Helper: Permissions ---
   private getPermissionsForRole(role: UserRole): Permission[] {
+      if (role === 'developer') return ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'];
       if (role === 'owner') return ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'];
       if (role === 'manager') return ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view'];
       return ['pos_access', 'inventory_view'];
@@ -212,8 +213,8 @@ class DatabaseService {
           if (cached) return cached;
           
           // Reconstruct Demo User if needed (fallback)
-          if (userId.startsWith('u-') && (userId.includes('owner') || userId.includes('manager') || userId.includes('cashier'))) {
-             const role = userId.includes('owner') ? 'owner' : userId.includes('manager') ? 'manager' : 'cashier';
+          if (userId.startsWith('u-') && (userId.includes('owner') || userId.includes('manager') || userId.includes('cashier') || userId.includes('developer'))) {
+             const role = userId.includes('developer') ? 'developer' : userId.includes('owner') ? 'owner' : userId.includes('manager') ? 'manager' : 'cashier';
              const email = `${role}@grilllabs.com`;
              const u: User = {
                  id: userId,
@@ -222,7 +223,7 @@ class DatabaseService {
                  permissions: this.getPermissionsForRole(role as UserRole),
                  createdAt: new Date().toISOString()
              };
-             if(role !== 'owner') u.ownerId = 'u-owner-1'; 
+             if(role !== 'owner' && role !== 'developer') u.ownerId = 'u-owner-1'; 
              
              this.cache.users.push(u); 
              return u;
@@ -239,7 +240,8 @@ class DatabaseService {
           const roleMap: Record<string, UserRole> = {
               'owner@grilllabs.com': 'owner',
               'manager@grilllabs.com': 'manager',
-              'cashier@grilllabs.com': 'cashier'
+              'cashier@grilllabs.com': 'cashier',
+              'developer@grilllabs.com': 'developer'
           };
           const role = roleMap[email];
           if (role) {
@@ -250,7 +252,7 @@ class DatabaseService {
                   permissions: this.getPermissionsForRole(role),
                   createdAt: new Date().toISOString()
               };
-              if (role !== 'owner') mockUser.ownerId = 'u-owner-1';
+              if (role !== 'owner' && role !== 'developer') mockUser.ownerId = 'u-owner-1';
               
               if (!this.cache.users.find(u => u.id === mockUser.id)) {
                   this.cache.users.push(mockUser);
@@ -437,9 +439,10 @@ class DatabaseService {
 
   public getAllButcheriesForUser(user: User): Butchery[] {
       let targetOwnerId = user.id;
-      if (user.role !== 'owner' && user.ownerId) {
+      if (user.role !== 'owner' && user.role !== 'developer' && user.ownerId) {
           targetOwnerId = user.ownerId;
       }
+      // If developer, maybe return all butcheries? For now, behave like user/owner.
       const businesses = this.getBusinesses(targetOwnerId);
       return this.cache.butcheries.filter(b => businesses.some(biz => biz.id === b.businessId));
   }
@@ -971,6 +974,18 @@ class DatabaseService {
           createdAt: new Date().toISOString(),
           passwordHash: 'demo123',
           ownerId: ownerId
+      });
+
+      // Developer Seed
+      this.cache.users.push({
+          id: 'u-dev-1',
+          email: 'developer@grilllabs.com',
+          role: 'developer',
+          firstName: 'Dev',
+          lastName: 'Team',
+          permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
+          createdAt: new Date().toISOString(),
+          passwordHash: 'demo123'
       });
 
       // 2. Create Business

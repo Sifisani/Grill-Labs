@@ -49,7 +49,8 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
   const [scheduleDate, setScheduleDate] = useState('');
   const [analyticsData, setAnalyticsData] = useState<any>(null);
 
-  const isAdmin = user?.role === 'owner';
+  // --- CHANGED: Only Developers see the Control Panel ---
+  const isAdmin = user?.role === 'developer';
 
   useEffect(() => {
     if (user && isOpen) {
@@ -64,11 +65,7 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
       const inbox = db.getUserMessages(user.id);
       setMessages(inbox);
 
-      // 2. Fetch Sent History (User -> System) - We filter specifically for messages sent BY the user
-      // Note: db.getUserMessages might return mixed, so we refine logic based on DB implementation
-      // Assuming db.getUserMessages returns items where userId matches. 
-      // We need to fetch items where sender === 'user' and userId === current.
-      // In current mock DB, getUserMessages returns everything related to user.
+      // 2. Fetch Sent History (User -> System)
       const sent = inbox.filter(m => m.sender === 'user');
       setSentMessages(sent);
       
@@ -196,17 +193,6 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
   }, [adminTickets, searchQuery, filterType]);
 
   const unreadCount = messages.filter(m => !m.isRead && (m.sender === 'system' || m.sender === 'admin')).length;
-
-  const getIcon = (type: string) => {
-      switch(type) {
-          case 'alert': return 'fa-exclamation-triangle text-red-500 bg-red-100';
-          case 'promotion': return 'fa-tag text-green-500 bg-green-100';
-          case 'system_update': return 'fa-bolt text-blue-500 bg-blue-100';
-          case 'broadcast': return 'fa-bullhorn text-purple-500 bg-purple-100';
-          case 'support_ticket': return 'fa-life-ring text-orange-500 bg-orange-100';
-          default: return 'fa-envelope text-gray-500 bg-gray-100';
-      }
-  };
 
   return (
     <div className={`fixed inset-0 z-[60] overflow-hidden ${isOpen ? 'pointer-events-auto' : 'pointer-events-none'}`}>

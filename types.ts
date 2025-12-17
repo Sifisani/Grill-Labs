@@ -1,5 +1,5 @@
 
-export type UserRole = 'owner' | 'manager' | 'cashier';
+export type UserRole = 'owner' | 'manager' | 'cashier' | 'developer';
 
 export type Permission = 
   | 'inventory_view' 

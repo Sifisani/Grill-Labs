@@ -156,19 +156,20 @@ export const Login: React.FC<LoginProps> = ({ onBack }) => {
                   <p className="text-center text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-4">
                      Fast Login (Demo)
                   </p>
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-4 gap-2">
                     {[
                       { label: 'Owner', email: 'owner@grilllabs.com' },
                       { label: 'Manager', email: 'manager@grilllabs.com' },
-                      { label: 'Cashier', email: 'cashier@grilllabs.com' }
+                      { label: 'Cashier', email: 'cashier@grilllabs.com' },
+                      { label: 'Dev', email: 'developer@grilllabs.com', icon: 'fa-code' }
                     ].map(cred => (
                       <button 
                         key={cred.label}
                         onClick={() => { setEmail(cred.email); setPassword('demo123'); }}
                         className="flex flex-col items-center justify-center p-2 rounded-lg bg-gray-50 hover:bg-white hover:shadow-md transition-all duration-300 border border-transparent hover:border-gray-200 transform hover:-translate-y-1 group"
                       >
-                         <span className="font-bold text-gray-700 text-xs group-hover:text-primary-600 transition-colors">{cred.label}</span>
-                         <span className="text-[9px] text-gray-400 mt-0.5">Auto-fill</span>
+                         {cred.icon ? <i className={`fas ${cred.icon} text-gray-400 group-hover:text-primary-600 mb-1`}></i> : <span className="font-bold text-gray-700 text-xs group-hover:text-primary-600 transition-colors">{cred.label}</span>}
+                         <span className="text-[9px] text-gray-400 mt-0.5">Login</span>
                       </button>
                     ))}
                   </div>
