@@ -268,8 +268,8 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
   const nextPage = () => setCurrentPage(p => Math.min(p + 1, totalPages));
   const prevPage = () => setCurrentPage(p => Math.max(p - 1, 1));
 
-  // --- Cart Component ---
-  const CartContent = ({ isMobile = false }: { isMobile?: boolean }) => (
+  // --- Cart Render Function (formerly CartContent Component) ---
+  const renderCartContent = (isMobile: boolean = false) => (
     <div className={`flex flex-col h-full ${isMobile ? 'bg-gray-50' : 'bg-white'}`}>
         <div className={`p-6 border-b border-gray-100 flex justify-between items-end ${isMobile ? 'bg-white sticky top-0 z-10 shadow-sm' : 'bg-gray-50'}`}>
           <div>
@@ -346,7 +346,6 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
           )}
         </div>
 
-        {/* ... Payment Section remains the same ... */}
         <div className={`p-6 bg-white border-t border-gray-100 space-y-4 shadow-[0_-10px_40px_rgba(0,0,0,0.05)] relative z-10 ${isMobile ? 'pb-20' : ''}`}>
           <div className="flex justify-between text-lg font-bold text-gray-800">
             <span>Total</span>
@@ -488,12 +487,12 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
       </div>
 
       <div className="hidden md:flex w-96 bg-white rounded-2xl shadow-xl flex-col overflow-hidden border border-gray-100 transform transition-transform">
-         <CartContent />
+         {renderCartContent(false)}
       </div>
 
       {isMobileCartOpen && (
           <div className="md:hidden fixed inset-0 z-50 bg-white animate-[slideUp_0.3s_ease-out]">
-              <CartContent isMobile={true} />
+              {renderCartContent(true)}
           </div>
       )}
 
