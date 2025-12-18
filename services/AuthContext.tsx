@@ -1,17 +1,16 @@
+
 import React, { createContext, useState, useEffect, ReactNode } from 'react';
 import { User, LoginResponse, TradingHourConfig, CostingMethod } from '../types';
 import { db } from './db';
 
 export interface RegisterData {
-  // Account
-  name: string; // Combined first/last from UI, or split
+  name: string; 
   firstName: string;
   lastName: string;
   email: string;
   password: string;
   userPhone: string;
   
-  // Business
   businessName: string;
   businessAddress: string;
   businessPostal: string;
@@ -23,6 +22,7 @@ export interface AuthContextType {
   token: string | null;
   login: (email: string, pass: string) => Promise<LoginResponse>;
   register: (data: RegisterData) => Promise<LoginResponse>;
+  forgotPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
   completeSetup: (bizId: string, data: { butcheryName: string, costingMethod: CostingMethod, tradingHours: TradingHourConfig[] }) => Promise<void>;
   logout: () => void;
   isLoading: boolean;
@@ -33,6 +33,7 @@ export const AuthContext = createContext<AuthContextType>({
   token: null,
   login: async () => ({ success: false }),
   register: async () => ({ success: false }),
+  forgotPassword: async () => ({ success: false }),
   completeSetup: async () => {},
   logout: () => {},
   isLoading: true,
@@ -45,10 +46,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   useEffect(() => {
     const initApp = async () => {
-      // 1. Initialize the robust local database
       await db.init();
 
-      // 2. Check for existing session
       const storedToken = localStorage.getItem('token');
       if (storedToken) {
         const user = db.verifyToken(storedToken);
@@ -85,10 +84,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     return res;
   };
 
+  const forgotPassword = async (email: string) => {
+    return await db.sendPasswordReset(email);
+  };
+
   const completeSetup = async (bizId: string, data: { butcheryName: string, costingMethod: CostingMethod, tradingHours: TradingHourConfig[] }) => {
      await db.completeBusinessSetup(bizId, data);
-     // Force refresh user context/business context logic if needed, 
-     // but usually the DB subscription in Dashboard handles the data refresh.
   };
 
   const logout = () => {
@@ -98,7 +99,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, login, register, completeSetup, logout, isLoading }}>
+    <AuthContext.Provider value={{ user, token, login, register, forgotPassword, completeSetup, logout, isLoading }}>
       {children}
     </AuthContext.Provider>
   );

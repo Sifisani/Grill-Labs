@@ -11,7 +11,7 @@ import {
     getFirestore, collection, addDoc, updateDoc, deleteDoc,
     doc, onSnapshot, query, where, setDoc, enableIndexedDbPersistence 
 } from 'firebase/firestore';
-import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
+import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'firebase/auth';
 import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { getMessaging, getToken } from 'firebase/messaging';
 
@@ -107,7 +107,6 @@ class DatabaseService {
   // --- Hybrid Logic: Cloud Listeners ---
   private connectCloudListeners() {
       // Set up real-time listeners for all collections
-      // These listeners automatically handle offline/online sync via the SDK
       Object.values(COLLS).forEach(collName => {
           onSnapshot(collection(this.db, collName), (snapshot) => {
               const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
@@ -118,7 +117,6 @@ class DatabaseService {
       });
   }
 
-  // --- 2. IMAGE UPLOAD SERVICE ---
   public async uploadProductImage(file: File, itemId: string): Promise<string | null> {
       if (!this.useCloud || !this.storage) {
           console.warn("Image upload requires Cloud Mode.");
@@ -135,16 +133,14 @@ class DatabaseService {
       }
   }
 
-  // --- 3. FCM NOTIFICATION PERMISSION ---
   public async requestNotificationPermission(userId: string) {
       if (!this.useCloud || !this.messaging) return;
       
       try {
           const permission = await Notification.requestPermission();
           if (permission === 'granted') {
-              const token = await getToken(this.messaging, { vapidKey: 'YOUR_VAPID_KEY_HERE' }); // Placeholder for VAPID
+              const token = await getToken(this.messaging, { vapidKey: 'YOUR_VAPID_KEY_HERE' }); 
               if (token) {
-                  // Save token to user profile for targeting
                   await this.updateUser(userId, { fcmToken: token });
                   console.log("FCM Token registered:", token);
               }
@@ -187,7 +183,6 @@ class DatabaseService {
     this.listeners.forEach(l => l());
   }
 
-  // --- Helper: Permissions ---
   private getPermissionsForRole(role: UserRole): Permission[] {
       if (role === 'developer') return ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'];
       if (role === 'owner') return ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'];
@@ -195,7 +190,6 @@ class DatabaseService {
       return ['pos_access', 'inventory_view'];
   }
 
-  // --- Helper: Sanitize for Firestore ---
   private sanitize(data: any) {
       if (!data || typeof data !== 'object') return data;
       const clean = { ...data };
@@ -205,14 +199,12 @@ class DatabaseService {
       return clean;
   }
 
-  // --- Auth ---
   public verifyToken(token: string): User | null {
       try {
           const userId = atob(token).split(':')[0];
           const cached = this.cache.users.find(u => u.id === userId);
           if (cached) return cached;
           
-          // Reconstruct Demo User if needed (fallback)
           if (userId.startsWith('u-') && (userId.includes('owner') || userId.includes('manager') || userId.includes('cashier') || userId.includes('developer'))) {
              const role = userId.includes('developer') ? 'developer' : userId.includes('owner') ? 'owner' : userId.includes('manager') ? 'manager' : 'cashier';
              const email = `${role}@grilllabs.com`;
@@ -235,7 +227,6 @@ class DatabaseService {
   }
 
   public async login(email: string, pass: string): Promise<LoginResponse> {
-      // 1. DEMO Logic
       if (email.endsWith('@grilllabs.com') && pass === 'demo123') {
           const roleMap: Record<string, UserRole> = {
               'owner@grilllabs.com': 'owner',
@@ -262,7 +253,6 @@ class DatabaseService {
           }
       }
 
-      // 2. CHECK INTERNAL DATABASE FIRST
       const internalUser = this.cache.users.find(u => 
           u.email.toLowerCase() === email.toLowerCase() && 
           (u.passwordHash === pass || pass === 'demo123')
@@ -273,7 +263,6 @@ class DatabaseService {
           return { success: true, token, user: internalUser };
       }
 
-      // 3. Fallback to Firebase Auth
       if (this.useCloud) {
           try {
               const cred = await signInWithEmailAndPassword(this.auth, email, pass);
@@ -299,6 +288,25 @@ class DatabaseService {
       } 
       
       return { success: false, error: 'Invalid credentials' };
+  }
+
+  public async sendPasswordReset(email: string): Promise<{ success: boolean; error?: string }> {
+      if (this.useCloud) {
+          try {
+              await sendPasswordResetEmail(this.auth, email);
+              return { success: true };
+          } catch (e: any) {
+              return { success: false, error: e.message };
+          }
+      } else {
+          // Local Mock: Check if user exists
+          const user = this.cache.users.find(u => u.email.toLowerCase() === email.toLowerCase());
+          if (user || email.endsWith('@grilllabs.com')) {
+              console.log(`[Grill Labs Mock] Password reset email "sent" to ${email}`);
+              return { success: true };
+          }
+          return { success: false, error: 'User not found' };
+      }
   }
 
   public async registerOwner(data: any): Promise<LoginResponse> {
@@ -377,8 +385,6 @@ class DatabaseService {
       });
   }
 
-  // --- CRUD Wrappers (Hybrid) ---
-
   private async write(collectionName: string, data: any, id?: string) {
       if (this.useCloud) {
           const cleanData = this.sanitize(data);
@@ -424,7 +430,6 @@ class DatabaseService {
       }
   }
 
-  // --- Business / Butchery ---
   public getBusinesses(userId: string): Business[] {
       return this.cache.businesses.filter(b => b.ownerId === userId);
   }
@@ -442,7 +447,6 @@ class DatabaseService {
       if (user.role !== 'owner' && user.role !== 'developer' && user.ownerId) {
           targetOwnerId = user.ownerId;
       }
-      // If developer, maybe return all butcheries? For now, behave like user/owner.
       const businesses = this.getBusinesses(targetOwnerId);
       return this.cache.butcheries.filter(b => businesses.some(biz => biz.id === b.businessId));
   }
@@ -522,7 +526,6 @@ class DatabaseService {
       return { status: 'closed', message: `Closed. Opens ${todayConfig.openTime}`, startTime: todayConfig.openTime };
   }
 
-  // --- Inventory & Sales ---
   public getInventory(butcheryId: string): InventoryItem[] {
       return this.cache.inventory.filter(i => i.butcheryId === butcheryId);
   }
@@ -605,7 +608,6 @@ class DatabaseService {
           updatedItem.currentStockLevel += quantityReceived;
           updatedItem.costPrice = updatedCostPrice;
       } else {
-          // FIFO Logic
           const newBatch: InventoryBatch = {
               id: `batch-${Date.now()}`,
               dateAdded: timestamp,
@@ -616,7 +618,6 @@ class DatabaseService {
           const existingBatches = item.batches || [];
           updatedItem.batches = [...existingBatches, newBatch];
           updatedItem.currentStockLevel += quantityReceived;
-          // If this is the first stock, or we were out of stock, update the visible cost price to this batch's cost
           if (item.currentStockLevel <= 0 || existingBatches.length === 0) {
               updatedItem.costPrice = newCostPrice;
           }
@@ -652,19 +653,14 @@ class DatabaseService {
       const updatedBatches = item.batches.filter(b => b.id !== batchId);
       const newStockLevel = Math.max(0, item.currentStockLevel - batchToRemove.quantity);
 
-      // If we deleted the oldest batch (index 0) and FIFO is active, we might need to update costPrice
       const butchery = this.getButcheryById(item.butcheryId);
       const business = this.getBusinessById(butchery?.businessId || '');
       let newCostPrice = item.costPrice;
       
       if (business?.costingMethod === 'FIFO') {
-          // Re-sort just in case to find the true oldest
           const sorted = [...updatedBatches].sort((a,b) => new Date(a.dateAdded).getTime() - new Date(b.dateAdded).getTime());
           if (sorted.length > 0) {
               newCostPrice = sorted[0].costPrice;
-          } else {
-              // No batches left, keep last known cost or set to 0? 
-              // Keeping last known usually better for reference, but let's leave as is unless it was 0.
           }
       }
 
@@ -720,37 +716,30 @@ class DatabaseService {
               let updatedBatches = invItem.batches || [];
               let newCostPrice = invItem.costPrice;
 
-              // FIFO Logic: Sort batches by date to ensure we sell oldest first
-              // We copy the array to avoid mutating the cache directly before update
               let sortedBatches = [...updatedBatches].sort((a,b) => new Date(a.dateAdded).getTime() - new Date(b.dateAdded).getTime());
 
               if (sortedBatches.length > 0) {
                   let remainingQtyToDeduct = saleItem.quantity;
                   
-                  // Iterate and deduct
                   sortedBatches = sortedBatches.map(b => {
                       if (remainingQtyToDeduct <= 0) return b;
                       
                       if (b.quantity > remainingQtyToDeduct) {
-                          // Partial deduction from this batch
                           const nb = { ...b, quantity: b.quantity - remainingQtyToDeduct };
                           remainingQtyToDeduct = 0;
                           return nb;
                       } else {
-                          // Full deduction (batch exhausted)
                           remainingQtyToDeduct -= b.quantity;
                           return { ...b, quantity: 0 };
                       }
-                  }).filter(b => b.quantity > 0); // Remove exhausted batches
+                  }).filter(b => b.quantity > 0);
               }
 
-              // Check if costing method is FIFO to update the item's main cost price to the NEXT available batch
               const butchery = this.getButcheryById(invItem.butcheryId);
               const business = this.getBusinessById(butchery?.businessId || '');
               
               if (business?.costingMethod === 'FIFO') {
                   if (sortedBatches.length > 0) {
-                      // The new oldest batch determines the current cost of sales for the next unit
                       newCostPrice = sortedBatches[0].costPrice;
                   }
               }
@@ -803,12 +792,10 @@ class DatabaseService {
   }
   
   public async sendEndOfDayEmail(butcheryId: string) {
-      // In a real implementation, this would trigger a Cloud Function
       await new Promise(resolve => setTimeout(resolve, 1500));
       return true;
   }
 
-  // --- Users ---
   public getUsers(ownerId?: string): User[] {
       if (!ownerId) return this.cache.users;
       return this.cache.users.filter(u => u.id === ownerId || u.ownerId === ownerId);
@@ -836,24 +823,21 @@ class DatabaseService {
       this.delete(COLLS.USERS, id);
   }
 
-  // --- Messages ---
   public getUserMessages(userId: string): Message[] {
       return this.cache.messages.filter(m => m.userId === userId || m.recipientGroup === 'all' || (m.sender === 'user' && m.userId === userId)).sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }
 
-  // New Method: Allow admin to see support tickets from all users
   public getAllSupportTickets(): Message[] {
       return this.cache.messages
         .filter(m => m.sender === 'user' && m.type === 'support_ticket')
         .sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }
 
-  // New Method: Allow admin to reply to a specific user
   public replyToTicket(originalMsg: Message, replyContent: string) {
       const replyMsg: Partial<Message> = {
           sender: 'admin',
           userId: originalMsg.userId,
-          userEmail: originalMsg.userEmail, // Important for display context
+          userEmail: originalMsg.userEmail, 
           subject: `Re: ${originalMsg.subject}`,
           content: replyContent,
           type: 'support_ticket',
@@ -863,7 +847,6 @@ class DatabaseService {
       this.write(COLLS.MESSAGES, replyMsg);
   }
 
-  // New Method: Get unread count for badge
   public getUnreadCount(userId: string): number {
       return this.getUserMessages(userId).filter(m => !m.isRead && (m.sender === 'system' || m.sender === 'admin')).length;
   }
@@ -940,7 +923,6 @@ class DatabaseService {
 
       const ownerId = 'u-owner-1';
       
-      // 1. Create Users
       this.cache.users.push({
           id: ownerId,
           email: 'owner@grilllabs.com',
@@ -976,7 +958,6 @@ class DatabaseService {
           ownerId: ownerId
       });
 
-      // Developer Seed
       this.cache.users.push({
           id: 'u-dev-1',
           email: 'developer@grilllabs.com',
@@ -988,7 +969,6 @@ class DatabaseService {
           passwordHash: 'demo123'
       });
 
-      // 2. Create Business
       const bizId = 'biz-demo-1';
       this.cache.businesses.push({
           id: bizId,
@@ -1005,7 +985,6 @@ class DatabaseService {
           isSetupComplete: true 
       });
 
-      // 3. Create Butchery Branch
       const butcheryId = 'br-demo-1';
       this.cache.butcheries.push({
           id: butcheryId,
@@ -1015,7 +994,6 @@ class DatabaseService {
           posSettings: { gridColumns: 0, itemsPerPage: 0 }
       });
 
-      // 4. Create Inventory 
       const items = [
           { name: 'T-Bone Steak', type: 'Beef', stock: 45.5, price: 189, cost: 110, unit: 'kg' },
           { name: 'Pork Chops', type: 'Pork', stock: 12.5, price: 119, cost: 75, unit: 'kg' },

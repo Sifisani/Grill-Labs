@@ -8,14 +8,16 @@ interface LoginProps {
   onBack: () => void;
 }
 
+type LoginView = 'login' | 'signup' | 'forgot';
+
 export const Login: React.FC<LoginProps> = ({ onBack }) => {
-  const { login, register } = useContext(AuthContext);
+  const { login, register, forgotPassword } = useContext(AuthContext);
   const [activeTab, setActiveTab] = useState<'login' | 'signup'>('login');
+  const [view, setView] = useState<LoginView>('login');
   
   // Hidden Dev Mode State
   const [showDevMode, setShowDevMode] = useState(false);
   const clickCount = useRef(0);
-  // Fix: Using any for the timer ref to avoid NodeJS namespace missing errors in standard browser React environments
   const resetTimer = useRef<any>(null);
 
   // Login State
@@ -32,15 +34,14 @@ export const Login: React.FC<LoginProps> = ({ onBack }) => {
   });
 
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleVersionClick = () => {
     clickCount.current += 1;
     
-    // Clear existing timer
     if (resetTimer.current) clearTimeout(resetTimer.current);
     
-    // Set timer to reset count after 2 seconds of inactivity
     resetTimer.current = setTimeout(() => {
       clickCount.current = 0;
     }, 2000);
@@ -55,6 +56,7 @@ export const Login: React.FC<LoginProps> = ({ onBack }) => {
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setInfo('');
     setIsSubmitting(true);
     try {
       const res = await login(email, password);
@@ -71,6 +73,7 @@ export const Login: React.FC<LoginProps> = ({ onBack }) => {
   const handleSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setInfo('');
     setIsSubmitting(true);
     try {
       const res = await register({
@@ -91,8 +94,44 @@ export const Login: React.FC<LoginProps> = ({ onBack }) => {
     }
   };
 
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setInfo('');
+    setIsSubmitting(true);
+    try {
+      const res = await forgotPassword(email);
+      if (res.success) {
+        setInfo('Password reset instructions sent to your email.');
+        // After success, maybe stay on screen or go back? Let's stay so they see the message.
+      } else {
+        setError(res.error || 'Failed to send reset email');
+      }
+    } catch (err) {
+      setError('An unexpected error occurred');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const updateSignupField = (field: string, value: string) => {
     setSignupData(prev => ({ ...prev, [field]: value }));
+  };
+
+  // Synchronize Tab and View
+  useEffect(() => {
+    if (view === 'signup') {
+        setActiveTab('signup');
+    } else if (view === 'login' || view === 'forgot') {
+        setActiveTab('login');
+    }
+  }, [view]);
+
+  const switchTab = (tab: 'login' | 'signup') => {
+      setError('');
+      setInfo('');
+      setActiveTab(tab);
+      setView(tab);
   };
 
   return (
@@ -142,35 +181,37 @@ export const Login: React.FC<LoginProps> = ({ onBack }) => {
            </div>
         </div>
 
-        {/* Right Side - Floating Card with Tabs */}
+        {/* Right Side - Floating Card */}
         <div className="w-full lg:w-1/3 flex justify-center lg:justify-end">
            <div className="w-full max-w-md bg-white/95 backdrop-blur-xl p-8 rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] border border-white/20 transform transition-all duration-500 hover:shadow-[0_25px_60px_rgba(234,88,12,0.15)]">
                
                <div className="text-center mb-6">
                   <Logo className="w-24 h-10 mx-auto mb-4" showText={false} />
                   <h2 className="text-2xl font-bold text-gray-900 tracking-tight">
-                    {activeTab === 'login' ? 'Welcome Back' : 'Join Grill Labs'}
+                    {view === 'forgot' ? 'Reset Password' : activeTab === 'login' ? 'Welcome Back' : 'Join Grill Labs'}
                   </h2>
                   <p className="text-gray-500 mt-1 text-sm">
-                    {activeTab === 'login' ? 'Sign in to your dashboard' : 'Start your 14-day free trial'}
+                    {view === 'forgot' ? 'We\'ll send instructions to your email' : activeTab === 'login' ? 'Sign in to your dashboard' : 'Start your 14-day free trial'}
                   </p>
                </div>
 
-               {/* Tab Switcher */}
-               <div className="flex p-1 bg-gray-100 rounded-2xl mb-6 relative z-10">
-                  <button 
-                    onClick={() => { setActiveTab('login'); setError(''); }}
-                    className={`flex-1 py-2 text-sm font-bold rounded-xl transition-all duration-300 ${activeTab === 'login' ? 'bg-white text-primary-600 shadow-md scale-[1.02]' : 'text-gray-500 hover:text-gray-700'}`}
-                  >
-                    Login
-                  </button>
-                  <button 
-                    onClick={() => { setActiveTab('signup'); setError(''); }}
-                    className={`flex-1 py-2 text-sm font-bold rounded-xl transition-all duration-300 ${activeTab === 'signup' ? 'bg-white text-primary-600 shadow-md scale-[1.02]' : 'text-gray-500 hover:text-gray-700'}`}
-                  >
-                    Create Account
-                  </button>
-               </div>
+               {/* Tab Switcher (Hide on Forgot Password) */}
+               {view !== 'forgot' && (
+                  <div className="flex p-1 bg-gray-100 rounded-2xl mb-6 relative z-10">
+                    <button 
+                        onClick={() => switchTab('login')}
+                        className={`flex-1 py-2 text-sm font-bold rounded-xl transition-all duration-300 ${activeTab === 'login' ? 'bg-white text-primary-600 shadow-md scale-[1.02]' : 'text-gray-500 hover:text-gray-700'}`}
+                    >
+                        Login
+                    </button>
+                    <button 
+                        onClick={() => switchTab('signup')}
+                        className={`flex-1 py-2 text-sm font-bold rounded-xl transition-all duration-300 ${activeTab === 'signup' ? 'bg-white text-primary-600 shadow-md scale-[1.02]' : 'text-gray-500 hover:text-gray-700'}`}
+                    >
+                        Create Account
+                    </button>
+                  </div>
+               )}
 
                {error && (
                  <div className="mb-6 bg-red-50 text-red-600 text-sm p-4 rounded-xl flex items-center gap-2 animate-[shake_0.5s_ease-in-out] border border-red-100 shadow-sm">
@@ -178,7 +219,48 @@ export const Login: React.FC<LoginProps> = ({ onBack }) => {
                  </div>
                )}
 
-               {activeTab === 'login' ? (
+               {info && (
+                 <div className="mb-6 bg-green-50 text-green-600 text-sm p-4 rounded-xl flex items-center gap-2 animate-[pop_0.3s] border border-green-100 shadow-sm">
+                   <i className="fas fa-check-circle"></i> {info}
+                 </div>
+               )}
+
+               {view === 'forgot' ? (
+                 /* FORGOT PASSWORD FORM */
+                 <form onSubmit={handleForgotSubmit} className="space-y-4 animate-[fadeIn_0.3s]">
+                    <div className="group">
+                       <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1.5 ml-1 block">Your Registered Email</label>
+                       <div className="relative">
+                          <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400 group-focus-within:text-primary-500">
+                             <i className="fas fa-envelope text-xs"></i>
+                          </div>
+                          <input 
+                            type="email" 
+                            required 
+                            className="w-full pl-10 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all duration-300"
+                            placeholder="you@example.com"
+                            value={email}
+                            onChange={e => setEmail(e.target.value)}
+                          />
+                       </div>
+                    </div>
+                    <button 
+                      type="submit" 
+                      disabled={isSubmitting}
+                      className="w-full flex justify-center py-4 px-4 border border-transparent rounded-xl shadow-lg shadow-primary-600/30 text-sm font-bold text-white bg-gradient-to-r from-primary-600 to-primary-500 hover:to-primary-600 hover:shadow-primary-600/50 transition-all duration-300 transform hover:-translate-y-0.5"
+                    >
+                      {isSubmitting ? 'Sending...' : 'Send Reset Link'}
+                    </button>
+                    <button 
+                        type="button"
+                        onClick={() => setView('login')}
+                        className="w-full text-center text-xs font-bold text-gray-400 hover:text-primary-600 transition-colors py-2"
+                    >
+                        Back to Login
+                    </button>
+                 </form>
+               ) : activeTab === 'login' ? (
+                 /* LOGIN FORM */
                  <form onSubmit={handleLoginSubmit} className="space-y-4 animate-[fadeIn_0.3s]">
                     <div className="group">
                        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-1.5 ml-1 block">Email Address</label>
@@ -200,7 +282,13 @@ export const Login: React.FC<LoginProps> = ({ onBack }) => {
                     <div className="group">
                        <div className="flex justify-between items-center mb-1.5 px-1">
                           <label className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">Password</label>
-                          <a href="#" className="text-[10px] font-bold text-primary-600 hover:underline">Forgot?</a>
+                          <button 
+                            type="button" 
+                            onClick={() => setView('forgot')}
+                            className="text-[10px] font-bold text-primary-600 hover:underline outline-none"
+                          >
+                            Forgot?
+                          </button>
                        </div>
                        <div className="relative">
                           <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-gray-400 group-focus-within:text-primary-500">
@@ -226,6 +314,7 @@ export const Login: React.FC<LoginProps> = ({ onBack }) => {
                     </button>
                  </form>
                ) : (
+                 /* SIGNUP FORM */
                  <form onSubmit={handleSignupSubmit} className="space-y-3 animate-[fadeIn_0.3s]">
                     <div className="grid grid-cols-2 gap-3">
                        <div className="group">
@@ -298,7 +387,7 @@ export const Login: React.FC<LoginProps> = ({ onBack }) => {
                )}
                
                {/* Demo Shortcuts */}
-               {activeTab === 'login' && (
+               {activeTab === 'login' && view === 'login' && (
                  <div className="mt-8 border-t border-gray-100 pt-6 animate-[fadeIn_0.5s]">
                     <p className="text-center text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-4">
                        Quick Demo Access
