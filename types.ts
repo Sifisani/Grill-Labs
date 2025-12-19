@@ -100,6 +100,19 @@ export interface InventoryLog {
   timestamp: string;
 }
 
+export type ActivityType = 'sale' | 'stock' | 'price' | 'admin' | 'user';
+
+export interface SystemActivity {
+  id: string;
+  butcheryId: string;
+  type: ActivityType;
+  message: string;
+  userName: string;
+  userRole: UserRole;
+  timestamp: string;
+  metadata?: any;
+}
+
 export interface SaleItem {
   id: string;
   inventoryItemId: string;
