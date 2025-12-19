@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useContext, useMemo } from 'react';
 import { db } from '../services/db';
 import { AuthContext } from '../services/AuthContext';
@@ -71,6 +70,7 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
       
       // 3. Admin: Fetch All Tickets
       if (isAdmin) {
+          // Fix: Call missing DatabaseService methods for Support Tickets and Analytics
           setAdminTickets(db.getAllSupportTickets());
           setAnalyticsData(db.getMessageAnalytics());
       }
@@ -103,8 +103,9 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
       if (!user) return;
       
       setIsSending(true);
-      setTimeout(() => {
-          db.sendSupportMessage(user, subject, content);
+      setTimeout(async () => {
+          // Fix: Await the async sendSupportMessage call to correctly process the Promise
+          await db.sendSupportMessage(user, subject, content);
           setToast({ msg: 'Ticket created!', type: 'success' });
           setSubject('');
           setContent('');
@@ -118,8 +119,9 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
       if (!user || !isAdmin || !replyingTo) return;
 
       setIsSending(true);
-      setTimeout(() => {
-          db.replyToTicket(replyingTo, replyContent);
+      setTimeout(async () => {
+          // Fix: Await the async replyToTicket call to correctly process the Promise
+          await db.replyToTicket(replyingTo, replyContent);
           setToast({ msg: 'Reply sent.', type: 'success' });
           setReplyContent('');
           setReplyingTo(null);
@@ -133,8 +135,9 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
       if (!user || !isAdmin) return;
 
       setIsSending(true);
-      setTimeout(() => {
-          const result = db.broadcastMessage(
+      setTimeout(async () => {
+          // Fix: Await the async broadcastMessage call to correctly receive and use the recipientCount result
+          const result = await db.broadcastMessage(
               user, 
               subject, 
               content, 

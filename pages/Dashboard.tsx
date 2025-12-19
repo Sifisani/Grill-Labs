@@ -1,11 +1,10 @@
 
 import React, { useEffect, useState, useContext } from 'react';
-import { createPortal } from 'react-dom';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { db } from '../services/db';
 import { AuthContext } from '../services/AuthContext';
 import { InventoryItem, Business, TradingHourConfig, CostingMethod, SystemActivity } from '../types';
 import { Toast } from '../components/Toast';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 interface DashboardProps {
   selectedButcheryId: string;
@@ -35,7 +34,6 @@ const ActivityFeed = ({ activities }: { activities: SystemActivity[] }) => {
         const date = new Date(ts);
         const now = new Date();
         const diff = (now.getTime() - date.getTime()) / 1000;
-        
         if (diff < 60) return 'Just now';
         if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
         if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
@@ -76,8 +74,7 @@ const SetupInterceptor = ({ business, onComplete }: { business: Business, onComp
 
     const updateHour = (index: number, field: string, val: any) => {
         const newHours = [...hours];
-        // @ts-ignore
-        newHours[index][field] = val;
+        (newHours[index] as any)[field] = val;
         setHours(newHours);
     };
 
@@ -153,43 +150,62 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
     const loadData = () => {
       const bizList = db.getBusinesses(user.id);
       let foundBiz: Business | undefined = undefined;
+      
       if (selectedButcheryId) {
         const butchery = db.getButcheryById(selectedButcheryId);
         if (butchery) foundBiz = db.getBusinessById(butchery.businessId);
         setTradingStatus(db.getTradingStatus(selectedButcheryId));
         setActivities(db.getActivities(selectedButcheryId));
       }
+      
       if (!foundBiz && bizList.length > 0) foundBiz = bizList[0];
       setCurrentBusiness(foundBiz);
 
       if (selectedButcheryId) {
-        const endDate = new Date();
+        const now = new Date();
         const startDate = new Date();
-        const days = chartRange === 'week' ? 6 : 29;
-        startDate.setDate(startDate.getDate() - days);
+        const days = chartRange === 'week' ? 7 : 30;
+        startDate.setDate(now.getDate() - (days - 1));
+        startDate.setHours(0, 0, 0, 0);
+
         const sales = db.getSales(selectedButcheryId, startDate.toISOString());
         
+        // Prepare chart categories based on the range
         const salesByDate = new Map<string, number>();
-        for (let i = 0; i <= days; i++) {
+        const categories: string[] = [];
+        
+        for (let i = 0; i < days; i++) {
           const d = new Date(startDate);
           d.setDate(d.getDate() + i);
-          salesByDate.set(d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), 0);
+          const label = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+          salesByDate.set(label, 0);
+          categories.push(label);
         }
 
         let todayTotal = 0;
-        const todayStr = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        const todayIso = new Date().toISOString().split('T')[0];
+        
         sales.forEach(sale => {
-          const dateKey = new Date(sale.timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-          if (salesByDate.has(dateKey)) salesByDate.set(dateKey, (salesByDate.get(dateKey) || 0) + sale.totalAmount);
-          if (dateKey === todayStr) todayTotal += sale.totalAmount;
+          const saleDate = new Date(sale.timestamp);
+          const saleIso = sale.timestamp.split('T')[0];
+          const label = saleDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+          
+          if (salesByDate.has(label)) {
+              salesByDate.set(label, (salesByDate.get(label) || 0) + sale.totalAmount);
+          }
+          if (saleIso === todayIso) {
+              todayTotal += sale.totalAmount;
+          }
         });
 
         setTodaySales(todayTotal);
-        setSalesData(Array.from(salesByDate).map(([date, sales]) => ({ date, sales })));
+        setSalesData(categories.map(date => ({ date, sales: salesByDate.get(date) || 0 })));
+        
         const inventory = db.getInventory(selectedButcheryId);
         setLowStockItems(inventory.filter(i => i.currentStockLevel <= i.minStockLevel));
       }
     };
+    
     loadData();
     const unsubscribe = db.subscribe(loadData);
     return unsubscribe;
@@ -262,7 +278,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId }) => {
           </div>
         </div>
 
-        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 card-interactive flex flex-col">
+        <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100 card-interactive flex flex-col h-[500px]">
             <div className="flex justify-between items-center mb-6">
                 <h3 className="text-lg font-bold text-gray-900">Recent Activity</h3>
                 <i className="fas fa-history text-gray-300"></i>
