@@ -4,23 +4,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Grill Labs - Bizz Control Simplicity</title>
+    <title>Grill Labs - Precision Butchery Management</title>
     <link rel="manifest" href="/public/manifest.json" />
     <meta name="theme-color" content="#ea580c" />
     <link rel="apple-touch-icon" href="https://framerusercontent.com/images/logo-512.png">
     
     <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Lobster&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Lobster&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script>
       tailwind.config = {
         theme: {
           extend: {
             fontFamily: {
-              sans: ['Inter', 'sans-serif'],
-              rounded: ['Fredoka', 'sans-serif'],
+              sans: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
               logo: ['Lobster', 'cursive'],
             },
             colors: {
@@ -37,28 +34,39 @@
                 900: '#7c2d12',
               }
             },
+            boxShadow: {
+              'premium': '0 10px 30px -5px rgba(0, 0, 0, 0.05), 0 20px 25px -5px rgba(0, 0, 0, 0.02)',
+              'glow-orange': '0 0 20px -5px rgba(234, 88, 12, 0.3)',
+              'glow-blue': '0 0 20px -5px rgba(59, 130, 246, 0.3)',
+            },
             animation: {
               'float': 'float 6s ease-in-out infinite',
-              'pop': 'pop 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards',
-              'slide-up': 'slideUp 0.4s ease-out forwards',
-              'marquee': 'marquee 25s linear infinite',
+              'pop': 'pop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards',
+              'slide-up': 'slideUp 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards',
+              'marquee': 'marquee 40s linear infinite',
+              'mesh': 'mesh 15s ease infinite',
             },
             keyframes: {
               float: {
                 '0%, 100%': { transform: 'translateY(0)' },
-                '50%': { transform: 'translateY(-10px)' },
+                '50%': { transform: 'translateY(-15px)' },
               },
               pop: {
                 '0%': { opacity: '0', transform: 'scale(0.9) translateY(10px)' },
                 '100%': { opacity: '1', transform: 'scale(1) translateY(0)' },
               },
               slideUp: {
-                '0%': { opacity: '0', transform: 'translateY(20px)' },
+                '0%': { opacity: '0', transform: 'translateY(30px)' },
                 '100%': { opacity: '1', transform: 'translateY(0)' },
               },
               marquee: {
                 '0%': { transform: 'translateX(0%)' },
-                '100%': { transform: 'translateX(-100%)' },
+                '100%': { transform: 'translateX(-50%)' },
+              },
+              mesh: {
+                '0%': { 'background-position': '0% 50%' },
+                '50%': { 'background-position': '100% 50%' },
+                '100%': { 'background-position': '0% 50%' },
               }
             }
           }
@@ -67,69 +75,72 @@
     </script>
     <style>
       body {
-        font-family: 'Inter', sans-serif;
-      }
-      /* Custom scrollbar for cleaner UI */
-      ::-webkit-scrollbar {
-        width: 8px;
-        height: 8px;
-      }
-      ::-webkit-scrollbar-track {
-        background: #f1f1f1; 
-      }
-      ::-webkit-scrollbar-thumb {
-        background: #cbd5e1; 
-        border-radius: 4px;
-      }
-      ::-webkit-scrollbar-thumb:hover {
-        background: #94a3b8; 
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        overflow-x: hidden;
       }
       
-      .hero-bg {
-        background: linear-gradient(rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0.6)), url('https://images.unsplash.com/photo-1544025162-d76694265947?ixlib=rb-4.0.3&auto=format&fit=crop&w=1920&q=80');
-        background-size: cover;
-        background-position: center;
-        background-attachment: fixed;
+      .mesh-bg {
+        background: linear-gradient(-45deg, #111827, #1e293b, #0f172a, #1e1b4b);
+        background-size: 400% 400%;
+        animation: mesh 15s ease infinite;
+      }
+
+      .glass-card {
+        background: rgba(255, 255, 255, 0.03);
+        backdrop-filter: blur(12px);
+        border: 1px solid rgba(255, 255, 255, 0.05);
+      }
+
+      .glass-card-light {
+        background: rgba(255, 255, 255, 0.7);
+        backdrop-filter: blur(10px);
+        border: 1px solid rgba(255, 255, 255, 0.4);
       }
 
       .btn-interactive {
-        transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-        position: relative;
-        overflow: hidden;
-      }
-      .btn-interactive:hover {
-        transform: translateY(-2px) scale(1.02);
-        box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-        filter: brightness(1.05);
-      }
-      .btn-interactive:active {
-        transform: translateY(1px) scale(0.97);
-        box-shadow: 0 0 0 0 rgba(0, 0, 0, 0);
-      }
-
-      .card-interactive {
         transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
       }
-      .card-interactive:hover {
-        transform: translateY(-5px) scale(1.01);
-        box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
-        border-color: rgba(249, 115, 22, 0.3);
-        z-index: 10;
+      .btn-interactive:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 15px 30px -5px rgba(234, 88, 12, 0.2);
+        filter: brightness(1.1);
+      }
+      .btn-interactive:active {
+        transform: translateY(1px) scale(0.98);
       }
 
-      .row-interactive {
-        transition: all 0.15s ease-in-out;
+      .card-premium {
+        transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+        border: 1px solid #f1f5f9;
       }
-      .row-interactive:hover {
-        background-color: #f8fafc;
-        transform: scale(1.005);
-        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
-        position: relative;
-        z-index: 1;
+      .card-premium:hover {
+        transform: translateY(-8px);
+        box-shadow: 0 30px 60px -12px rgba(0, 0, 0, 0.08);
+        border-color: #ffedd5;
       }
 
+      .scrollbar-hide::-webkit-scrollbar {
+        display: none;
+      }
+      
       .page-enter {
-        animation: slideUp 0.4s ease-out forwards;
+        animation: slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+
+      /* Custom scrollbar for cleaner UI */
+      ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      ::-webkit-scrollbar-track {
+        background: transparent; 
+      }
+      ::-webkit-scrollbar-thumb {
+        background: #e2e8f0; 
+        border-radius: 10px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: #cbd5e1; 
       }
     </style>
 <script type="importmap">
@@ -147,17 +158,8 @@
 }
 </script>
 </head>
-  <body class="bg-gray-100 text-gray-900 antialiased">
+  <body class="bg-gray-50 text-slate-900 antialiased">
     <div id="root"></div>
-    <script type="module">
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/public/sw.js')
-            .then(reg => console.log('Service Worker registered', reg))
-            .catch(err => console.log('Service Worker registration failed', err));
-        });
-      }
-    </script>
     <script type="module" src="/index.tsx"></script>
   </body>
 </html>

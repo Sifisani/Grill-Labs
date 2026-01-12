@@ -14,474 +14,181 @@ interface CartItem extends InventoryItem {
   qty: number;
 }
 
-type PaymentMethod = 'cash' | 'card';
-
-const QuantityInput = ({ 
-  value, 
-  onChange, 
-  onBlurRemove, 
-  step 
-}: { 
-  value: number, 
-  onChange: (val: number) => void, 
-  onBlurRemove: () => void,
-  step: string
-}) => {
+const QuantityInput = ({ value, onChange, onBlurRemove, step }: any) => {
   const [localVal, setLocalVal] = useState(value.toString());
-
   useEffect(() => {
-    // Round to 3 decimals to avoid visual artifacts
-    const roundedValue = Math.round(value * 1000) / 1000;
-    if (parseFloat(localVal) !== roundedValue) {
-      setLocalVal(roundedValue.toString());
-    }
+    const rounded = Math.round(value * 1000) / 1000;
+    if (parseFloat(localVal) !== rounded) setLocalVal(rounded.toString());
   }, [value]);
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const v = e.target.value;
-    setLocalVal(v);
-    const num = parseFloat(v);
-    if (!isNaN(num) && num >= 0) {
-      onChange(num);
-    }
-  };
-
-  const handleBlur = () => {
-    const num = parseFloat(localVal);
-    if (isNaN(num) || num <= 0) {
-      onBlurRemove(); 
-    } else {
-      // Final sanitization of the weight
-      const precisionVal = Math.round(num * 1000) / 1000;
-      setLocalVal(precisionVal.toString());
-      onChange(precisionVal);
-    }
-  };
 
   return (
     <input 
-      type="number"
-      min="0"
-      step={step}
-      value={localVal}
-      onChange={handleChange}
-      onBlur={handleBlur}
-      placeholder="0.000"
-      className="w-20 text-center font-bold text-gray-900 border-y border-gray-200 py-2 focus:ring-0 outline-none text-base h-10 bg-gray-50"
+      type="number" step={step} value={localVal}
+      onChange={e => { setLocalVal(e.target.value); const n = parseFloat(e.target.value); if(!isNaN(n) && n>=0) onChange(n); }}
+      onBlur={() => { const n = parseFloat(localVal); if(isNaN(n) || n<=0) onBlurRemove(); else onChange(Math.round(n*1000)/1000); }}
+      className="w-20 text-center font-black text-slate-900 bg-white border-y border-slate-200 py-2 focus:ring-0 outline-none text-base h-12"
     />
   );
 };
 
-export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }) => {
+export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
   const { user } = useContext(AuthContext);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState('');
   const [amountTendered, setAmountTendered] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
-  const [toast, setToast] = useState<{ msg: string, type: 'success' | 'error' } | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card'>('cash');
+  const [toast, setToast] = useState<any>(null);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
-  const [tradingStatus, setTradingStatus] = useState<{ status: string, message: string } | null>(null);
-  
+  const [status, setStatus] = useState<any>(null);
   const [isMobileCartOpen, setIsMobileCartOpen] = useState(false);
-  const [customerEmail, setCustomerEmail] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
-  const [currentButchery, setCurrentButchery] = useState<Butchery | undefined>(undefined);
-  const [availableButcheries, setAvailableButcheries] = useState<Butchery[]>([]);
-  
-  const [gridColumns, setGridColumns] = useState<number>(0);
-  const [itemsPerPage, setItemsPerPage] = useState<number>(0);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [forceOpen, setForceOpen] = useState(false);
 
   useEffect(() => {
     const load = () => {
       setInventory(db.getInventory(selectedButcheryId));
-      setTradingStatus(db.getTradingStatus(selectedButcheryId));
-      const butchery = db.getButcheryById(selectedButcheryId);
-      setCurrentButchery(butchery);
-      
-      if (user) {
-          setAvailableButcheries(db.getAllButcheriesForUser(user));
-      }
-      
-      setForceOpen(false);
-      
-      if (butchery?.posSettings) {
-          setGridColumns(butchery.posSettings.gridColumns);
-          setItemsPerPage(butchery.posSettings.itemsPerPage);
-      } else {
-          setGridColumns(0);
-          setItemsPerPage(0);
-      }
+      setStatus(db.getTradingStatus(selectedButcheryId));
     };
     load();
-    const unsub = db.subscribe(load);
-    return unsub;
-  }, [selectedButcheryId, user]);
+    return db.subscribe(load);
+  }, [selectedButcheryId]);
 
   const total = cart.reduce((acc, item) => acc + (item.pricePerUnit * item.qty), 0);
-
-  useEffect(() => {
-    if (paymentMethod === 'card') {
-      setAmountTendered(total.toFixed(2));
-    } else {
-      setAmountTendered('');
-    }
-  }, [paymentMethod, total]);
-
-  const isSystemClosed = tradingStatus?.status === 'closed';
-  const isBranchMissing = tradingStatus?.message === 'Branch not found';
-  const canOverride = user?.role === 'owner' || user?.role === 'manager';
-  const isBlocked = (isSystemClosed && !forceOpen) || isBranchMissing;
+  const isBlocked = status?.status === 'closed' || !selectedButcheryId;
 
   const addToCart = (item: InventoryItem) => {
-    if (isBlocked) {
-       setToast({ msg: isBranchMissing ? 'Select a branch first.' : 'Sales are closed.', type: 'error' });
-       return;
-    }
-
-    if (item.currentStockLevel <= 0) {
-      setToast({ msg: 'Item is out of stock!', type: 'error' });
-      return;
-    }
+    if (isBlocked) return;
+    if (item.currentStockLevel <= 0) { setToast({ msg: 'Out of Stock!', type: 'error' }); return; }
+    
     setCart(prev => {
       const exists = prev.find(c => c.id === item.id);
       const isUnit = item.unitOfMeasure === 'unit';
-      const defaultQty = isUnit ? 1 : 0.5; // Start at 500g for meat
-
+      const step = isUnit ? 1 : 0.5;
       if (exists) {
-        const nextQty = Math.round((exists.qty + defaultQty) * 1000) / 1000;
-        if (nextQty > item.currentStockLevel) {
-            setToast({ msg: 'Not enough stock available', type: 'error' });
-            return prev;
-        }
-        return prev.map(c => c.id === item.id ? { ...c, qty: nextQty } : c);
+        const next = Math.round((exists.qty + step)*1000)/1000;
+        if (next > item.currentStockLevel) { setToast({msg:'Stock limit reached', type:'error'}); return prev; }
+        return prev.map(c => c.id === item.id ? { ...c, qty: next } : c);
       }
-      return [...prev, { ...item, qty: defaultQty }];
+      return [...prev, { ...item, qty: step }];
     });
   };
 
-  const removeFromCart = (id: string) => {
-    setCart(prev => prev.filter(c => c.id !== id));
-  };
-
-  const updateQty = (id: string, newQty: number, allowRemove = true) => {
-    newQty = Math.round(newQty * 1000) / 1000;
-    if (newQty <= 0 && allowRemove) {
-      removeFromCart(id);
-      return;
-    }
-    if (newQty < 0) return; 
+  const updateQty = (id: string, n: number, allowRemove = true) => {
+    const qty = Math.round(n * 1000) / 1000;
+    if (qty <= 0 && allowRemove) { setCart(p => p.filter(c => c.id !== id)); return; }
     const item = inventory.find(i => i.id === id);
-    if (item && newQty > item.currentStockLevel) {
-        setToast({ msg: 'Exceeds available stock', type: 'error' });
-        return;
-    }
-    setCart(prev => prev.map(c => c.id === id ? { ...c, qty: newQty } : c));
-  };
-
-  const change = paymentMethod === 'card' ? 0 : (amountTendered ? parseFloat(amountTendered) - total : 0);
-
-  const handleCheckout = () => {
-    if (!user) return;
-    if (cart.length === 0) return;
-    if (isBlocked) {
-        setToast({ msg: 'Sales are closed.', type: 'error' });
-        return;
-    }
-    
-    if (paymentMethod === 'cash' && (!amountTendered || parseFloat(amountTendered) < total)) {
-      setToast({ msg: 'Insufficient amount tendered', type: 'error' });
-      return;
-    }
-    setShowConfirmModal(true);
+    if (item && qty > item.currentStockLevel) return;
+    setCart(p => p.map(c => c.id === id ? { ...c, qty } : c));
   };
 
   const finalizeSale = () => {
     if (!user) return;
-    const validItems = cart.filter(c => c.qty > 0);
-    if (validItems.length === 0) {
-        setToast({ msg: 'Cart is empty', type: 'error' });
-        return;
-    }
-
-    const cashierName = user.firstName 
-        ? `${user.firstName} ${user.lastName ? user.lastName.charAt(0) + '.' : ''}` 
-        : user.email.split('@')[0];
-
+    const name = user.firstName ? `${user.firstName} ${user.lastName?.charAt(0)}.` : user.email.split('@')[0];
     db.createSale({
       butcheryId: selectedButcheryId,
       cashierId: user.id,
-      cashierName: cashierName,
+      cashierName: name,
       cashierRole: user.role,
       totalAmount: total,
-      amountTendered: parseFloat(amountTendered),
-      changeGiven: change,
-      paymentMethod: paymentMethod,
-      items: validItems.map(c => ({
-        inventoryItemId: c.id,
-        quantity: c.qty,
-        priceAtSale: c.pricePerUnit,
-        costPrice: c.costPrice,
-        name: c.name,
-        type: c.type,
-        id: '' 
-      })),
-      customerEmail: customerEmail || undefined,
-      customerPhone: customerPhone || undefined
+      amountTendered: parseFloat(amountTendered) || total,
+      changeGiven: (parseFloat(amountTendered) || total) - total,
+      paymentMethod,
+      items: cart.map(c => ({ inventoryItemId: c.id, quantity: c.qty, priceAtSale: c.pricePerUnit, costPrice: c.costPrice, name: c.name, type: c.type, id: '' }))
     });
-    setCart([]);
-    setAmountTendered('');
-    setPaymentMethod('cash');
-    setCustomerEmail('');
-    setCustomerPhone('');
-    setShowConfirmModal(false);
-    setIsMobileCartOpen(false); 
-    setToast({ msg: 'Sale completed successfully!', type: 'success' });
-    setTradingStatus(db.getTradingStatus(selectedButcheryId));
+    setCart([]); setAmountTendered(''); setShowConfirmModal(false); setIsMobileCartOpen(false);
+    setToast({ msg: 'Sale Successful', type: 'success' });
   };
 
-  const getDisplayedItems = () => {
-      let result = inventory;
-      if (currentButchery?.posLayout && currentButchery.posLayout.length > 0) {
-          result = currentButchery.posLayout
-            .map(id => inventory.find(i => i.id === id))
-            .filter(i => i !== undefined) as InventoryItem[];
-      }
-      return result.filter(i => 
-        i.name.toLowerCase().includes(search.toLowerCase()) || 
-        i.type.toLowerCase().includes(search.toLowerCase())
-      );
-  };
-
-  const allItems = getDisplayedItems();
-  const pageSize = itemsPerPage > 0 ? itemsPerPage : allItems.length;
-  const totalPages = Math.ceil(allItems.length / pageSize);
-  
-  useEffect(() => {
-      setCurrentPage(1);
-  }, [search]);
-
-  const displayedItems = itemsPerPage > 0 
-      ? allItems.slice((currentPage - 1) * pageSize, currentPage * pageSize)
-      : allItems;
-
-  const renderCartContent = (isMobile: boolean = false) => (
-    <div className={`flex flex-col h-full ${isMobile ? 'bg-gray-50' : 'bg-white'}`}>
-        <div className={`p-6 border-b border-gray-100 flex justify-between items-end ${isMobile ? 'bg-white sticky top-0 z-10 shadow-sm' : 'bg-gray-50'}`}>
-          <div>
-            <h2 className="text-xl font-bold text-gray-800">Current Sale</h2>
-            <p className="text-sm text-gray-500">
-               {cart.length > 0 ? `${cart.length} items added` : 'Ready to start'}
-            </p>
-          </div>
-          <div className="flex gap-3">
-            {cart.length > 0 && (
-                <button 
-                    onClick={() => setCart([])}
-                    className="text-xs font-bold text-red-500 hover:text-red-700 uppercase tracking-wide bg-red-50 px-2 py-1 rounded"
-                >
-                    Clear
-                </button>
-            )}
-            {isMobile && (
-                <button onClick={() => setIsMobileCartOpen(false)} className="text-gray-400 hover:text-gray-600">
-                    <i className="fas fa-times text-2xl"></i>
-                </button>
-            )}
-          </div>
+  const renderCart = (isMobile = false) => (
+    <div className={`flex flex-col h-full ${isMobile ? 'bg-white' : 'bg-white border-l border-slate-100 shadow-2xl'}`}>
+        <div className="p-8 border-b border-slate-50">
+            <h2 className="text-2xl font-black text-slate-900 tracking-tight">Active Order</h2>
+            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">{cart.length} items in tray</p>
         </div>
-
-        <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
-          {cart.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center text-gray-400 space-y-4 animate-[fadeIn_0.5s] p-8 border-2 border-dashed border-gray-200 rounded-xl m-2 bg-gray-50/50">
-               <div className="w-20 h-20 bg-gray-100 rounded-full flex items-center justify-center mb-2">
-                 <i className="fas fa-cash-register text-3xl text-gray-300"></i>
-               </div>
-               <div className="text-center">
-                  <h3 className="font-bold text-gray-600 mb-1">Cart is Empty</h3>
-                  <p className="text-xs text-gray-400">Select items from the grid to begin a transaction.</p>
-               </div>
-            </div>
-          ) : (
-            cart.map((item, idx) => {
-              const unitLabel = item.unitOfMeasure === 'unit' ? 'ea' : 'kg';
-              const isUnit = item.unitOfMeasure === 'unit';
-              const step = isUnit ? "1" : "0.001";
-              
-              return (
-                <div key={item.id} className="flex items-center justify-between bg-white border border-gray-100 p-4 rounded-xl animate-[slideUp_0.2s_ease-out] shadow-sm hover:shadow-md transition-all" style={{ animationDelay: `${idx * 30}ms` }}>
-                  
-                  <div className="flex-1 min-w-0 mr-4">
-                    <p className="font-bold text-base text-gray-900 line-clamp-1">{item.name}</p>
-                    <p className="text-xs text-gray-500">R{item.pricePerUnit}/{unitLabel} • Total: <span className="font-bold text-gray-800">R{(item.qty * item.pricePerUnit).toFixed(2)}</span></p>
-                  </div>
-
-                  <div className="flex items-center bg-gray-50 rounded-lg border border-gray-200 overflow-hidden">
-                     <button 
-                        onClick={() => updateQty(item.id, item.qty - (isUnit ? 1 : 0.05))} 
-                        className="w-10 h-10 flex items-center justify-center hover:bg-red-100 hover:text-red-600 text-gray-500 font-bold transition-colors btn-interactive active:scale-90"
-                     >
-                        <i className="fas fa-minus text-xs"></i>
-                     </button>
-                     <QuantityInput 
-                        value={item.qty}
-                        onChange={(val) => updateQty(item.id, val, false)} 
-                        onBlurRemove={() => updateQty(item.id, 0, true)}
-                        step={step}
-                     />
-                     <button 
-                        onClick={() => updateQty(item.id, item.qty + (isUnit ? 1 : 0.05))} 
-                        className="w-10 h-10 flex items-center justify-center hover:bg-green-100 hover:text-green-600 text-gray-500 font-bold transition-colors btn-interactive active:scale-90"
-                     >
-                        <i className="fas fa-plus text-xs"></i>
-                     </button>
-                  </div>
+        <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-hide">
+            {cart.length === 0 ? (
+                <div className="h-full flex flex-col items-center justify-center text-slate-300 opacity-50 space-y-4">
+                    <i className="fas fa-shopping-basket text-6xl"></i>
+                    <p className="font-bold text-sm">Select cuts from the grid</p>
                 </div>
-              );
-            })
-          )}
+            ) : cart.map((item) => (
+                <div key={item.id} className="p-5 rounded-3xl bg-slate-50 border border-slate-100 flex items-center justify-between animate-pop">
+                    <div className="min-w-0 flex-1 mr-4">
+                        <p className="font-black text-slate-800 truncate">{item.name}</p>
+                        <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">R{item.pricePerUnit} x {item.qty}{item.unitOfMeasure === 'unit' ? 'ea' : 'kg'}</p>
+                    </div>
+                    <div className="flex items-center bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden h-10">
+                        <button onClick={() => updateQty(item.id, item.qty - (item.unitOfMeasure==='unit'?1:0.1))} className="w-10 h-full hover:bg-slate-50 transition-colors"><i className="fas fa-minus text-[10px]"></i></button>
+                        <QuantityInput value={item.qty} onChange={(n:any)=>updateQty(item.id, n, false)} onBlurRemove={()=>updateQty(item.id, 0, true)} step={item.unitOfMeasure==='unit'?'1':'0.001'} />
+                        <button onClick={() => updateQty(item.id, item.qty + (item.unitOfMeasure==='unit'?1:0.1))} className="w-10 h-full hover:bg-slate-50 transition-colors"><i className="fas fa-plus text-[10px]"></i></button>
+                    </div>
+                </div>
+            ))}
         </div>
-
-        <div className={`p-6 bg-white border-t border-gray-100 space-y-4 shadow-[0_-10px_40px_rgba(0,0,0,0.05)] relative z-10 ${isMobile ? 'pb-20' : ''}`}>
-          <div className="flex justify-between text-lg font-bold text-gray-800">
-            <span>Total</span>
-            <span className="text-primary-600 text-2xl">R{total.toFixed(2)}</span>
-          </div>
-          
-          <div className="flex bg-gray-100 rounded-lg p-1">
-            <button onClick={() => setPaymentMethod('cash')} className={`flex-1 py-2 text-sm font-bold rounded-md transition-all duration-300 btn-interactive ${paymentMethod === 'cash' ? 'bg-white text-primary-600 shadow-md' : 'text-gray-500 hover:text-gray-700'}`}>
-              <i className="fas fa-money-bill-wave mr-2"></i> Cash
-            </button>
-            <button onClick={() => setPaymentMethod('card')} className={`flex-1 py-2 text-sm font-bold rounded-md transition-all duration-300 btn-interactive ${paymentMethod === 'card' ? 'bg-white text-primary-600 shadow-md' : 'text-gray-500 hover:text-gray-700'}`}>
-              <i className="fas fa-credit-card mr-2"></i> Card
-            </button>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold text-gray-500 uppercase mb-1">
-              {paymentMethod === 'cash' ? 'Amount Tendered' : 'Total Amount'}
-            </label>
-            <div className="relative group">
-              <span className="absolute left-4 top-3 text-gray-400 font-medium group-focus-within:text-primary-500 transition-colors">R</span>
-              <input 
-                type="number" 
-                className={`w-full pl-8 pr-4 py-3 rounded-xl border border-gray-200 focus:ring-2 focus:ring-primary-500 outline-none font-bold text-lg transition-all ${paymentMethod === 'card' ? 'bg-gray-100 text-gray-600 cursor-not-allowed' : 'bg-white'}`}
-                placeholder="0.00"
-                value={amountTendered}
-                onChange={e => setAmountTendered(e.target.value)}
-                readOnly={paymentMethod === 'card'}
-              />
+        <div className="p-8 bg-slate-50 border-t border-slate-100 space-y-6">
+            <div className="flex justify-between items-end">
+                <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Grand Total</span>
+                <span className="text-4xl font-black text-slate-900 tracking-tighter">R{total.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
             </div>
-          </div>
-
-          {amountTendered && paymentMethod === 'cash' && (
-            <div className="flex justify-between items-center p-3 rounded-lg bg-green-50 border border-green-100 animate-[pop_0.3s]">
-              <span className="font-medium text-green-800">Change Due</span>
-              <span className={`font-bold text-lg ${change < 0 ? 'text-red-500' : 'text-green-600'}`}>R{Math.max(0, change).toFixed(2)}</span>
+            <div className="flex p-1.5 bg-slate-200 rounded-2xl">
+                <button onClick={()=>setPaymentMethod('cash')} className={`flex-1 py-3 text-xs font-black rounded-xl transition-all ${paymentMethod==='cash'?'bg-white text-slate-900 shadow-sm':'text-slate-500'}`}>CASH</button>
+                <button onClick={()=>setPaymentMethod('card')} className={`flex-1 py-3 text-xs font-black rounded-xl transition-all ${paymentMethod==='card'?'bg-white text-slate-900 shadow-sm':'text-slate-500'}`}>CARD</button>
             </div>
-          )}
-
-          <button onClick={handleCheckout} disabled={cart.length === 0 || isBlocked} className="btn-interactive w-full bg-gradient-to-r from-primary-600 to-primary-500 text-white py-4 rounded-xl font-bold text-lg shadow-lg shadow-primary-500/30 hover:shadow-primary-600/50 hover:-translate-y-0.5 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none disabled:shadow-none">Complete Sale</button>
+            <button onClick={()=>setShowConfirmModal(true)} disabled={cart.length===0 || isBlocked} className="w-full bg-slate-950 text-white font-black py-5 rounded-[1.5rem] shadow-premium hover:bg-slate-900 active:scale-95 transition-all disabled:opacity-50">COMPLETE SALE</button>
         </div>
     </div>
   );
 
   return (
-    <div className="h-[calc(100vh-140px)] flex flex-col md:flex-row gap-6 relative">
+    <div className="h-[calc(100vh-140px)] flex gap-8">
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
+      
+      <div className="flex-1 flex flex-col min-w-0">
+          <div className="mb-8 flex gap-4 animate-slide-up">
+              <div className="flex-1 relative group">
+                  <i className="fas fa-search absolute left-6 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary-500 transition-colors"></i>
+                  <input placeholder="Scan or search products..." className="w-full bg-white border-none rounded-3xl py-4 pl-14 pr-6 shadow-premium outline-none ring-1 ring-slate-100 focus:ring-2 focus:ring-primary-500 transition-all font-medium" value={search} onChange={e=>setSearch(e.target.value)} />
+              </div>
+          </div>
+          
+          <div className="flex-1 overflow-y-auto scrollbar-hide">
+              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 pb-20">
+                  {inventory.filter(i=>i.name.toLowerCase().includes(search.toLowerCase())).map((item, idx) => (
+                      <button key={item.id} onClick={()=>addToCart(item)} disabled={isBlocked || item.currentStockLevel<=0} className="bg-white p-2 rounded-[2rem] shadow-premium border border-slate-50 hover:border-primary-200 transition-all group relative overflow-hidden flex flex-col animate-slide-up" style={{animationDelay:`${idx*20}ms`}}>
+                          <div className="aspect-square rounded-[1.5rem] bg-slate-50 overflow-hidden relative mb-4">
+                              {item.imageUrl ? <img src={item.imageUrl} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" alt="" /> : <div className="w-full h-full flex items-center justify-center text-slate-200 text-3xl"><i className="fas fa-drumstick-bite"></i></div>}
+                              <div className="absolute top-3 right-3 bg-white/80 backdrop-blur text-[9px] font-black px-3 py-1 rounded-full text-slate-900 border border-white/50">{item.currentStockLevel.toFixed(1)}{item.unitOfMeasure==='unit'?'':'kg'}</div>
+                          </div>
+                          <div className="px-3 pb-4">
+                              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{item.type}</p>
+                              <h4 className="font-black text-slate-900 text-lg leading-tight truncate group-hover:text-primary-600 transition-colors">{item.name}</h4>
+                              <p className="font-black text-slate-900 mt-2">R{item.pricePerUnit}<span className="text-[10px] text-slate-400 font-bold ml-1">/{item.unitOfMeasure==='unit'?'ea':'kg'}</span></p>
+                          </div>
+                      </button>
+                  ))}
+              </div>
+          </div>
+      </div>
 
-      {/* Mobile Cart Trigger */}
-      <button 
-        onClick={() => setIsMobileCartOpen(true)}
-        className="md:hidden fixed bottom-20 right-6 w-14 h-14 bg-primary-600 text-white rounded-full shadow-2xl flex items-center justify-center z-40 animate-pop border-4 border-white"
-      >
-        <div className="relative">
-            <i className="fas fa-shopping-basket text-xl"></i>
-            {cart.length > 0 && <span className="absolute -top-3 -right-3 bg-red-500 text-[10px] w-5 h-5 flex items-center justify-center rounded-full font-bold border-2 border-white">{cart.length}</span>}
-        </div>
+      <div className="hidden lg:block w-[400px] shrink-0 h-full">{renderCart(false)}</div>
+      
+      <button onClick={()=>setIsMobileCartOpen(true)} className="lg:hidden fixed bottom-10 right-10 w-20 h-20 bg-primary-600 text-white rounded-full shadow-glow-orange z-50 flex items-center justify-center text-2xl transition-transform active:scale-90">
+          <div className="relative">
+              <i className="fas fa-shopping-basket"></i>
+              {cart.length > 0 && <span className="absolute -top-3 -right-3 bg-white text-primary-600 text-[10px] font-black w-6 h-6 flex items-center justify-center rounded-full border-2 border-primary-600">{cart.length}</span>}
+          </div>
       </button>
 
-      <div className="flex-1 flex flex-col overflow-hidden relative">
-        <div className="mb-4 flex justify-between items-center animate-pop">
-          <div className="flex gap-2 flex-1 items-center">
-            <div className="relative flex-1 max-w-md group">
-               <input type="text" placeholder="Search products..." className="w-full pl-10 pr-10 py-3 rounded-xl border border-gray-200 shadow-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all focus:scale-[1.01]" value={search} onChange={e => setSearch(e.target.value)} />
-               <svg className="w-5 h-5 text-gray-400 absolute left-3 top-3.5 group-focus-within:text-primary-500 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-            </div>
-          </div>
-        </div>
-        
-        <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar flex flex-col pb-24 md:pb-0">
-          <div 
-             className={`grid gap-4 pb-4 ${gridColumns > 0 ? '' : 'grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'}`}
-             style={gridColumns > 0 ? { gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))` } : {}}
-          >
-            {displayedItems.map((item, idx) => {
-              const isOutOfStock = item.currentStockLevel <= 0;
-              return (
-                <button 
-                  key={item.id}
-                  onClick={() => addToCart(item)}
-                  disabled={isBlocked || isOutOfStock}
-                  style={{ animationDelay: `${idx * 30}ms` }}
-                  className={`text-left bg-white rounded-xl shadow-sm border border-gray-100 flex flex-col h-40 justify-between animate-pop group disabled:cursor-not-allowed transform transition-all active:scale-95 active:ring-2 active:ring-primary-500 hover:shadow-md hover:border-primary-200 relative overflow-hidden ${isOutOfStock ? 'opacity-60 bg-gray-50' : ''}`}
-                >
-                  {item.imageUrl && (
-                      <div className="absolute inset-0 z-0 opacity-20 group-hover:opacity-30 transition-opacity">
-                          <img src={item.imageUrl} alt="" className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-500" />
-                      </div>
-                  )}
-                  
-                  <div className="flex justify-between items-start w-full relative z-10 p-4">
-                     <span className="text-[10px] font-bold uppercase text-primary-700 bg-white/90 backdrop-blur px-2 py-0.5 rounded-full shadow-sm">{item.type}</span>
-                     <span className={`text-xs font-bold px-2 py-0.5 rounded-full shadow-sm ${item.currentStockLevel <= 0 ? 'text-white bg-red-500' : 'text-gray-700 bg-white/90'}`}>
-                        {item.currentStockLevel <= 0 ? 'OUT' : `${item.currentStockLevel}${item.unitOfMeasure === 'unit' ? '' : 'kg'}`}
-                     </span>
-                  </div>
-                  
-                  <div className="p-4 relative z-10 bg-gradient-to-t from-white via-white/80 to-transparent pt-6">
-                      <h3 className="font-bold text-gray-900 group-hover:text-primary-700 transition-colors line-clamp-1 leading-tight">{item.name}</h3>
-                      <p className="text-lg font-bold text-gray-900">R{item.pricePerUnit.toFixed(2)}<span className="text-xs text-gray-400 font-normal">/{item.unitOfMeasure === 'unit' ? 'ea' : 'kg'}</span></p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      <div className="hidden md:flex w-96 bg-white rounded-2xl shadow-xl flex-col overflow-hidden border border-gray-100 transform transition-transform">
-         {renderCartContent(false)}
-      </div>
-
-      {isMobileCartOpen && (
-          <div className="md:hidden fixed inset-0 z-50 bg-white animate-[slideUp_0.3s_ease-out]">
-              {renderCartContent(true)}
-          </div>
-      )}
+      {isMobileCartOpen && <div className="fixed inset-0 z-[60] bg-white animate-slide-up"><div className="absolute top-8 right-8 z-[70]"><button onClick={()=>setIsMobileCartOpen(false)} className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-900"><i className="fas fa-times"></i></button></div>{renderCart(true)}</div>}
 
       {showConfirmModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4 animate-[fadeIn_0.2s_ease-out]">
-          <div className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden animate-pop">
-            <div className="p-6">
-              <div className="text-center mb-6">
-                <h3 className="text-xl font-bold text-gray-900">Confirm Sale</h3>
-                <p className="text-gray-500 text-sm">Review transaction details</p>
-              </div>
-              
-              <div className="bg-primary-50 rounded-lg p-4 mb-4 space-y-2 border border-primary-100">
-                <div className="flex justify-between text-sm">
-                  <span className="text-gray-600">Total Amount</span>
-                  <span className="font-bold text-gray-900">R{total.toFixed(2)}</span>
-                </div>
-              </div>
-
-              <div className="flex gap-3">
-                <button onClick={() => setShowConfirmModal(false)} className="btn-interactive flex-1 px-4 py-3 border border-gray-300 rounded-lg text-gray-700 font-medium hover:bg-gray-50">Cancel</button>
-                <button onClick={finalizeSale} className="btn-interactive flex-1 px-4 py-3 bg-primary-600 text-white rounded-lg font-bold shadow-lg">Confirm & Send</button>
-              </div>
+        <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-md z-[100] flex items-center justify-center p-6 animate-[fadeIn_0.2s]">
+          <div className="bg-white rounded-[3rem] p-12 max-w-sm w-full shadow-2xl animate-pop text-center">
+            <div className="w-20 h-20 bg-green-100 text-green-600 rounded-full flex items-center justify-center text-3xl mx-auto mb-8"><i className="fas fa-receipt"></i></div>
+            <h3 className="text-2xl font-black mb-2">Finalize Sale?</h3>
+            <p className="text-slate-500 font-medium mb-10">Process transaction for <span className="text-slate-900 font-bold">R{total.toLocaleString()}</span> via {paymentMethod.toUpperCase()}?</p>
+            <div className="flex gap-4">
+                <button onClick={()=>setShowConfirmModal(false)} className="flex-1 py-4 font-black text-slate-400 hover:text-slate-900 transition-colors">CANCEL</button>
+                <button onClick={finalizeSale} className="flex-1 py-4 bg-slate-950 text-white rounded-2xl font-black shadow-premium">CONFIRM</button>
             </div>
           </div>
         </div>

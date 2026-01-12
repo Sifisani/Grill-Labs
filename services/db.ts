@@ -61,10 +61,14 @@ class DatabaseService {
       return this.useCloud;
   }
 
-  // CTO IMPROVEMENT: Precision Rounding Helper
-  // Ensures all weight calculations (kg) are handled at 3 decimal places (grams)
+  // CTO IMPROVEMENT: Weight Precision (Grams)
   private p(num: number): number {
     return Math.round(num * 1000) / 1000;
+  }
+
+  // CTO IMPROVEMENT: Currency Precision (Cents)
+  private cur(num: number): number {
+    return Math.round(num * 100) / 100;
   }
 
   public async init() {
@@ -234,37 +238,62 @@ class DatabaseService {
 
   public async createSale(data: Omit<Sale, 'id' | 'timestamp'>) {
       const timestamp = new Date().toISOString();
-      const saleData = { ...data, timestamp };
+      const processedItems = [...data.items];
       
-      data.items.forEach(saleItem => {
+      processedItems.forEach(saleItem => {
           const invItem = this.cache.inventory.find(i => i.id === saleItem.inventoryItemId);
           if (invItem) {
-              const qtyToDeduct = this.p(saleItem.quantity); // PRECISION
+              const qtyToDeduct = this.p(saleItem.quantity);
+              let totalCostForDeduction = 0;
+
+              // FIFO COSTING LOGIC
               let sortedBatches = [...(invItem.batches || [])].sort((a,b) => new Date(a.dateAdded).getTime() - new Date(b.dateAdded).getTime());
               
               if (sortedBatches.length > 0) {
-                  let remaining = qtyToDeduct;
-                  sortedBatches = sortedBatches.map(b => {
-                      if (remaining <= 0) return b;
-                      if (b.quantity > remaining) {
-                          const nb = { ...b, quantity: this.p(b.quantity - remaining) };
-                          remaining = 0;
-                          return nb;
-                      } else {
-                          remaining = this.p(remaining - b.quantity);
-                          return { ...b, quantity: 0 };
+                  let remainingToDeduct = qtyToDeduct;
+                  const updatedBatches: InventoryBatch[] = [];
+
+                  for (let b of sortedBatches) {
+                      if (remainingToDeduct <= 0) {
+                          updatedBatches.push(b);
+                          continue;
                       }
-                  }).filter(b => b.quantity > 0);
+
+                      if (b.quantity > remainingToDeduct) {
+                          // Partially use this batch
+                          totalCostForDeduction += (remainingToDeduct * b.costPrice);
+                          updatedBatches.push({ ...b, quantity: this.p(b.quantity - remainingToDeduct) });
+                          remainingToDeduct = 0;
+                      } else {
+                          // Fully exhaust this batch
+                          totalCostForDeduction += (b.quantity * b.costPrice);
+                          remainingToDeduct = this.p(remainingToDeduct - b.quantity);
+                          // Batch is exhausted, not added to updatedBatches
+                      }
+                  }
+                  
+                  // Calculate Blended Cost for this specific sale record
+                  saleItem.costPrice = qtyToDeduct > 0 ? this.cur(totalCostForDeduction / qtyToDeduct) : invItem.costPrice;
+
+                  // Update display costPrice to the NEXT available batch for the UI
+                  const nextBatch = updatedBatches[0];
+                  const nextDisplayCost = nextBatch ? nextBatch.costPrice : invItem.costPrice;
+
+                  this.update(COLLS.INVENTORY, invItem.id, {
+                      currentStockLevel: this.p(Math.max(0, invItem.currentStockLevel - qtyToDeduct)),
+                      batches: updatedBatches,
+                      costPrice: this.cur(nextDisplayCost)
+                  });
+              } else {
+                  // Standard AVCO deduction
+                  this.update(COLLS.INVENTORY, invItem.id, {
+                      currentStockLevel: this.p(Math.max(0, invItem.currentStockLevel - qtyToDeduct))
+                  });
               }
-              
-              this.update(COLLS.INVENTORY, invItem.id, {
-                  currentStockLevel: this.p(Math.max(0, invItem.currentStockLevel - qtyToDeduct)),
-                  batches: sortedBatches
-              });
           }
       });
 
-      const sale = await this.write(COLLS.SALES, saleData);
+      const sale = await this.write(COLLS.SALES, { ...data, items: processedItems, timestamp });
       const user = this.cache.users.find(u => u.id === data.cashierId);
       if (user) {
           await this.logActivity(
@@ -281,7 +310,8 @@ class DatabaseService {
           ...itemData,
           currentStockLevel: this.p(itemData.currentStockLevel),
           minStockLevel: this.p(itemData.minStockLevel),
-          maxStockLevel: itemData.maxStockLevel ? this.p(itemData.maxStockLevel) : undefined
+          maxStockLevel: itemData.maxStockLevel ? this.p(itemData.maxStockLevel) : undefined,
+          costPrice: this.cur(itemData.costPrice)
       };
       const item = await this.write(COLLS.INVENTORY, itemDataPrecision);
       await this.logActivity(item.butcheryId, 'stock', `Added item: ${item.name}`, user);
@@ -308,6 +338,8 @@ class DatabaseService {
       const precisionUpdates = { ...updates };
       if (updates.currentStockLevel !== undefined) precisionUpdates.currentStockLevel = this.p(updates.currentStockLevel);
       if (updates.minStockLevel !== undefined) precisionUpdates.minStockLevel = this.p(updates.minStockLevel);
+      if (updates.costPrice !== undefined) precisionUpdates.costPrice = this.cur(updates.costPrice);
+      if (updates.pricePerUnit !== undefined) precisionUpdates.pricePerUnit = this.cur(updates.pricePerUnit);
       
       await this.update(COLLS.INVENTORY, id, precisionUpdates);
       if (item) {
@@ -328,16 +360,34 @@ class DatabaseService {
       let updatedItem = { ...item };
 
       const qtyRec = this.p(quantityReceived);
+      const costRec = this.cur(newCostPrice);
 
       if (method === 'AVCO') {
+          // Weighted Average: (Old Qty * Old Cost + New Qty * New Cost) / Total Qty
           const totalQty = this.p(item.currentStockLevel + qtyRec);
-          const updatedCostPrice = totalQty > 0 ? ((item.currentStockLevel * item.costPrice) + (qtyRec * newCostPrice)) / totalQty : newCostPrice;
+          const currentTotalValue = (item.currentStockLevel * item.costPrice);
+          const newAddedValue = (qtyRec * costRec);
+          
+          const updatedCostPrice = totalQty > 0 ? (currentTotalValue + newAddedValue) / totalQty : costRec;
+          
           updatedItem.currentStockLevel = totalQty;
-          updatedItem.costPrice = Math.round(updatedCostPrice * 100) / 100;
+          updatedItem.costPrice = this.cur(updatedCostPrice);
       } else {
-          const newBatch: InventoryBatch = { id: `batch-${Date.now()}`, dateAdded: timestamp, quantity: qtyRec, costPrice: newCostPrice, supplier: supplier || item.supplierInfo };
+          // FIFO: Add to batches
+          const newBatch: InventoryBatch = { 
+            id: `batch-${Date.now()}`, 
+            dateAdded: timestamp, 
+            quantity: qtyRec, 
+            costPrice: costRec, 
+            supplier: supplier || item.supplierInfo 
+          };
+          
           updatedItem.batches = [...(item.batches || []), newBatch];
           updatedItem.currentStockLevel = this.p(item.currentStockLevel + qtyRec);
+          
+          // Show cost of OLDER batch in UI (as that's what's being sold next)
+          const sorted = [...updatedItem.batches].sort((a,b) => new Date(a.dateAdded).getTime() - new Date(b.dateAdded).getTime());
+          updatedItem.costPrice = sorted[0].costPrice;
       }
 
       updatedItem.lastUpdatedAt = timestamp;
@@ -404,7 +454,14 @@ class DatabaseService {
           const batch = item.batches.find(b => b.id === batchId);
           if (batch) {
               const updatedBatches = item.batches.filter(b => b.id !== batchId);
-              await this.updateInventoryItem(itemId, { batches: updatedBatches, currentStockLevel: this.p(item.currentStockLevel - batch.quantity) }, user);
+              const sorted = [...updatedBatches].sort((a,b) => new Date(a.dateAdded).getTime() - new Date(b.dateAdded).getTime());
+              const nextDisplayCost = sorted.length > 0 ? sorted[0].costPrice : item.costPrice;
+
+              await this.updateInventoryItem(itemId, { 
+                batches: updatedBatches, 
+                currentStockLevel: this.p(item.currentStockLevel - batch.quantity),
+                costPrice: this.cur(nextDisplayCost)
+              }, user);
           }
       }
   }
