@@ -30,8 +30,10 @@ const QuantityInput = ({
   const [localVal, setLocalVal] = useState(value.toString());
 
   useEffect(() => {
-    if (parseFloat(localVal) !== value) {
-      setLocalVal(value.toString());
+    // Round to 3 decimals to avoid visual artifacts
+    const roundedValue = Math.round(value * 1000) / 1000;
+    if (parseFloat(localVal) !== roundedValue) {
+      setLocalVal(roundedValue.toString());
     }
   }, [value]);
 
@@ -49,7 +51,10 @@ const QuantityInput = ({
     if (isNaN(num) || num <= 0) {
       onBlurRemove(); 
     } else {
-      setLocalVal(num.toString());
+      // Final sanitization of the weight
+      const precisionVal = Math.round(num * 1000) / 1000;
+      setLocalVal(precisionVal.toString());
+      onChange(precisionVal);
     }
   };
 
@@ -61,7 +66,8 @@ const QuantityInput = ({
       value={localVal}
       onChange={handleChange}
       onBlur={handleBlur}
-      className="w-14 text-center font-bold text-gray-900 border-y border-gray-200 py-2 focus:ring-0 outline-none text-base h-10 bg-gray-50"
+      placeholder="0.000"
+      className="w-20 text-center font-bold text-gray-900 border-y border-gray-200 py-2 focus:ring-0 outline-none text-base h-10 bg-gray-50"
     />
   );
 };
@@ -77,22 +83,15 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [tradingStatus, setTradingStatus] = useState<{ status: string, message: string } | null>(null);
   
-  // Mobile UX State
   const [isMobileCartOpen, setIsMobileCartOpen] = useState(false);
-
-  // Digital Receipt State
   const [customerEmail, setCustomerEmail] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
-
-  // Customization State
   const [currentButchery, setCurrentButchery] = useState<Butchery | undefined>(undefined);
   const [availableButcheries, setAvailableButcheries] = useState<Butchery[]>([]);
   
-  // Grid Config State
   const [gridColumns, setGridColumns] = useState<number>(0);
   const [itemsPerPage, setItemsPerPage] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState(1);
-
   const [forceOpen, setForceOpen] = useState(false);
 
   useEffect(() => {
@@ -148,14 +147,18 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
     }
     setCart(prev => {
       const exists = prev.find(c => c.id === item.id);
+      const isUnit = item.unitOfMeasure === 'unit';
+      const defaultQty = isUnit ? 1 : 0.5; // Start at 500g for meat
+
       if (exists) {
-        if (exists.qty + 1 > item.currentStockLevel) {
+        const nextQty = Math.round((exists.qty + defaultQty) * 1000) / 1000;
+        if (nextQty > item.currentStockLevel) {
             setToast({ msg: 'Not enough stock available', type: 'error' });
             return prev;
         }
-        return prev.map(c => c.id === item.id ? { ...c, qty: c.qty + 1 } : c);
+        return prev.map(c => c.id === item.id ? { ...c, qty: nextQty } : c);
       }
-      return [...prev, { ...item, qty: 1 }];
+      return [...prev, { ...item, qty: defaultQty }];
     });
   };
 
@@ -164,7 +167,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
   };
 
   const updateQty = (id: string, newQty: number, allowRemove = true) => {
-    newQty = Number(newQty.toFixed(3));
+    newQty = Math.round(newQty * 1000) / 1000;
     if (newQty <= 0 && allowRemove) {
       removeFromCart(id);
       return;
@@ -203,7 +206,6 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
         return;
     }
 
-    // Capture cashier details
     const cashierName = user.firstName 
         ? `${user.firstName} ${user.lastName ? user.lastName.charAt(0) + '.' : ''}` 
         : user.email.split('@')[0];
@@ -265,10 +267,6 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
       ? allItems.slice((currentPage - 1) * pageSize, currentPage * pageSize)
       : allItems;
 
-  const nextPage = () => setCurrentPage(p => Math.min(p + 1, totalPages));
-  const prevPage = () => setCurrentPage(p => Math.max(p - 1, 1));
-
-  // --- Cart Render Function (formerly CartContent Component) ---
   const renderCartContent = (isMobile: boolean = false) => (
     <div className={`flex flex-col h-full ${isMobile ? 'bg-gray-50' : 'bg-white'}`}>
         <div className={`p-6 border-b border-gray-100 flex justify-between items-end ${isMobile ? 'bg-white sticky top-0 z-10 shadow-sm' : 'bg-gray-50'}`}>
@@ -322,7 +320,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
 
                   <div className="flex items-center bg-gray-50 rounded-lg border border-gray-200 overflow-hidden">
                      <button 
-                        onClick={() => updateQty(item.id, item.qty - (isUnit ? 1 : 0.5))} 
+                        onClick={() => updateQty(item.id, item.qty - (isUnit ? 1 : 0.05))} 
                         className="w-10 h-10 flex items-center justify-center hover:bg-red-100 hover:text-red-600 text-gray-500 font-bold transition-colors btn-interactive active:scale-90"
                      >
                         <i className="fas fa-minus text-xs"></i>
@@ -334,7 +332,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
                         step={step}
                      />
                      <button 
-                        onClick={() => updateQty(item.id, item.qty + (isUnit ? 1 : 0.5))} 
+                        onClick={() => updateQty(item.id, item.qty + (isUnit ? 1 : 0.05))} 
                         className="w-10 h-10 flex items-center justify-center hover:bg-green-100 hover:text-green-600 text-gray-500 font-bold transition-colors btn-interactive active:scale-90"
                      >
                         <i className="fas fa-plus text-xs"></i>
@@ -376,13 +374,6 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
                 readOnly={paymentMethod === 'card'}
               />
             </div>
-            {paymentMethod === 'cash' && (
-              <div className="flex gap-2 mt-2 overflow-x-auto pb-1 scrollbar-hide">
-                {[10, 20, 50, 100, 200].map(val => (
-                  <button key={val} onClick={() => setAmountTendered(val.toString())} className="flex-shrink-0 bg-white border border-gray-200 px-3 py-1.5 rounded-lg text-xs font-bold text-gray-600 hover:bg-primary-50 hover:text-primary-600 hover:border-primary-200 transition-colors">R{val}</button>
-                ))}
-              </div>
-            )}
           </div>
 
           {amountTendered && paymentMethod === 'cash' && (
@@ -401,44 +392,23 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
     <div className="h-[calc(100vh-140px)] flex flex-col md:flex-row gap-6 relative">
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
-      {isBlocked && (
-        <div className="absolute inset-0 z-20 bg-gray-100 bg-opacity-80 backdrop-blur-sm flex flex-col items-center justify-center rounded-xl border border-red-200 animate-[fadeIn_0.5s]">
-            <div className="bg-white p-8 rounded-2xl shadow-2xl text-center max-w-md border-t-4 border-red-500 animate-pop">
-                {isBranchMissing ? (
-                    <>
-                        <div className="w-20 h-20 bg-orange-100 rounded-full flex items-center justify-center mx-auto mb-6"><i className="fas fa-store-slash text-3xl text-orange-600"></i></div>
-                        <h2 className="text-2xl font-bold text-gray-900 mb-2">No Branch Selected</h2>
-                        {onSelectButchery && availableButcheries.length > 0 && (
-                            <div className="mt-4 w-full">
-                                <select className="w-full bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-primary-500 focus:border-primary-500 block p-2.5 font-bold" onChange={(e) => onSelectButchery(e.target.value)} value={selectedButcheryId || ""}>
-                                    <option value="" disabled>Select a branch...</option>
-                                    {availableButcheries.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-                                </select>
-                            </div>
-                        )}
-                    </>
-                ) : (
-                    <>
-                        <div className="w-20 h-20 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-6"><i className="fas fa-lock text-3xl text-red-600"></i></div>
-                        <h2 className="text-2xl font-bold text-gray-900 mb-2">Sales Closed</h2>
-                        <p className="text-gray-500 mb-4">{tradingStatus?.message}</p>
-                        {canOverride && (
-                            <button onClick={() => setForceOpen(true)} className="w-full btn-interactive bg-red-600 text-white px-6 py-3 rounded-xl font-bold shadow-lg hover:bg-red-700 flex items-center justify-center gap-2"><i className="fas fa-unlock"></i> Force Open (Manager Override)</button>
-                        )}
-                    </>
-                )}
-            </div>
+      {/* Mobile Cart Trigger */}
+      <button 
+        onClick={() => setIsMobileCartOpen(true)}
+        className="md:hidden fixed bottom-20 right-6 w-14 h-14 bg-primary-600 text-white rounded-full shadow-2xl flex items-center justify-center z-40 animate-pop border-4 border-white"
+      >
+        <div className="relative">
+            <i className="fas fa-shopping-basket text-xl"></i>
+            {cart.length > 0 && <span className="absolute -top-3 -right-3 bg-red-500 text-[10px] w-5 h-5 flex items-center justify-center rounded-full font-bold border-2 border-white">{cart.length}</span>}
         </div>
-      )}
+      </button>
 
-      {/* Product Grid */}
       <div className="flex-1 flex flex-col overflow-hidden relative">
         <div className="mb-4 flex justify-between items-center animate-pop">
           <div className="flex gap-2 flex-1 items-center">
             <div className="relative flex-1 max-w-md group">
                <input type="text" placeholder="Search products..." className="w-full pl-10 pr-10 py-3 rounded-xl border border-gray-200 shadow-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all focus:scale-[1.01]" value={search} onChange={e => setSearch(e.target.value)} />
                <svg className="w-5 h-5 text-gray-400 absolute left-3 top-3.5 group-focus-within:text-primary-500 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-               {search && <button onClick={() => setSearch('')} className="absolute right-3 top-3 text-gray-400 hover:text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-full w-6 h-6 flex items-center justify-center transition-all animate-[pop_0.2s]"><i className="fas fa-times text-xs"></i></button>}
             </div>
           </div>
         </div>
@@ -449,7 +419,6 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
              style={gridColumns > 0 ? { gridTemplateColumns: `repeat(${gridColumns}, minmax(0, 1fr))` } : {}}
           >
             {displayedItems.map((item, idx) => {
-              const unitLabel = item.unitOfMeasure === 'unit' ? 'ea' : 'kg';
               const isOutOfStock = item.currentStockLevel <= 0;
               return (
                 <button 
@@ -459,14 +428,11 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
                   style={{ animationDelay: `${idx * 30}ms` }}
                   className={`text-left bg-white rounded-xl shadow-sm border border-gray-100 flex flex-col h-40 justify-between animate-pop group disabled:cursor-not-allowed transform transition-all active:scale-95 active:ring-2 active:ring-primary-500 hover:shadow-md hover:border-primary-200 relative overflow-hidden ${isOutOfStock ? 'opacity-60 bg-gray-50' : ''}`}
                 >
-                  {/* Image Background */}
                   {item.imageUrl && (
                       <div className="absolute inset-0 z-0 opacity-20 group-hover:opacity-30 transition-opacity">
                           <img src={item.imageUrl} alt="" className="w-full h-full object-cover grayscale group-hover:grayscale-0 transition-all duration-500" />
                       </div>
                   )}
-                  
-                  <div className="absolute top-0 right-0 w-16 h-16 bg-gradient-to-bl from-primary-50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none rounded-tr-xl z-10"></div>
                   
                   <div className="flex justify-between items-start w-full relative z-10 p-4">
                      <span className="text-[10px] font-bold uppercase text-primary-700 bg-white/90 backdrop-blur px-2 py-0.5 rounded-full shadow-sm">{item.type}</span>
@@ -477,7 +443,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
                   
                   <div className="p-4 relative z-10 bg-gradient-to-t from-white via-white/80 to-transparent pt-6">
                       <h3 className="font-bold text-gray-900 group-hover:text-primary-700 transition-colors line-clamp-1 leading-tight">{item.name}</h3>
-                      <p className="text-lg font-bold text-gray-900">R{item.pricePerUnit.toFixed(2)}<span className="text-xs text-gray-400 font-normal">/unit</span></p>
+                      <p className="text-lg font-bold text-gray-900">R{item.pricePerUnit.toFixed(2)}<span className="text-xs text-gray-400 font-normal">/{item.unitOfMeasure === 'unit' ? 'ea' : 'kg'}</span></p>
                   </div>
                 </button>
               );
@@ -496,13 +462,12 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
           </div>
       )}
 
-      {/* Confirmation Modal with Digital Receipt */}
       {showConfirmModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4 animate-[fadeIn_0.2s_ease-out]">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-md overflow-hidden animate-pop">
             <div className="p-6">
               <div className="text-center mb-6">
-                <h3 className="text-xl font-bold text-gray-900">Confirm {paymentMethod === 'card' ? 'Card' : 'Cash'} Sale</h3>
+                <h3 className="text-xl font-bold text-gray-900">Confirm Sale</h3>
                 <p className="text-gray-500 text-sm">Review transaction details</p>
               </div>
               
@@ -511,35 +476,6 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId, onSelectButchery }
                   <span className="text-gray-600">Total Amount</span>
                   <span className="font-bold text-gray-900">R{total.toFixed(2)}</span>
                 </div>
-                {paymentMethod === 'cash' && (
-                  <div className="border-t border-primary-200 pt-2 flex justify-between text-base">
-                    <span className="font-bold text-primary-800">Change Due</span>
-                    <span className="font-bold text-green-600">R{change.toFixed(2)}</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Digital Receipt Section */}
-              <div className="mb-6 p-4 bg-gray-50 rounded-lg border border-gray-100">
-                  <h4 className="text-xs font-bold text-gray-500 uppercase mb-3 flex items-center gap-2">
-                      <i className="fas fa-receipt"></i> Digital Receipt (Optional)
-                  </h4>
-                  <div className="space-y-3">
-                      <input 
-                        type="email" 
-                        placeholder="Customer Email" 
-                        className="w-full text-sm p-2 border border-gray-300 rounded outline-none focus:border-primary-500"
-                        value={customerEmail}
-                        onChange={e => setCustomerEmail(e.target.value)}
-                      />
-                      <input 
-                        type="tel" 
-                        placeholder="Customer Phone (SMS)" 
-                        className="w-full text-sm p-2 border border-gray-300 rounded outline-none focus:border-primary-500"
-                        value={customerPhone}
-                        onChange={e => setCustomerPhone(e.target.value)}
-                      />
-                  </div>
               </div>
 
               <div className="flex gap-3">

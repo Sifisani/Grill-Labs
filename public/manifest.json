@@ -1,0 +1,21 @@
+
+{
+  "short_name": "Grill Labs",
+  "name": "Grill Labs - Butchery Management",
+  "icons": [
+    {
+      "src": "https://framerusercontent.com/images/0zD0vY0H8M2K8M2K8M2K8M2K.png",
+      "sizes": "64x64 32x32 24x24 16x16",
+      "type": "image/x-icon"
+    },
+    {
+      "src": "https://framerusercontent.com/images/logo-512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ],
+  "start_url": ".",
+  "display": "standalone",
+  "theme_color": "#ea580c",
+  "background_color": "#111827"
+}

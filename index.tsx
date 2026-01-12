@@ -19,6 +19,7 @@ interface ErrorBoundaryState {
 
 // Error Boundary to catch runtime errors that cause white screens
 // Fix: Use the explicitly imported 'Component' class from 'react' to ensure 'setState' and 'props' are correctly inherited and recognized by TypeScript.
+// Update: Changed from React.Component to Component to correctly inherit state and props methods.
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = {
     hasError: false,
@@ -32,7 +33,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error:", error, errorInfo);
-    // Fix: Inherited from React.Component
+    // Fix: Inherited from Component
     this.setState({ errorInfo });
   }
 
@@ -62,7 +63,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
       );
     }
 
-    // Fix: Inherited from React.Component
+    // Fix: Inherited from Component
     return this.props.children;
   }
 }

@@ -1,3 +1,4 @@
+
 import { 
   User, Business, Butchery, InventoryItem, InventoryLog, 
   Sale, Message, TradingHourConfig, LoginResponse, 
@@ -60,6 +61,12 @@ class DatabaseService {
       return this.useCloud;
   }
 
+  // CTO IMPROVEMENT: Precision Rounding Helper
+  // Ensures all weight calculations (kg) are handled at 3 decimal places (grams)
+  private p(num: number): number {
+    return Math.round(num * 1000) / 1000;
+  }
+
   public async init() {
     if (isCloudConfigured()) {
         try {
@@ -96,7 +103,6 @@ class DatabaseService {
           const collName = (COLLS as any)[key];
           onSnapshot(collection(this.db, collName), (snapshot) => {
               const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-              // Merge cloud data into local cache
               (this.cache as any)[collName] = data;
               this.notify();
           });
@@ -151,13 +157,6 @@ class DatabaseService {
           const userId = atob(token).split(':')[0];
           const cached = this.cache.users.find(u => u.id === userId);
           if (cached) return cached;
-          if (userId.startsWith('u-demo-') || userId === 'u-owner-1') {
-              const role = userId === 'u-owner-1' ? 'owner' : userId.replace('u-demo-', '') as UserRole;
-              return {
-                  id: userId, email: `${role}@grilllabs.com`, role: role,
-                  permissions: this.getPermissionsForRole(role), createdAt: new Date().toISOString()
-              };
-          }
           return null;
       } catch (e) { return null; }
   }
@@ -240,23 +239,26 @@ class DatabaseService {
       data.items.forEach(saleItem => {
           const invItem = this.cache.inventory.find(i => i.id === saleItem.inventoryItemId);
           if (invItem) {
+              const qtyToDeduct = this.p(saleItem.quantity); // PRECISION
               let sortedBatches = [...(invItem.batches || [])].sort((a,b) => new Date(a.dateAdded).getTime() - new Date(b.dateAdded).getTime());
+              
               if (sortedBatches.length > 0) {
-                  let remaining = saleItem.quantity;
+                  let remaining = qtyToDeduct;
                   sortedBatches = sortedBatches.map(b => {
                       if (remaining <= 0) return b;
                       if (b.quantity > remaining) {
-                          const nb = { ...b, quantity: b.quantity - remaining };
+                          const nb = { ...b, quantity: this.p(b.quantity - remaining) };
                           remaining = 0;
                           return nb;
                       } else {
-                          remaining -= b.quantity;
+                          remaining = this.p(remaining - b.quantity);
                           return { ...b, quantity: 0 };
                       }
                   }).filter(b => b.quantity > 0);
               }
+              
               this.update(COLLS.INVENTORY, invItem.id, {
-                  currentStockLevel: invItem.currentStockLevel - saleItem.quantity,
+                  currentStockLevel: this.p(Math.max(0, invItem.currentStockLevel - qtyToDeduct)),
                   batches: sortedBatches
               });
           }
@@ -275,7 +277,13 @@ class DatabaseService {
   }
 
   public async addInventoryItem(itemData: any, user: User) {
-      const item = await this.write(COLLS.INVENTORY, itemData);
+      const itemDataPrecision = {
+          ...itemData,
+          currentStockLevel: this.p(itemData.currentStockLevel),
+          minStockLevel: this.p(itemData.minStockLevel),
+          maxStockLevel: itemData.maxStockLevel ? this.p(itemData.maxStockLevel) : undefined
+      };
+      const item = await this.write(COLLS.INVENTORY, itemDataPrecision);
       await this.logActivity(item.butcheryId, 'stock', `Added item: ${item.name}`, user);
       await this.write(COLLS.LOGS, {
           itemId: item.id, itemName: item.name, action: 'create', userId: user.id,
@@ -297,10 +305,14 @@ class DatabaseService {
 
   public async updateInventoryItem(id: string, updates: any, user: User) {
       const item = this.cache.inventory.find(i => i.id === id);
-      await this.update(COLLS.INVENTORY, id, updates);
+      const precisionUpdates = { ...updates };
+      if (updates.currentStockLevel !== undefined) precisionUpdates.currentStockLevel = this.p(updates.currentStockLevel);
+      if (updates.minStockLevel !== undefined) precisionUpdates.minStockLevel = this.p(updates.minStockLevel);
+      
+      await this.update(COLLS.INVENTORY, id, precisionUpdates);
       if (item) {
           await this.write(COLLS.LOGS, {
-              itemId: id, itemName: item.name, action: 'edit', changes: updates,
+              itemId: id, itemName: item.name, action: 'edit', changes: precisionUpdates,
               userId: user.id, userEmail: user.email, userRole: user.role, timestamp: new Date().toISOString()
           });
       }
@@ -315,29 +327,29 @@ class DatabaseService {
       const timestamp = new Date().toISOString();
       let updatedItem = { ...item };
 
+      const qtyRec = this.p(quantityReceived);
+
       if (method === 'AVCO') {
-          const totalQty = item.currentStockLevel + quantityReceived;
-          const updatedCostPrice = totalQty > 0 ? ((item.currentStockLevel * item.costPrice) + (quantityReceived * newCostPrice)) / totalQty : newCostPrice;
-          updatedItem.currentStockLevel += quantityReceived;
+          const totalQty = this.p(item.currentStockLevel + qtyRec);
+          const updatedCostPrice = totalQty > 0 ? ((item.currentStockLevel * item.costPrice) + (qtyRec * newCostPrice)) / totalQty : newCostPrice;
+          updatedItem.currentStockLevel = totalQty;
           updatedItem.costPrice = Math.round(updatedCostPrice * 100) / 100;
       } else {
-          const newBatch: InventoryBatch = { id: `batch-${Date.now()}`, dateAdded: timestamp, quantity: quantityReceived, costPrice: newCostPrice, supplier: supplier || item.supplierInfo };
+          const newBatch: InventoryBatch = { id: `batch-${Date.now()}`, dateAdded: timestamp, quantity: qtyRec, costPrice: newCostPrice, supplier: supplier || item.supplierInfo };
           updatedItem.batches = [...(item.batches || []), newBatch];
-          updatedItem.currentStockLevel += quantityReceived;
+          updatedItem.currentStockLevel = this.p(item.currentStockLevel + qtyRec);
       }
 
       updatedItem.lastUpdatedAt = timestamp;
       updatedItem.lastUpdatedBy = user.email;
       await this.update(COLLS.INVENTORY, itemId, updatedItem);
-      await this.logActivity(item.butcheryId, 'stock', `Restocked ${quantityReceived}${item.unitOfMeasure === 'unit' ? '' : 'kg'} of ${item.name}`, user, { itemId, supplier });
+      await this.logActivity(item.butcheryId, 'stock', `Restocked ${qtyRec}${item.unitOfMeasure === 'unit' ? '' : 'kg'} of ${item.name}`, user, { itemId, supplier });
       return true;
   }
 
   public async write(collectionName: string, data: any) {
       const newId = this.useCloud ? `temp-${Date.now()}` : `${collectionName.slice(0,3)}-${Date.now()}`;
       const newItem = { ...data, id: newId };
-      
-      // OPTIMISTIC LOCAL CACHE UPDATE
       const cacheArray = (this.cache as any)[collectionName];
       if (Array.isArray(cacheArray)) {
           cacheArray.push(newItem);
@@ -347,21 +359,19 @@ class DatabaseService {
       if (this.useCloud) {
           try {
               const ref = await addDoc(collection(this.db, collectionName), data);
-              // Update with real cloud ID
               newItem.id = ref.id;
               const idx = cacheArray.indexOf(newItem);
               if (idx !== -1) cacheArray[idx] = newItem;
               return newItem;
           } catch (e) {
               console.error(`Cloud write error for ${collectionName}:`, e);
-              return newItem; // Fallback to temp id in local cache
+              return newItem;
           }
       }
       return newItem;
   }
 
   public async update(collectionName: string, id: string, data: any) {
-      // OPTIMISTIC CACHE UPDATE
       const list = (this.cache as any)[collectionName];
       const idx = list.findIndex((i: any) => i.id === id);
       if (idx !== -1) {
@@ -394,7 +404,7 @@ class DatabaseService {
           const batch = item.batches.find(b => b.id === batchId);
           if (batch) {
               const updatedBatches = item.batches.filter(b => b.id !== batchId);
-              await this.updateInventoryItem(itemId, { batches: updatedBatches, currentStockLevel: item.currentStockLevel - batch.quantity }, user);
+              await this.updateInventoryItem(itemId, { batches: updatedBatches, currentStockLevel: this.p(item.currentStockLevel - batch.quantity) }, user);
           }
       }
   }
@@ -437,7 +447,6 @@ class DatabaseService {
   public getUnreadCount(userId: string) { return this.getUserMessages(userId).filter(m => !m.isRead && m.sender !== 'user').length; }
   public markMessageRead(id: string) { this.update(COLLS.MESSAGES, id, { isRead: true }); }
   
-  // Fix: Added missing completeBusinessSetup method as required by AuthContext
   public async completeBusinessSetup(bizId: string, data: { butcheryName: string, costingMethod: CostingMethod, tradingHours: TradingHourConfig[] }) {
       await this.update(COLLS.BUSINESSES, bizId, {
           isSetupComplete: true,
@@ -452,7 +461,6 @@ class DatabaseService {
       await this.write(COLLS.BUTCHERIES, newButchery);
   }
 
-  // Fix: Added missing DatabaseService methods for Support Tickets and Analytics as required by Messages page
   public getAllSupportTickets(): Message[] {
       return (this.cache.messages || []).filter(m => m.type === 'support_ticket').sort((a,b) => b.timestamp.localeCompare(a.timestamp));
   }
