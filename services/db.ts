@@ -229,11 +229,13 @@ class DatabaseService {
       return await this.write(COLLS.ACTIVITY, entry);
   }
 
-  public getActivities(butcheryId: string): SystemActivity[] {
-      return (this.cache.activity || [])
+  public getActivities(butcheryId: string, limit?: number): SystemActivity[] {
+      let list = (this.cache.activity || [])
         .filter(a => a.butcheryId === butcheryId)
-        .sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-        .slice(0, 20);
+        .sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+      
+      if (limit) list = list.slice(0, limit);
+      return list;
   }
 
   public async createSale(data: Omit<Sale, 'id' | 'timestamp'>) {
@@ -629,8 +631,27 @@ class DatabaseService {
         this.cache.butcheries.push({ id: butcheryId, businessId: bizId, name: 'Main Branch', location: 'Manzini' });
       }
       if (this.cache.inventory.length === 0) {
-          const items = [{ name: 'T-Bone Steak', type: 'Beef', stock: 45, price: 189, cost: 110 }, { name: 'Coca Cola', type: 'Drinks', stock: 120, price: 15, cost: 8 }];
-          items.forEach((i, idx) => { this.cache.inventory.push({ id: `item-${idx}`, butcheryId: 'br-1', name: i.name, type: i.type, currentStockLevel: i.stock, pricePerUnit: i.price, costPrice: i.cost, minStockLevel: 10, supplierInfo: 'Demo', unitOfMeasure: i.type === 'Drinks' ? 'unit' : 'kg' }); });
+          const items = [
+            { name: 'T-Bone Steak', type: 'Beef', stock: 45, price: 189, cost: 110, img: 'https://images.unsplash.com/photo-1603048588665-791ca8aea617?auto=format&fit=crop&q=80&w=400' },
+            { name: 'Ox Liver', type: 'Offal', stock: 25, price: 95, cost: 65, img: 'https://images.unsplash.com/photo-1628268909376-e8c44bb3153f?auto=format&fit=crop&q=80&w=400' },
+            { name: 'Chicken Gizzards', type: 'Chicken', stock: 65, price: 75, cost: 45, img: 'https://images.unsplash.com/photo-1588168333986-5078d3ae3976?auto=format&fit=crop&q=80&w=400' },
+            { name: 'Coca Cola 2L', type: 'Drinks', stock: 40, price: 28, cost: 18, img: 'https://images.unsplash.com/photo-1554866585-cd94860890b7?auto=format&fit=crop&q=80&w=400' }
+          ];
+          items.forEach((i, idx) => { 
+            this.cache.inventory.push({ 
+                id: `item-${idx}`, 
+                butcheryId: 'br-1', 
+                name: i.name, 
+                type: i.type, 
+                currentStockLevel: i.stock, 
+                pricePerUnit: i.price, 
+                costPrice: i.cost, 
+                minStockLevel: 10, 
+                supplierInfo: 'Standard Supplier', 
+                unitOfMeasure: i.type === 'Drinks' ? 'unit' : 'kg',
+                imageUrl: i.img
+            }); 
+          });
       }
       this.saveToStorage();
   }

@@ -39,20 +39,19 @@ const AppSkeleton = () => (
   </div>
 );
 
-// Simple router based on state since we cannot use BrowserRouter in this environment
 const AppContent = () => {
   const { user, isLoading } = useContext(AuthContext);
   const [currentPage, setCurrentPage] = useState<string>('dashboard');
-  const [selectedButcheryId, setSelectedButcheryId] = useState<string>(''); // Init empty to allow auto-select
+  const [selectedButcheryId, setSelectedButcheryId] = useState<string>('');
+  const [inventoryFilter, setInventoryFilter] = useState<{ lowStockOnly?: boolean }>({});
   
-  // New state for navigation flow: 'landing' -> 'login' -> 'app' | 'privacy' | 'terms' | 'support'
   const [authView, setAuthView] = useState<'landing' | 'login' | 'privacy' | 'terms' | 'support'>('landing');
 
-  useEffect(() => {
-    if (user) {
-      // If user is authenticated, ensure we show dashboard
-    }
-  }, [user]);
+  // Helper to navigate with parameters
+  const navigateToInventory = (filters: { lowStockOnly?: boolean }) => {
+    setInventoryFilter(filters);
+    setCurrentPage('inventory');
+  };
 
   if (isLoading) {
     return <AppSkeleton />;
@@ -60,28 +59,20 @@ const AppContent = () => {
 
   // Unauthenticated Flow
   if (!user) {
-    if (authView === 'privacy') {
-      return <PrivacyPolicy onBack={() => setAuthView('landing')} />;
-    }
-    if (authView === 'terms') {
-      return <TermsOfService onBack={() => setAuthView('landing')} />;
-    }
-    if (authView === 'support') {
-      return <SupportPage onBack={() => setAuthView('landing')} />;
-    }
-    if (authView === 'landing') {
-      return <LandingPage onNavigate={setAuthView} />;
-    }
-    return <Login onBack={() => setAuthView('landing')} />; // Default for 'login'
+    if (authView === 'privacy') return <PrivacyPolicy onBack={() => setAuthView('landing')} />;
+    if (authView === 'terms') return <TermsOfService onBack={() => setAuthView('landing')} />;
+    if (authView === 'support') return <SupportPage onBack={() => setAuthView('landing')} />;
+    if (authView === 'landing') return <LandingPage onNavigate={setAuthView} />;
+    return <Login onBack={() => setAuthView('landing')} />;
   }
 
   // Authenticated Flow
   const renderPage = () => {
     switch (currentPage) {
       case 'dashboard':
-        return <Dashboard selectedButcheryId={selectedButcheryId} />;
+        return <Dashboard selectedButcheryId={selectedButcheryId} onNavigateToLowStock={() => navigateToInventory({ lowStockOnly: true })} />;
       case 'inventory':
-        return <Inventory selectedButcheryId={selectedButcheryId} />;
+        return <Inventory selectedButcheryId={selectedButcheryId} initialFilters={inventoryFilter} onFiltersClear={() => setInventoryFilter({})} />;
       case 'pos':
         return <POS selectedButcheryId={selectedButcheryId} onSelectButchery={setSelectedButcheryId} />;
       case 'sales':
@@ -91,14 +82,17 @@ const AppContent = () => {
       case 'profile':
         return <Profile />;
       default:
-        return <Dashboard selectedButcheryId={selectedButcheryId} />;
+        return <Dashboard selectedButcheryId={selectedButcheryId} onNavigateToLowStock={() => navigateToInventory({ lowStockOnly: true })} />;
     }
   };
 
   return (
     <Layout 
       currentPage={currentPage} 
-      setCurrentPage={setCurrentPage}
+      setCurrentPage={(page) => {
+        if (page !== 'inventory') setInventoryFilter({}); // Clear filters when navigating normally
+        setCurrentPage(page);
+      }} 
       selectedButcheryId={selectedButcheryId}
       setSelectedButcheryId={setSelectedButcheryId}
     >

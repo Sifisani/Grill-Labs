@@ -1,5 +1,6 @@
-// Fix: Import Component directly to ensure TypeScript correctly recognizes inherited members.
-import React, { Component, ErrorInfo, ReactNode } from 'react';
+
+// Fix: Use React.Component from 'react' to ensure TypeScript correctly recognizes inherited members like setState and props.
+import React, { ErrorInfo, ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 
@@ -19,13 +20,17 @@ interface ErrorBoundaryState {
 }
 
 // Error Boundary to catch runtime errors that cause white screens
-// Fix: Use Component specifically to ensure that TypeScript correctly recognizes inherited members like setState and props.
-class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  state: ErrorBoundaryState = {
-    hasError: false,
-    error: null,
-    errorInfo: null
-  };
+// Fix: Explicitly extending React.Component to fix visibility errors for setState, props and state.
+class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  constructor(props: ErrorBoundaryProps) {
+    super(props);
+    // Fix: Initialize state within constructor. state is inherited from React.Component.
+    this.state = {
+      hasError: false,
+      error: null,
+      errorInfo: null
+    };
+  }
 
   static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
     return { hasError: true, error };
@@ -33,11 +38,12 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error:", error, errorInfo);
-    // Fix: setState is inherited from Component
+    // Fix: setState is inherited from React.Component.
     this.setState({ errorInfo });
   }
 
   render() {
+    // Fix: state is inherited from React.Component.
     if (this.state.hasError) {
       return (
         <div className="min-h-screen flex items-center justify-center bg-gray-50 p-6">
@@ -63,7 +69,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
       );
     }
 
-    // Fix: props is inherited from Component
+    // Fix: props is inherited from React.Component.
     return this.props.children;
   }
 }
