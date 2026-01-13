@@ -1,6 +1,6 @@
 
-// Fix: Use React.Component from 'react' to ensure TypeScript correctly recognizes inherited members like setState and props.
-import React, { ErrorInfo, ReactNode } from 'react';
+// Fix: Use Component from 'react' directly to ensure TypeScript correctly recognizes inherited members like setState, props, and state.
+import React, { Component, ErrorInfo, ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 
@@ -20,11 +20,11 @@ interface ErrorBoundaryState {
 }
 
 // Error Boundary to catch runtime errors that cause white screens
-// Fix: Explicitly extending React.Component to fix visibility errors for setState, props and state.
-class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+// Fix: Explicitly extending Component to fix visibility errors for setState, props and state.
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    // Fix: Initialize state within constructor. state is inherited from React.Component.
+    // Fix: Initialize state within constructor. state is inherited from Component.
     this.state = {
       hasError: false,
       error: null,
@@ -38,12 +38,12 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error:", error, errorInfo);
-    // Fix: setState is inherited from React.Component.
+    // Fix: setState is inherited from Component.
     this.setState({ errorInfo });
   }
 
   render() {
-    // Fix: state is inherited from React.Component.
+    // Fix: state is inherited from Component.
     if (this.state.hasError) {
       return (
         <div className="min-h-screen flex items-center justify-center bg-gray-50 p-6">
@@ -69,7 +69,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
       );
     }
 
-    // Fix: props is inherited from React.Component.
+    // Fix: props is inherited from Component.
     return this.props.children;
   }
 }

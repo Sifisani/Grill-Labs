@@ -61,12 +61,12 @@ class DatabaseService {
       return this.useCloud;
   }
 
-  // CTO IMPROVEMENT: Weight Precision (Grams)
+  // Weight Precision (Grams)
   private p(num: number): number {
     return Math.round(num * 1000) / 1000;
   }
 
-  // CTO IMPROVEMENT: Currency Precision (Cents)
+  // Currency Precision (Cents)
   private cur(num: number): number {
     return Math.round(num * 100) / 100;
   }
@@ -96,7 +96,6 @@ class DatabaseService {
         this.loadFromStorage();
     }
 
-    // Seed if truly empty
     if (this.cache.users.length === 0) {
         this.seedData();
     }
@@ -109,6 +108,10 @@ class DatabaseService {
               const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
               (this.cache as any)[collName] = data;
               this.notify();
+          }, (error) => {
+              if (error.message.includes("permission-denied")) {
+                  console.warn(`[Security] Access restricted to ${collName}. Rules working correctly.`);
+              }
           });
       });
   }
@@ -182,34 +185,69 @@ class DatabaseService {
           }
           return { success: true, token: btoa(`${demoUser.id}:${Date.now()}`), user: demoUser };
       }
-      const internal = this.cache.users.find(u => u.email.toLowerCase() === cleanEmail && u.passwordHash === pass);
-      if (internal) return { success: true, token: btoa(`${internal.id}:${Date.now()}`), user: internal };
+
       if (this.useCloud) {
           try {
               const cred = await signInWithEmailAndPassword(this.auth, email, pass);
-              const user = this.cache.users.find(u => u.id === cred.user.uid) || {
+              // In Cloud Mode, we wait for the snapshot listener to populate cache
+              const user = this.cache.users.find(u => u.id === cred.user.uid);
+              if (user) {
+                  return { success: true, token: btoa(`${user.id}:${Date.now()}`), user };
+              }
+              // If not found yet, create temporary session user
+              const tempUser: User = {
                   id: cred.user.uid, email, role: 'owner' as UserRole,
                   permissions: this.getPermissionsForRole('owner'), createdAt: new Date().toISOString()
               };
-              return { success: true, token: btoa(`${user.id}:${Date.now()}`), user };
+              return { success: true, token: btoa(`${tempUser.id}:${Date.now()}`), user: tempUser };
           } catch (e: any) { return { success: false, error: e.message }; }
       } 
-      return { success: false, error: 'Invalid credentials. Use demo123 for demo accounts.' };
+
+      const internal = this.cache.users.find(u => u.email.toLowerCase() === cleanEmail && u.passwordHash === pass);
+      if (internal) return { success: true, token: btoa(`${internal.id}:${Date.now()}`), user: internal };
+      
+      return { success: false, error: 'Invalid credentials.' };
   }
 
   public async registerOwner(data: any): Promise<LoginResponse> {
-      const newUser: Omit<User, 'id'> = {
-          email: data.email, firstName: data.firstName, lastName: data.lastName,
+      if (this.useCloud) {
+          try {
+              const cred = await createUserWithEmailAndPassword(this.auth, data.email, data.password);
+              const uid = cred.user.uid;
+              
+              const newUser: User = {
+                  id: uid, email: data.email, firstName: data.firstName, lastName: data.lastName,
+                  phoneNumber: data.userPhone, role: 'owner', permissions: this.getPermissionsForRole('owner'),
+                  createdAt: new Date().toISOString()
+              };
+              
+              // CRITICAL: ID must match UID for Security Rules
+              await setDoc(doc(this.db, COLLS.USERS, uid), newUser);
+              
+              const newBiz = {
+                  name: data.businessName, address: data.businessAddress || '', postalAddress: data.businessPostal || '',
+                  contactNumber: data.businessPhone || '', ownerId: uid, isSetupComplete: false
+              };
+              await addDoc(collection(this.db, COLLS.BUSINESSES), newBiz);
+              
+              return { success: true, token: btoa(`${uid}:${Date.now()}`), user: newUser };
+          } catch (e: any) { return { success: false, error: e.message }; }
+      }
+
+      // Local Fallback
+      const newUser: User = {
+          id: `u-${Date.now()}`, email: data.email, firstName: data.firstName, lastName: data.lastName,
           phoneNumber: data.userPhone, role: 'owner', permissions: this.getPermissionsForRole('owner'),
           createdAt: new Date().toISOString(), passwordHash: data.password
       };
-      const user = await this.write(COLLS.USERS, newUser);
-      const newBiz: Omit<Business, 'id'> = {
-          name: data.businessName, address: data.businessAddress || '', postalAddress: data.businessPostal || '',
-          contactNumber: data.businessPhone || '', ownerId: user.id, isSetupComplete: false
+      this.cache.users.push(newUser);
+      const newBiz: Business = {
+          id: `biz-${Date.now()}`, name: data.businessName, address: data.businessAddress || '', postalAddress: data.businessPostal || '',
+          contactNumber: data.businessPhone || '', ownerId: newUser.id, isSetupComplete: false
       };
-      await this.write(COLLS.BUSINESSES, newBiz);
-      return { success: true, token: btoa(`${user.id}:${Date.now()}`), user };
+      this.cache.businesses.push(newBiz);
+      this.notify();
+      return { success: true, token: btoa(`${newUser.id}:${Date.now()}`), user: newUser };
   }
 
   public async sendPasswordReset(email: string): Promise<{ success: boolean; error?: string }> {
@@ -246,13 +284,11 @@ class DatabaseService {
           const invItem = this.cache.inventory.find(i => i.id === saleItem.inventoryItemId);
           if (invItem) {
               const qtyToDeduct = this.p(saleItem.quantity);
-              let totalCostForDeduction = 0;
-
-              // FIFO COSTING LOGIC
               let sortedBatches = [...(invItem.batches || [])].sort((a,b) => new Date(a.dateAdded).getTime() - new Date(b.dateAdded).getTime());
               
               if (sortedBatches.length > 0) {
                   let remainingToDeduct = qtyToDeduct;
+                  let totalCostForDeduction = 0;
                   const updatedBatches: InventoryBatch[] = [];
 
                   for (let b of sortedBatches) {
@@ -262,22 +298,16 @@ class DatabaseService {
                       }
 
                       if (b.quantity > remainingToDeduct) {
-                          // Partially use this batch
                           totalCostForDeduction += (remainingToDeduct * b.costPrice);
                           updatedBatches.push({ ...b, quantity: this.p(b.quantity - remainingToDeduct) });
                           remainingToDeduct = 0;
                       } else {
-                          // Fully exhaust this batch
                           totalCostForDeduction += (b.quantity * b.costPrice);
                           remainingToDeduct = this.p(remainingToDeduct - b.quantity);
-                          // Batch is exhausted, not added to updatedBatches
                       }
                   }
                   
-                  // Calculate Blended Cost for this specific sale record
                   saleItem.costPrice = qtyToDeduct > 0 ? this.cur(totalCostForDeduction / qtyToDeduct) : invItem.costPrice;
-
-                  // Update display costPrice to the NEXT available batch for the UI
                   const nextBatch = updatedBatches[0];
                   const nextDisplayCost = nextBatch ? nextBatch.costPrice : invItem.costPrice;
 
@@ -287,7 +317,6 @@ class DatabaseService {
                       costPrice: this.cur(nextDisplayCost)
                   });
               } else {
-                  // Standard AVCO deduction
                   this.update(COLLS.INVENTORY, invItem.id, {
                       currentStockLevel: this.p(Math.max(0, invItem.currentStockLevel - qtyToDeduct))
                   });
@@ -365,17 +394,13 @@ class DatabaseService {
       const costRec = this.cur(newCostPrice);
 
       if (method === 'AVCO') {
-          // Weighted Average: (Old Qty * Old Cost + New Qty * New Cost) / Total Qty
           const totalQty = this.p(item.currentStockLevel + qtyRec);
           const currentTotalValue = (item.currentStockLevel * item.costPrice);
           const newAddedValue = (qtyRec * costRec);
-          
           const updatedCostPrice = totalQty > 0 ? (currentTotalValue + newAddedValue) / totalQty : costRec;
-          
           updatedItem.currentStockLevel = totalQty;
           updatedItem.costPrice = this.cur(updatedCostPrice);
       } else {
-          // FIFO: Add to batches
           const newBatch: InventoryBatch = { 
             id: `batch-${Date.now()}`, 
             dateAdded: timestamp, 
@@ -383,11 +408,8 @@ class DatabaseService {
             costPrice: costRec, 
             supplier: supplier || item.supplierInfo 
           };
-          
           updatedItem.batches = [...(item.batches || []), newBatch];
           updatedItem.currentStockLevel = this.p(item.currentStockLevel + qtyRec);
-          
-          // Show cost of OLDER batch in UI (as that's what's being sold next)
           const sorted = [...updatedItem.batches].sort((a,b) => new Date(a.dateAdded).getTime() - new Date(b.dateAdded).getTime());
           updatedItem.costPrice = sorted[0].costPrice;
       }
@@ -400,71 +422,44 @@ class DatabaseService {
   }
 
   public async write(collectionName: string, data: any) {
-      const newId = this.useCloud ? `temp-${Date.now()}` : `${collectionName.slice(0,3)}-${Date.now()}`;
-      const newItem = { ...data, id: newId };
-      const cacheArray = (this.cache as any)[collectionName];
-      if (Array.isArray(cacheArray)) {
-          cacheArray.push(newItem);
-          this.notify();
-      }
-
       if (this.useCloud) {
           try {
               const ref = await addDoc(collection(this.db, collectionName), data);
-              newItem.id = ref.id;
-              const idx = cacheArray.indexOf(newItem);
-              if (idx !== -1) cacheArray[idx] = newItem;
-              return newItem;
-          } catch (e) {
+              return { ...data, id: ref.id };
+          } catch (e: any) {
               console.error(`Cloud write error for ${collectionName}:`, e);
-              return newItem;
+              throw e;
           }
       }
+      const newItem = { ...data, id: `${collectionName.slice(0,3)}-${Date.now()}` };
+      (this.cache as any)[collectionName].push(newItem);
+      this.notify();
       return newItem;
   }
 
   public async update(collectionName: string, id: string, data: any) {
+      if (this.useCloud && !id.startsWith('temp-')) {
+          try { await updateDoc(doc(this.db, collectionName, id), data); }
+          catch (e: any) { console.error(`Cloud update error:`, e); throw e; }
+      }
       const list = (this.cache as any)[collectionName];
       const idx = list.findIndex((i: any) => i.id === id);
       if (idx !== -1) {
           list[idx] = { ...list[idx], ...data };
           this.notify();
       }
-
-      if (this.useCloud && !id.startsWith('temp-')) {
-          try { await updateDoc(doc(this.db, collectionName, id), data); }
-          catch (e) { console.error(`Cloud update error:`, e); }
-      }
   }
 
   public async deleteInventoryItem(id: string, user: User) {
       const item = this.cache.inventory.find(i => i.id === id);
       if (item) {
+          if (this.useCloud && !id.startsWith('temp-')) await deleteDoc(doc(this.db, COLLS.INVENTORY, id)).catch(console.error);
           this.cache.inventory = this.cache.inventory.filter(i => i.id !== id);
           this.notify();
-          if (this.useCloud && !id.startsWith('temp-')) await deleteDoc(doc(this.db, COLLS.INVENTORY, id)).catch(console.error);
           await this.write(COLLS.LOGS, {
               itemId: id, itemName: item.name, action: 'delete', userId: user.id,
               userEmail: user.email, userRole: user.role, timestamp: new Date().toISOString()
           });
-      }
-  }
-
-  public async deleteInventoryBatch(itemId: string, batchId: string, user: User) {
-      const item = this.cache.inventory.find(i => i.id === itemId);
-      if (item && item.batches) {
-          const batch = item.batches.find(b => b.id === batchId);
-          if (batch) {
-              const updatedBatches = item.batches.filter(b => b.id !== batchId);
-              const sorted = [...updatedBatches].sort((a,b) => new Date(a.dateAdded).getTime() - new Date(b.dateAdded).getTime());
-              const nextDisplayCost = sorted.length > 0 ? sorted[0].costPrice : item.costPrice;
-
-              await this.updateInventoryItem(itemId, { 
-                batches: updatedBatches, 
-                currentStockLevel: this.p(item.currentStockLevel - batch.quantity),
-                costPrice: this.cur(nextDisplayCost)
-              }, user);
-          }
       }
   }
 
@@ -492,15 +487,22 @@ class DatabaseService {
       return (this.cache.users || []).filter(u => u.id === ownerId || u.ownerId === ownerId);
   }
   public async createUser(userData: any, ownerId: string) {
-      const newUser: Omit<User, 'id'> = { email: userData.email, role: userData.role, permissions: userData.permissions, createdAt: new Date().toISOString(), passwordHash: userData.passwordHash, ownerId: ownerId };
-      return await this.write(COLLS.USERS, newUser);
+      if (this.useCloud) {
+          // Manual staff creation in cloud mode would require a Firebase Function 
+          // or user sign-in. For MVP, we use addDoc and assume the owner manually invites.
+          return await this.write(COLLS.USERS, { ...userData, ownerId, createdAt: new Date().toISOString() });
+      }
+      const newUser: User = { ...userData, id: `u-${Date.now()}`, ownerId, createdAt: new Date().toISOString() };
+      this.cache.users.push(newUser);
+      this.notify();
+      return newUser;
   }
   public updateUser(id: string, updates: Partial<User>) { this.update(COLLS.USERS, id, updates); }
   public updateBusiness(id: string, updates: Partial<Business>) { this.update(COLLS.BUSINESSES, id, updates); }
   public deleteUser(id: string) { 
+      if (this.useCloud && !id.startsWith('temp-')) deleteDoc(doc(this.db, COLLS.USERS, id)).catch(console.error);
       this.cache.users = this.cache.users.filter(u => u.id !== id);
       this.notify();
-      if (this.useCloud && !id.startsWith('temp-')) deleteDoc(doc(this.db, COLLS.USERS, id)).catch(console.error);
   }
   public getUserMessages(userId: string) { return (this.cache.messages || []).filter(m => m.userId === userId || m.recipientGroup === 'all').sort((a,b) => b.timestamp.localeCompare(a.timestamp)); }
   public getUnreadCount(userId: string) { return this.getUserMessages(userId).filter(m => !m.isRead && m.sender !== 'user').length; }
@@ -512,7 +514,7 @@ class DatabaseService {
           costingMethod: data.costingMethod,
           tradingHours: data.tradingHours
       });
-      const newButchery: Omit<Butchery, 'id'> = {
+      const newButchery = {
           businessId: bizId,
           name: data.butcheryName,
           location: 'Main Branch'
@@ -536,7 +538,7 @@ class DatabaseService {
   }
 
   public async sendSupportMessage(user: User, subject: string, content: string) {
-      const msg: Omit<Message, 'id'> = {
+      const msg = {
           sender: 'user',
           userId: user.id,
           userEmail: user.email,
@@ -551,7 +553,7 @@ class DatabaseService {
   }
 
   public async replyToTicket(ticket: Message, content: string) {
-      const msg: Omit<Message, 'id'> = {
+      const msg = {
           sender: 'admin',
           userId: ticket.userId,
           userEmail: 'support@grilllabs.com',
@@ -566,7 +568,7 @@ class DatabaseService {
   }
 
   public async broadcastMessage(user: User, subject: string, content: string, target: string, schedule?: string) {
-      const broadcastMsg: Omit<Message, 'id'> = {
+      const broadcastMsg = {
           sender: 'admin',
           subject,
           content,
@@ -577,10 +579,8 @@ class DatabaseService {
           status: schedule ? 'scheduled' : 'sent',
           scheduledFor: schedule
       };
-
       const entry = await this.write(COLLS.MESSAGES, broadcastMsg);
       const recipientCount = this.cache.users.filter(u => target === 'all' || (u.role + 's' === target)).length;
-      
       return { ...entry, recipientCount };
   }
 
@@ -615,6 +615,7 @@ class DatabaseService {
   }
 
   private seedData() {
+      if (this.useCloud) return; // Don't seed cloud automatically
       const roles: UserRole[] = ['owner', 'manager', 'cashier', 'developer'];
       roles.forEach(role => {
           const id = role === 'owner' ? 'u-owner-1' : `u-demo-${role}`;
