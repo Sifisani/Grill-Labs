@@ -50,7 +50,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
   const [logs, setLogs] = useState<InventoryLog[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isReceiveStockOpen, setIsReceiveStockOpen] = useState(false);
-  const [toast, setToast] = useState<{ msg: string, type: 'success' | 'error' } | null>(null);
+  const [toast, setToast] = useState<{ msg: string, type: 'success' | 'error' | 'warning' } | null>(null);
   const [activeTab, setActiveTab] = useState<'meat' | 'grocery' | 'history'>('meat');
   const [searchQuery, setSearchQuery] = useState('');
   const [showLowStockOnly, setShowLowStockOnly] = useState(false);
@@ -70,6 +70,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
   const [skuSearch, setSkuSearch] = useState('');
   const [selectedCatalogItem, setSelectedCatalogItem] = useState<any>(null);
   const [showCatalogDropdown, setShowCatalogDropdown] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -249,7 +250,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
       setIsReceiveStockOpen(true);
   };
 
-  const confirmReceiveStock = (e: React.FormEvent) => {
+  const confirmReceiveStock = async (e: React.FormEvent) => {
       e.preventDefault();
       if (!receivingItem || !user) return;
       const qty = parseFloat(receiveQty);
@@ -258,9 +259,13 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
           setToast({ msg: 'Invalid quantity', type: 'error' });
           return;
       }
-      db.receiveStock(receivingItem.id, qty, cost, user, receiveSupplier);
-      setIsReceiveStockOpen(false);
-      setToast({ msg: 'Stock received successfully', type: 'success' });
+      try {
+        await db.receiveStock(receivingItem.id, qty, cost, user, receiveSupplier);
+        setIsReceiveStockOpen(false);
+        setToast({ msg: 'Stock received successfully', type: 'success' });
+      } catch (err: any) {
+        setToast({ msg: 'Failed to receive stock: ' + (err.message || 'Check connection'), type: 'error' });
+      }
   };
 
   const startEdit = (item: InventoryItem) => {
@@ -270,44 +275,68 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
     setEditCost(item.costPrice.toString());
   };
 
-  const saveEdit = (id: string) => {
+  const saveEdit = async (id: string) => {
     if (!user) return; 
-    db.updateInventoryItem(id, {
-      maxStockLevel: Number(editMax),
-      pricePerUnit: Number(editPrice),
-      costPrice: Number(editCost)
-    }, user); 
-    setEditingId(null);
-    setToast({ msg: 'Item settings updated', type: 'success' });
+    try {
+        await db.updateInventoryItem(id, {
+        maxStockLevel: Number(editMax),
+        pricePerUnit: Number(editPrice),
+        costPrice: Number(editCost)
+        }, user); 
+        setEditingId(null);
+        setToast({ msg: 'Item settings updated', type: 'success' });
+    } catch (err: any) {
+        setToast({ msg: 'Update failed: ' + err.message, type: 'error' });
+    }
   };
 
   const handleAddItem = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!user) return; 
 
+    // FIX: Verify Branch Selection before trying to write
+    if (!selectedButcheryId || selectedButcheryId === '') {
+        setToast({ msg: 'No branch selected. Please select a branch in the header.', type: 'warning' });
+        return;
+    }
+
+    // FIX: Verify SKU description is not empty
+    if (!skuSearch.trim()) {
+        setToast({ msg: 'Please enter a product description or SKU.', type: 'warning' });
+        return;
+    }
+
+    setIsSubmitting(true);
     const formData = new FormData(e.currentTarget);
     const catalogItem = PRODUCT_CATALOG.find(i => i.name === skuSearch);
     
-    const newItemData = {
-      butcheryId: selectedButcheryId,
-      name: skuSearch,
-      type: catalogItem ? catalogItem.type : (formData.get('type') as string),
-      currentStockLevel: Number(formData.get('stock')),
-      pricePerUnit: Number(formData.get('price')),
-      costPrice: Number(formData.get('cost')),
-      minStockLevel: Number(formData.get('min')),
-      maxStockLevel: Number(formData.get('max')),
-      supplierInfo: formData.get('supplier') as string,
-      unitOfMeasure: catalogItem ? catalogItem.uom : (addItemCategory === 'meat' ? 'kg' : 'unit'),
-      imageUrl: catalogItem ? catalogItem.img : undefined // CEO: Brand logo fallback is handled in UI render
-    };
+    try {
+        const newItemData = {
+        butcheryId: selectedButcheryId,
+        name: skuSearch,
+        type: catalogItem ? catalogItem.type : (formData.get('type') as string),
+        currentStockLevel: Number(formData.get('stock')),
+        pricePerUnit: Number(formData.get('price')),
+        costPrice: Number(formData.get('cost')),
+        minStockLevel: Number(formData.get('min')),
+        maxStockLevel: formData.get('max') ? Number(formData.get('max')) : undefined,
+        supplierInfo: (formData.get('supplier') as string) || 'N/A',
+        unitOfMeasure: catalogItem ? catalogItem.uom : (addItemCategory === 'meat' ? 'kg' : 'unit'),
+        imageUrl: catalogItem ? catalogItem.img : undefined 
+        };
 
-    await db.addInventoryItem(newItemData, user);
-    
-    setIsModalOpen(false);
-    setSkuSearch('');
-    setSelectedCatalogItem(null);
-    setToast({ msg: 'Item added successfully', type: 'success' });
+        await db.addInventoryItem(newItemData, user);
+        
+        setIsModalOpen(false);
+        setSkuSearch('');
+        setSelectedCatalogItem(null);
+        setToast({ msg: 'Item added successfully', type: 'success' });
+    } catch (err: any) {
+        console.error("[CTO Diagnostic] Inventory Add Failed:", err);
+        setToast({ msg: 'System Error: ' + (err.message || 'Access Denied'), type: 'error' });
+    } finally {
+        setIsSubmitting(false);
+    }
   };
 
   const canEdit = user?.role === 'owner' || user?.permissions?.includes('inventory_manage');
@@ -376,7 +405,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
          </div>
          <div className="flex items-center gap-4 w-full md:w-auto">
              <label className="flex items-center gap-3 cursor-pointer group">
-                 <input type="checkbox" border-slate-200 checked={showLowStockOnly} onChange={(e) => setShowLowStockOnly(e.target.checked)} className="w-5 h-5 rounded-lg text-primary-600 focus:ring-primary-500 transition-all cursor-pointer" />
+                 <input type="checkbox" checked={showLowStockOnly} onChange={(e) => setShowLowStockOnly(e.target.checked)} className="w-5 h-5 rounded-lg text-primary-600 focus:ring-primary-500 transition-all cursor-pointer" />
                  <span className="text-xs font-black text-slate-500 group-hover:text-slate-900 transition-colors uppercase tracking-widest">Alerts Only</span>
              </label>
              <div className="relative flex-1 md:w-72">
@@ -539,14 +568,14 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                           <div key={batch.id} className="p-5 bg-slate-50 border border-slate-100 rounded-[2rem] flex items-center justify-between relative group">
                               <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1.5 h-12 bg-blue-500 rounded-r-full"></div>
                               <div>
-                                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Received ${new Date(batch.dateAdded).toLocaleDateString()}</p>
+                                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Received {new Date(batch.dateAdded).toLocaleDateString()}</p>
                                   <p className="text-sm font-black text-slate-800 mt-1">{batch.quantity.toFixed(3)} {viewingBatchesItem.unitOfMeasure === 'unit' ? 'ea' : 'kg'} Remaining</p>
                                   <p className="text-xs text-slate-500 font-medium">Supplier: {batch.supplier || 'N/A'}</p>
                               </div>
                               <div className="text-right">
                                   <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Purchase Cost</p>
                                   <p className="text-xl font-black text-blue-600">R{batch.costPrice.toFixed(2)}</p>
-                                  <p className="text-[10px] text-slate-400 font-bold uppercase">per ${viewingBatchesItem.unitOfMeasure === 'unit' ? 'unit' : 'kg'}</p>
+                                  <p className="text-[10px] text-slate-400 font-bold uppercase">per {viewingBatchesItem.unitOfMeasure === 'unit' ? 'unit' : 'kg'}</p>
                               </div>
                           </div>
                       ))}
@@ -579,7 +608,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                       </div>
 
                       <div>
-                          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Quantity to Add (${receivingItem.unitOfMeasure === 'unit' ? 'Units' : 'kg'})</label>
+                          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Quantity to Add ({receivingItem.unitOfMeasure === 'unit' ? 'Units' : 'kg'})</label>
                           <input type="number" step="0.001" required className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold text-slate-800" value={receiveQty} onChange={e => setReceiveQty(e.target.value)} autoFocus />
                       </div>
                       <div>
@@ -683,7 +712,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                       )}
 
                       <div>
-                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Current Stock (${selectedCatalogItem ? selectedCatalogItem.uom : (addItemCategory === 'meat' ? 'kg' : 'ea')})</label>
+                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Current Stock ({selectedCatalogItem ? selectedCatalogItem.uom : (addItemCategory === 'meat' ? 'kg' : 'ea')})</label>
                         <input name="stock" type="number" step="0.001" required className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold" />
                       </div>
                       <div>
@@ -709,7 +738,13 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                   </div>
                   <div className="pt-6 border-t border-slate-100 flex gap-4">
                     <button type="button" onClick={() => setIsModalOpen(false)} className="flex-1 py-5 font-black text-slate-400 hover:text-slate-900 transition-colors uppercase text-xs">Cancel</button>
-                    <button type="submit" className="flex-[2] bg-slate-900 text-white py-5 rounded-[1.5rem] font-black shadow-premium hover:bg-slate-800 transition-all">CREATE ENTRY</button>
+                    <button 
+                        type="submit" 
+                        disabled={isSubmitting}
+                        className="flex-[2] bg-slate-900 text-white py-5 rounded-[1.5rem] font-black shadow-premium hover:bg-slate-800 transition-all disabled:opacity-50 flex justify-center items-center gap-2"
+                    >
+                        {isSubmitting ? <><i className="fas fa-spinner fa-spin"></i> CREATING...</> : 'CREATE ENTRY'}
+                    </button>
                   </div>
                 </form>
             </div>

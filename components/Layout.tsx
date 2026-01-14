@@ -27,24 +27,29 @@ export const Layout: React.FC<LayoutProps> = ({
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   
-  // Notification State
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     if (user) {
-      const list = db.getAllButcheriesForUser(user);
-      setButcheries(list);
-      // Ensure selected butchery is valid or set to first available
-      if (list.length > 0 && (!selectedButcheryId || !list.find(b => b.id === selectedButcheryId))) {
-        setSelectedButcheryId(list[0].id);
-      }
+      const loadBranches = () => {
+          const list = db.getAllButcheriesForUser(user);
+          setButcheries(list);
+          
+          if (list.length > 0 && (!selectedButcheryId || !list.find(b => b.id === selectedButcheryId))) {
+            setSelectedButcheryId(list[0].id);
+          }
+      };
 
-      // Check Messages
+      loadBranches();
       const checkMessages = () => {
           setUnreadCount(db.getUnreadCount(user.id));
       };
       checkMessages();
-      const unsub = db.subscribe(checkMessages);
+      
+      const unsub = db.subscribe(() => {
+          checkMessages();
+          loadBranches();
+      });
       return unsub;
     }
   }, [user, selectedButcheryId, setSelectedButcheryId]);
@@ -68,7 +73,7 @@ export const Layout: React.FC<LayoutProps> = ({
 
   const hasPermission = (permission: Permission | 'any') => {
     if (!user) return false;
-    if (user.role === 'owner') return true; 
+    if (user.role === 'owner' || user.role === 'developer') return true; 
     if (permission === 'any') return true;
     return user.permissions?.includes(permission);
   };
@@ -91,17 +96,14 @@ export const Layout: React.FC<LayoutProps> = ({
         <div className="container mx-auto px-4 py-3">
           <div className="flex justify-between items-center">
             
-            {/* Logo & Branding */}
             <div 
               className="flex items-center gap-2 cursor-pointer group z-40 relative" 
               onClick={() => user?.role === 'owner' ? setCurrentPage('dashboard') : setCurrentPage('pos')}
             >
-              {/* Use the Monogram Icon */}
               <div className="bg-white p-1 rounded-lg shadow-sm transition-transform duration-300 group-hover:scale-105">
                 <Logo className="w-8 h-8" showText={false} />
               </div>
               <div className="hidden sm:block">
-                 {/* Use full logo text for branding consistency */}
                  <span className="font-logo text-2xl tracking-wide">
                     <span className="text-primary-500">Grill</span>
                     <span className="text-blue-400 ml-1">Labs</span>
@@ -112,17 +114,22 @@ export const Layout: React.FC<LayoutProps> = ({
             {/* Desktop Controls */}
             <div className="hidden md:flex items-center gap-6">
               
-              {butcheries.length > 0 && (
-                <div>
-                   <label className="text-xs text-gray-400 mr-2 font-bold uppercase">Branch:</label>
+              {/* Branch Selector Logic */}
+              {(user?.role === 'owner' || user?.role === 'developer' || butcheries.length > 0) && (
+                <div className={`flex items-center px-4 py-1.5 rounded-xl border transition-all shadow-inner ${butcheries.length > 0 ? 'bg-gray-800/50 border-gray-700' : 'bg-amber-900/20 border-amber-500/50'}`}>
+                   <i className={`fas fa-store text-[10px] mr-3 ${butcheries.length > 0 ? 'text-primary-400' : 'text-amber-400 animate-pulse'}`}></i>
                    <select 
                     value={selectedButcheryId}
                     onChange={(e) => setSelectedButcheryId(e.target.value)}
-                    className="bg-gray-700 text-white border border-gray-600 text-sm rounded-lg px-3 py-1.5 focus:ring-2 focus:ring-primary-500 cursor-pointer transition-all hover:bg-gray-600 outline-none"
+                    className="bg-transparent text-white text-xs font-black rounded-lg focus:ring-0 cursor-pointer outline-none min-w-[140px]"
                    >
-                      {butcheries.map(b => (
-                        <option key={b.id} value={b.id}>{b.name}</option>
-                      ))}
+                      {butcheries.length > 0 ? (
+                          butcheries.map(b => (
+                            <option key={b.id} value={b.id} className="bg-gray-800">{b.name}</option>
+                          ))
+                      ) : (
+                          <option value="">Initialize Branch...</option>
+                      )}
                    </select>
                 </div>
               )}
@@ -144,7 +151,6 @@ export const Layout: React.FC<LayoutProps> = ({
                     <i className="fas fa-user text-gray-300"></i>
                 </div>
 
-                {/* Dropdown Menu */}
                 {isProfileMenuOpen && (
                     <div className="absolute top-12 right-0 bg-white rounded-xl shadow-xl border border-gray-200 w-48 py-2 z-50 animate-pop">
                         <div className="px-4 py-2 border-b border-gray-100">
@@ -167,7 +173,6 @@ export const Layout: React.FC<LayoutProps> = ({
               </div>
             </div>
 
-            {/* Mobile Menu Button */}
             <button 
               className="md:hidden text-white p-2 focus:outline-none z-40 relative"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
@@ -212,11 +217,11 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
         </div>
 
-        {/* Mobile Mobile Menu Overlay */}
+        {/* Mobile Menu Overlay */}
         <div className={`fixed inset-0 bg-gray-900/95 backdrop-blur-sm z-30 transition-all duration-300 md:hidden flex flex-col pt-24 px-6 ${isMobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'}`}>
             
             {/* Mobile Branch Selector */}
-            {butcheries.length > 0 && (
+            {(user?.role === 'owner' || user?.role === 'developer' || butcheries.length > 0) && (
                 <div className="mb-6">
                     <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Current Branch</label>
                     <select 
@@ -224,9 +229,13 @@ export const Layout: React.FC<LayoutProps> = ({
                         onChange={(e) => setSelectedButcheryId(e.target.value)}
                         className="w-full bg-gray-800 text-white border border-gray-700 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary-500 outline-none"
                     >
-                        {butcheries.map(b => (
-                            <option key={b.id} value={b.id}>{b.name}</option>
-                        ))}
+                        {butcheries.length > 0 ? (
+                            butcheries.map(b => (
+                                <option key={b.id} value={b.id}>{b.name}</option>
+                            ))
+                        ) : (
+                            <option value="">No Branches Setup</option>
+                        )}
                     </select>
                 </div>
             )}
@@ -253,7 +262,6 @@ export const Layout: React.FC<LayoutProps> = ({
                     </button>
                 ))}
                 
-                {/* Mobile Profile Link */}
                 <button
                     onClick={() => { setCurrentPage('profile'); setIsMobileMenuOpen(false); }}
                     className={`w-full p-4 rounded-xl flex items-center gap-4 text-lg font-bold transition-all ${
@@ -269,7 +277,6 @@ export const Layout: React.FC<LayoutProps> = ({
                 </button>
             </div>
 
-            {/* Mobile User Footer */}
             <div className="py-6 border-t border-gray-800 mt-auto">
                  <div className="flex items-center justify-between mb-4">
                      <div>
@@ -285,14 +292,12 @@ export const Layout: React.FC<LayoutProps> = ({
         </div>
       </header>
 
-      {/* Main Content with Transition */}
       <main className="flex-1 container mx-auto px-4 py-6 max-w-7xl relative">
         <div key={currentPage} className="page-enter">
           {children}
         </div>
       </main>
 
-      {/* Messages Overlay */}
       <Messages isOpen={isMessagesOpen} onClose={() => setIsMessagesOpen(false)} />
     </div>
   );

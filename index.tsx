@@ -1,5 +1,4 @@
-
-// Fix: Use Component from 'react' directly to ensure TypeScript correctly recognizes inherited members like setState, props, and state.
+// Fix: Use Component and explicit generic types to ensure TypeScript correctly recognizes inherited members like setState, props, and state.
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
@@ -20,17 +19,14 @@ interface ErrorBoundaryState {
 }
 
 // Error Boundary to catch runtime errors that cause white screens
-// Fix: Explicitly extending Component to fix visibility errors for setState, props and state.
+// Fix: Explicitly extending Component to resolve member resolution issues in TypeScript.
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  constructor(props: ErrorBoundaryProps) {
-    super(props);
-    // Fix: Initialize state within constructor. state is inherited from Component.
-    this.state = {
-      hasError: false,
-      error: null,
-      errorInfo: null
-    };
-  }
+  // Fix: Explicitly initializing state as a class property with type annotation.
+  public state: ErrorBoundaryState = {
+    hasError: false,
+    error: null,
+    errorInfo: null
+  };
 
   static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
     return { hasError: true, error };

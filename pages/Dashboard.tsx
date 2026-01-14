@@ -2,7 +2,7 @@
 import React, { useEffect, useState, useContext } from 'react';
 import { db } from '../services/db';
 import { AuthContext } from '../services/AuthContext';
-import { InventoryItem, Business, TradingHourConfig, CostingMethod, SystemActivity } from '../types';
+import { InventoryItem, Business, Butchery, TradingHourConfig, CostingMethod, SystemActivity } from '../types';
 import { Toast } from '../components/Toast';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
@@ -41,6 +41,7 @@ const ActivityFeed = ({ activities }: { activities: SystemActivity[] }) => {
 export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavigateToLowStock }) => {
   const { user } = useContext(AuthContext);
   const [currentBusiness, setCurrentBusiness] = useState<Business | undefined>();
+  const [currentButchery, setCurrentButchery] = useState<Butchery | undefined>();
   const [lowStockCount, setLowStockCount] = useState(0);
   const [activities, setActivities] = useState<SystemActivity[]>([]);
   const [salesData, setSalesData] = useState<any[]>([]);
@@ -48,46 +49,107 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
   const [status, setStatus] = useState<any>(null);
   const [showHoursModal, setShowHoursModal] = useState(false);
   const [showFullAuditModal, setShowFullAuditModal] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{msg: string, type: 'success' | 'error' | 'warning'} | null>(null);
+
+  // Initialization State
+  const [isInitializingBranch, setIsInitializingBranch] = useState(false);
+  const [newBranchName, setNewBranchName] = useState('');
 
   useEffect(() => {
     const load = () => {
-      if (!user || !selectedButcheryId) return;
+      if (!user) return;
+      
       const b = db.getButcheryById(selectedButcheryId);
-      if (b) setCurrentBusiness(db.getBusinessById(b.businessId));
+      setCurrentButchery(b);
       
-      setStatus(db.getTradingStatus(selectedButcheryId));
-      setActivities(db.getActivities(selectedButcheryId, 20));
-      
-      const inv = db.getInventory(selectedButcheryId);
-      setLowStockCount(inv.filter(i => i.currentStockLevel <= i.minStockLevel).length);
-
-      const startDate = new Date();
-      startDate.setDate(startDate.getDate() - 6);
-      const sales = db.getSales(selectedButcheryId, startDate.toISOString());
-      
-      let dayTotal = 0;
-      const todayStr = new Date().toISOString().split('T')[0];
-      sales.forEach(s => { if(s.timestamp.startsWith(todayStr)) dayTotal += s.totalAmount; });
-      setTodaySales(dayTotal);
-
-      const chart = [];
-      for(let i=0; i<7; i++) {
-        const d = new Date(startDate); d.setDate(d.getDate() + i);
-        const label = d.toLocaleDateString('en-US', {weekday:'short'});
-        const total = sales.filter(s => s.timestamp.startsWith(d.toISOString().split('T')[0])).reduce((acc, s) => acc + s.totalAmount, 0);
-        chart.push({ name: label, sales: total });
+      // Attempt to find business context
+      const effectiveId = (user.role === 'owner' || user.role === 'developer') ? user.id : user.ownerId;
+      if (effectiveId) {
+          const businesses = db.getBusinesses(effectiveId);
+          if (businesses.length > 0) {
+              setCurrentBusiness(businesses[0]);
+          }
       }
-      setSalesData(chart);
+      
+      if (selectedButcheryId) {
+          setStatus(db.getTradingStatus(selectedButcheryId));
+          setActivities(db.getActivities(selectedButcheryId, 20));
+          
+          const inv = db.getInventory(selectedButcheryId);
+          setLowStockCount(inv.filter(i => i.currentStockLevel <= i.minStockLevel).length);
+
+          const startDate = new Date();
+          startDate.setDate(startDate.getDate() - 6);
+          const sales = db.getSales(selectedButcheryId, startDate.toISOString());
+          
+          let dayTotal = 0;
+          const todayStr = new Date().toISOString().split('T')[0];
+          sales.forEach(s => { if(s.timestamp.startsWith(todayStr)) dayTotal += s.totalAmount; });
+          setTodaySales(dayTotal);
+
+          const chart = [];
+          for(let i=0; i<7; i++) {
+            const d = new Date(startDate); d.setDate(d.getDate() + i);
+            const label = d.toLocaleDateString('en-US', {weekday:'short'});
+            const total = sales.filter(s => s.timestamp.startsWith(d.toISOString().split('T')[0])).reduce((acc, s) => acc + s.totalAmount, 0);
+            chart.push({ name: label, sales: total });
+          }
+          setSalesData(chart);
+      }
     };
     load();
     return db.subscribe(load);
   }, [user, selectedButcheryId]);
 
+  const handleCreateFirstBranch = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!user || !newBranchName.trim()) {
+          setToast({ msg: 'Please enter a valid branch name.', type: 'warning' });
+          return;
+      }
+
+      setIsInitializingBranch(true);
+      try {
+          let targetBiz = currentBusiness;
+
+          // SAFEGUARD: Find or Create Business
+          if (!targetBiz) {
+              const bizName = user.role === 'developer' ? 'Grill Labs Root' : `${user.firstName || 'My'} Enterprise`;
+              const newBiz = {
+                  name: bizName,
+                  address: 'Main St',
+                  contactNumber: user.phoneNumber || '000-000',
+                  ownerId: user.id,
+                  isSetupComplete: true,
+                  costingMethod: 'AVCO',
+                  tradingHours: db.getDefaultTradingHours()
+              };
+              targetBiz = await db.write('businesses', newBiz);
+              setCurrentBusiness(targetBiz);
+          }
+
+          const newButchery = {
+              businessId: targetBiz!.id,
+              name: newBranchName,
+              location: 'Main Branch'
+          };
+          
+          await db.write('butcheries', newButchery);
+          
+          setToast({ msg: `Successfully launched "${newBranchName}". Unlocking system...`, type: 'success' });
+          setNewBranchName('');
+      } catch (err: any) {
+          console.error("[CRITICAL] Setup failed:", err);
+          setToast({ msg: err.message || 'System initialization failure. Check permissions.', type: 'error' });
+      } finally {
+          setIsInitializingBranch(false);
+      }
+  };
+
   const handleUpdateHours = async (updatedHours: TradingHourConfig[]) => {
       if (!currentBusiness) return;
       await db.updateBusiness(currentBusiness.id, { tradingHours: updatedHours });
-      setToast("Trading hours updated successfully");
+      setToast({msg: "Trading hours updated successfully", type: 'success'});
       setShowHoursModal(false);
   };
 
@@ -95,7 +157,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
     if (!currentBusiness || !selectedButcheryId) return;
     
     const butchery = db.getButcheryById(selectedButcheryId);
-    const allActivities = db.getActivities(selectedButcheryId); // Fetches full history
+    const allActivities = db.getActivities(selectedButcheryId); 
     const timestamp = new Date().toLocaleString();
     const reportId = Math.random().toString(36).substr(2, 9).toUpperCase();
     
@@ -197,102 +259,163 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
 
     printWindow.document.write(html);
     printWindow.document.close();
-    setToast("Audit report generated successfully");
+    setToast({msg: "Audit report generated successfully", type: 'success'});
   };
+
+  const isButcheryListEmpty = db.getAllButcheriesForUser(user!).length === 0;
 
   return (
     <div className="space-y-10 pb-10">
-      {toast && <Toast message={toast} onClose={() => setToast(null)} />}
+      {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
       
-      <header className="flex justify-between items-end animate-slide-up">
+      <header className="flex justify-between items-center animate-slide-up">
         <div>
           <h2 className="text-3xl font-black text-slate-900 tracking-tight">Intelligence Hub</h2>
-          <p className="text-slate-500 font-medium">{currentBusiness?.name || 'Monitoring branch activity...'}</p>
+          <div className="flex items-center gap-2 mt-1">
+              <span className="text-slate-500 font-medium">{currentBusiness?.name || 'Enterprise Context'}</span>
+              {currentButchery && (
+                  <>
+                    <span className="text-slate-300">•</span>
+                    <div className="flex items-center gap-1.5 bg-primary-50 px-2 py-0.5 rounded-lg border border-primary-100">
+                        <i className="fas fa-map-marker-alt text-[10px] text-primary-500"></i>
+                        <span className="text-[10px] font-black text-primary-700 uppercase tracking-widest">{currentButchery.name}</span>
+                    </div>
+                  </>
+              )}
+          </div>
         </div>
       </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-        <div className="bg-white p-8 rounded-[2rem] shadow-premium card-premium group overflow-hidden relative">
-          <div className="absolute -right-6 -top-6 w-24 h-24 bg-green-500/5 rounded-full group-hover:scale-150 transition-transform duration-700"></div>
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Today's Revenue</p>
-          <p className="text-4xl font-black text-slate-900">R{todaySales.toLocaleString()}</p>
-          <div className="mt-6 flex items-center gap-2 text-xs font-bold text-green-600 bg-green-50 px-3 py-1.5 rounded-full w-fit">
-             <i className="fas fa-chart-line"></i>
-             <span>Live Performance</span>
-          </div>
-        </div>
-
-        <button 
-          onClick={() => lowStockCount > 0 && onNavigateToLowStock?.()}
-          disabled={lowStockCount === 0}
-          className={`bg-white p-8 rounded-[2rem] shadow-premium card-premium group relative text-left transition-all ${lowStockCount > 0 ? 'cursor-pointer hover:border-red-200' : 'cursor-default'}`}
-        >
-          <div className="absolute -right-6 -top-6 w-24 h-24 bg-red-500/5 rounded-full group-hover:scale-150 transition-transform duration-700"></div>
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Stock Vulnerability</p>
-          <p className={`text-4xl font-black ${lowStockCount > 0 ? 'text-red-500' : 'text-slate-900'}`}>{lowStockCount} Alerts</p>
-          <div className={`mt-6 flex items-center gap-2 text-xs font-bold px-3 py-1.5 rounded-full w-fit ${lowStockCount > 0 ? 'bg-red-50 text-red-600' : 'bg-blue-50 text-blue-600'}`}>
-             <i className={`fas ${lowStockCount > 0 ? 'fa-warning' : 'fa-check-circle'}`}></i>
-             <span>{lowStockCount > 0 ? 'Action Required' : 'Inventory Optimal'}</span>
-          </div>
-          {lowStockCount > 0 && (
-            <div className="absolute bottom-6 right-8 opacity-0 group-hover:opacity-100 transition-opacity text-red-400 text-sm">
-                View All <i className="fas fa-arrow-right ml-1"></i>
-            </div>
-          )}
-        </button>
-
-        <div className={`p-8 rounded-[2rem] shadow-premium card-premium relative ${status?.status === 'open' ? 'bg-gradient-to-br from-primary-600 to-orange-500 text-white' : 'bg-slate-900 text-white'}`}>
-          {user?.role === 'owner' && (
-            <button 
-                onClick={() => setShowHoursModal(true)}
-                className="absolute top-6 right-6 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors border border-white/5"
-            >
-                <i className="fas fa-cog"></i>
-            </button>
-          )}
-          <p className="text-[10px] font-black text-white/60 uppercase tracking-widest mb-2">Terminal Status</p>
-          <p className="text-3xl font-black uppercase">{status?.status || 'Closed'}</p>
-          <p className="text-sm font-medium mt-6 text-white/80">{status?.message}</p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
-        <div className="lg:col-span-8 bg-white p-10 rounded-[2.5rem] shadow-premium border border-slate-100">
-          <div className="flex justify-between items-center mb-12">
-              <h3 className="text-xl font-black text-slate-900 tracking-tight">Revenue Trajectory</h3>
-              <div className="flex bg-slate-100 p-1.5 rounded-2xl">
-                  <button className="px-5 py-2 text-xs font-black rounded-xl bg-white shadow-sm text-primary-600">Last 7 Days</button>
+      {/* BRANCH SETUP WIZARD (If no branches exist OR if user is a developer and DB is blank) */}
+      {(isButcheryListEmpty || (!selectedButcheryId && user?.role === 'developer')) && (
+          <div className="bg-white border border-slate-100 shadow-2xl p-12 md:p-20 rounded-[3rem] text-center animate-pop relative overflow-hidden">
+              <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-primary-500 via-blue-500 to-primary-500 animate-mesh"></div>
+              <div className="max-w-xl mx-auto">
+                  <div className="w-20 h-20 bg-primary-50 text-primary-600 rounded-3xl flex items-center justify-center text-3xl mx-auto mb-8 shadow-sm">
+                      <i className="fas fa-store"></i>
+                  </div>
+                  <h3 className="text-4xl font-black text-slate-900 tracking-tight mb-4">Launch Your First Branch</h3>
+                  <p className="text-slate-500 font-medium mb-12 text-lg leading-relaxed">
+                      {user?.role === 'developer' 
+                        ? "Developer context detected. Initialize the first global branch to unlock full system monitoring."
+                        : `Welcome ${user?.firstName}. Configure your first physical location to unlock inventory tracking and sales.`}
+                  </p>
+                  
+                  <form onSubmit={handleCreateFirstBranch} className="space-y-4">
+                      <div className="relative group">
+                          <input 
+                            required 
+                            className="w-full bg-slate-50 border-none rounded-2xl px-8 py-5 text-lg font-bold outline-none focus:ring-4 focus:ring-primary-500/10 transition-all text-center"
+                            placeholder="e.g. Mbabane Main"
+                            value={newBranchName}
+                            onChange={e => setNewBranchName(e.target.value)}
+                          />
+                      </div>
+                      <button 
+                        type="submit" 
+                        disabled={isInitializingBranch}
+                        className="w-full bg-slate-900 text-white font-black py-5 rounded-2xl text-lg shadow-premium hover:bg-black transition-all transform active:scale-95 disabled:opacity-50"
+                      >
+                          {isInitializingBranch ? <><i className="fas fa-spinner fa-spin mr-2"></i> INITIALIZING SYSTEM...</> : 'LAUNCH BRANCH NOW'}
+                      </button>
+                  </form>
+                  <p className="mt-8 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Safe-Guard: Auto-Indexing Enabled</p>
               </div>
           </div>
-          <div className="h-[350px]">
-             <ResponsiveContainer width="100%" height="100%">
-               <BarChart data={salesData}>
-                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                 <XAxis dataKey="name" axisLine={false} tickLine={false} fontSize={10} fontWeight="800" tick={{fill: '#94a3b8'}} dy={10} />
-                 <YAxis axisLine={false} tickLine={false} fontSize={10} fontWeight="800" tick={{fill: '#94a3b8'}} dx={-10} />
-                 <Tooltip cursor={{fill: '#f8fafc'}} contentStyle={{borderRadius: '24px', border: 'none', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.1)'}} />
-                 <Bar dataKey="sales" fill="#ea580c" radius={[12, 12, 0, 0]} barSize={40} />
-               </BarChart>
-             </ResponsiveContainer>
-          </div>
-        </div>
+      )}
 
-        <div className="lg:col-span-4 bg-white p-10 rounded-[2.5rem] shadow-premium border border-slate-100 flex flex-col max-h-[550px]">
-            <div className="flex justify-between items-center mb-10">
-                <h3 className="text-xl font-black text-slate-900 tracking-tight">Activity Audit</h3>
-                <span className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 text-xs"><i className="fas fa-history"></i></span>
+      {/* WARNING CARD (If branches exist but none selected) */}
+      {!isButcheryListEmpty && !selectedButcheryId && (
+          <div className="bg-amber-50 border-2 border-dashed border-amber-200 p-10 rounded-[2.5rem] text-center animate-pulse">
+              <div className="w-16 h-16 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center text-2xl mx-auto mb-4">
+                  <i className="fas fa-hand-pointer"></i>
+              </div>
+              <h3 className="text-xl font-black text-amber-900">Choose a Branch</h3>
+              <p className="text-amber-700 font-medium mt-2 max-w-md mx-auto">Multiple locations detected. Please select the current operating branch from the dropdown menu in the header.</p>
+          </div>
+      )}
+
+      {selectedButcheryId && (
+        <>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <div className="bg-white p-8 rounded-[2rem] shadow-premium card-premium group overflow-hidden relative">
+                <div className="absolute -right-6 -top-6 w-24 h-24 bg-green-500/5 rounded-full group-hover:scale-150 transition-transform duration-700"></div>
+                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Today's Revenue</p>
+                <p className="text-4xl font-black text-slate-900">R{todaySales.toLocaleString()}</p>
+                <div className="mt-6 flex items-center gap-2 text-xs font-bold text-green-600 bg-green-50 px-3 py-1.5 rounded-full w-fit">
+                    <i className="fas fa-chart-line"></i>
+                    <span>Live Performance</span>
+                </div>
+                </div>
+
+                <button 
+                onClick={() => lowStockCount > 0 && onNavigateToLowStock?.()}
+                disabled={lowStockCount === 0}
+                className={`bg-white p-8 rounded-[2rem] shadow-premium card-premium group relative text-left transition-all ${lowStockCount > 0 ? 'cursor-pointer hover:border-red-200' : 'cursor-default'}`}
+                >
+                <div className="absolute -right-6 -top-6 w-24 h-24 bg-red-500/5 rounded-full group-hover:scale-150 transition-transform duration-700"></div>
+                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Stock Vulnerability</p>
+                <p className={`text-4xl font-black ${lowStockCount > 0 ? 'text-red-500' : 'text-slate-900'}`}>{lowStockCount} Alerts</p>
+                <div className={`mt-6 flex items-center gap-2 text-xs font-bold px-3 py-1.5 rounded-full w-fit ${lowStockCount > 0 ? 'bg-red-50 text-red-600' : 'bg-blue-50 text-blue-600'}`}>
+                    <i className={`fas ${lowStockCount > 0 ? 'fa-warning' : 'fa-check-circle'}`}></i>
+                    <span>{lowStockCount > 0 ? 'Action Required' : 'Inventory Optimal'}</span>
+                </div>
+                </button>
+
+                <div className={`p-8 rounded-[2rem] shadow-premium card-premium relative ${status?.status === 'open' ? 'bg-gradient-to-br from-primary-600 to-orange-500 text-white' : 'bg-slate-900 text-white'}`}>
+                {user?.role === 'owner' && (
+                    <button 
+                        onClick={() => setShowHoursModal(true)}
+                        className="absolute top-6 right-6 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors border border-white/5"
+                    >
+                        <i className="fas fa-cog"></i>
+                    </button>
+                )}
+                <p className="text-[10px] font-black text-white/60 uppercase tracking-widest mb-2">Terminal Status</p>
+                <p className="text-3xl font-black uppercase">{status?.status || 'Closed'}</p>
+                <p className="text-sm font-medium mt-6 text-white/80">{status?.message}</p>
+                </div>
             </div>
-            <div className="flex-1 overflow-y-auto scrollbar-hide">
-                <ActivityFeed activities={activities.slice(0, 10)} />
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
+                <div className="lg:col-span-8 bg-white p-10 rounded-[2.5rem] shadow-premium border border-slate-100">
+                <div className="flex justify-between items-center mb-12">
+                    <h3 className="text-xl font-black text-slate-900 tracking-tight">Revenue Trajectory</h3>
+                    <div className="flex bg-slate-100 p-1.5 rounded-2xl">
+                        <button className="px-5 py-2 text-xs font-black rounded-xl bg-white shadow-sm text-primary-600">Last 7 Days</button>
+                    </div>
+                </div>
+                <div className="h-[350px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={salesData}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                        <XAxis dataKey="name" axisLine={false} tickLine={false} fontSize={10} fontWeight="800" tick={{fill: '#94a3b8'}} dy={10} />
+                        <YAxis axisLine={false} tickLine={false} fontSize={10} fontWeight="800" tick={{fill: '#94a3b8'}} dx={-10} />
+                        <Tooltip cursor={{fill: '#f8fafc'}} contentStyle={{borderRadius: '24px', border: 'none', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.1)'}} />
+                        <Bar dataKey="sales" fill="#ea580c" radius={[12, 12, 0, 0]} barSize={40} />
+                    </BarChart>
+                    </ResponsiveContainer>
+                </div>
+                </div>
+
+                <div className="lg:col-span-4 bg-white p-10 rounded-[2.5rem] shadow-premium border border-slate-100 flex flex-col max-h-[550px]">
+                    <div className="flex justify-between items-center mb-10">
+                        <h3 className="text-xl font-black text-slate-900 tracking-tight">Activity Audit</h3>
+                        <span className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 text-xs"><i className="fas fa-history"></i></span>
+                    </div>
+                    <div className="flex-1 overflow-y-auto scrollbar-hide">
+                        <ActivityFeed activities={activities.slice(0, 10)} />
+                    </div>
+                    <button 
+                        onClick={() => setShowFullAuditModal(true)}
+                        className="w-full mt-8 py-4 text-xs font-black text-slate-400 hover:text-primary-600 uppercase tracking-widest border-t border-slate-50 transition-colors"
+                    >
+                        View Full Audit Log
+                    </button>
+                </div>
             </div>
-            <button 
-                onClick={() => setShowFullAuditModal(true)}
-                className="w-full mt-8 py-4 text-xs font-black text-slate-400 hover:text-primary-600 uppercase tracking-widest border-t border-slate-50 transition-colors"
-            >
-                View Full Audit Log
-            </button>
-        </div>
-      </div>
+        </>
+      )}
 
       {/* Operating Hours Modal */}
       {showHoursModal && currentBusiness && (

@@ -1,6 +1,7 @@
 
-import React, { useContext, useState, useEffect } from 'react';
+import React, { useContext, useState, useEffect, useMemo } from 'react';
 import { AuthProvider, AuthContext } from './services/AuthContext';
+import { db } from './services/db';
 import { Login } from './pages/Login';
 import { Layout } from './components/Layout';
 import { Dashboard } from './pages/Dashboard';
@@ -47,6 +48,12 @@ const AppContent = () => {
   
   const [authView, setAuthView] = useState<'landing' | 'login' | 'privacy' | 'terms' | 'support'>('landing');
 
+  // SAFEGUARD: Detect if there are branches available
+  const hasBranches = useMemo(() => {
+      if (!user) return false;
+      return db.getAllButcheriesForUser(user).length > 0;
+  }, [user, isLoading]); // db changes trigger re-notifies
+
   // Helper to navigate with parameters
   const navigateToInventory = (filters: { lowStockOnly?: boolean }) => {
     setInventoryFilter(filters);
@@ -68,6 +75,11 @@ const AppContent = () => {
 
   // Authenticated Flow
   const renderPage = () => {
+    // FORCE DASHBOARD if no branch selected OR if no branches exist
+    if (!selectedButcheryId || !hasBranches) {
+        return <Dashboard selectedButcheryId={selectedButcheryId} onNavigateToLowStock={() => navigateToInventory({ lowStockOnly: true })} />;
+    }
+
     switch (currentPage) {
       case 'dashboard':
         return <Dashboard selectedButcheryId={selectedButcheryId} onNavigateToLowStock={() => navigateToInventory({ lowStockOnly: true })} />;

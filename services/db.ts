@@ -9,9 +9,9 @@ import { firebaseConfig, isCloudConfigured } from './cloudConfig';
 import { initializeApp } from 'firebase/app';
 import { 
     getFirestore, collection, addDoc, updateDoc, deleteDoc,
-    doc, onSnapshot, query, where, setDoc, enableIndexedDbPersistence 
+    doc, onSnapshot, query, where, setDoc, enableIndexedDbPersistence, getDoc 
 } from 'firebase/firestore';
-import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail } from 'firebase/auth';
+import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged } from 'firebase/auth';
 import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { getMessaging, getToken } from 'firebase/messaging';
 
@@ -54,11 +54,16 @@ class DatabaseService {
   private auth: any = null;
   private storage: any = null;
   private messaging: any = null;
+  private connectionStatus: 'testing' | 'connected' | 'disconnected' | 'permission-denied' = 'testing';
 
   constructor() {}
 
   public get isCloudActive(): boolean {
       return this.useCloud;
+  }
+
+  public get cloudStatus() {
+      return this.connectionStatus;
   }
 
   // Weight Precision (Grams)
@@ -78,6 +83,7 @@ class DatabaseService {
             this.db = getFirestore(app);
             this.auth = getAuth(app);
             this.storage = getStorage(app);
+            
             try {
                 this.messaging = getMessaging(app);
             } catch (msgErr) {
@@ -87,18 +93,38 @@ class DatabaseService {
             this.useCloud = true;
             await enableIndexedDbPersistence(this.db).catch(() => {});
             this.connectCloudListeners();
+            this.connectionStatus = 'connected';
         } catch (e) {
             console.error("Cloud init failed, falling back to local storage", e);
             this.useCloud = false;
+            this.connectionStatus = 'disconnected';
             this.loadFromStorage();
         }
     } else {
         this.loadFromStorage();
+        this.connectionStatus = 'disconnected';
     }
 
     if (this.cache.users.length === 0) {
         this.seedData();
     }
+  }
+
+  public async verifySecurityHandshake(uid: string): Promise<{ success: boolean; error?: string }> {
+      if (!this.useCloud) return { success: true };
+      try {
+          const userDoc = await getDoc(doc(this.db, COLLS.USERS, uid));
+          if (userDoc.exists()) {
+              this.connectionStatus = 'connected';
+              return { success: true };
+          } else {
+              this.connectionStatus = 'permission-denied';
+              return { success: false, error: "Auth UID exists, but no Firestore document found at users/" + uid };
+          }
+      } catch (e: any) {
+          this.connectionStatus = 'permission-denied';
+          return { success: false, error: e.message };
+      }
   }
 
   private connectCloudListeners() {
@@ -111,6 +137,8 @@ class DatabaseService {
           }, (error) => {
               if (error.message.includes("permission-denied")) {
                   console.warn(`[Security] Access restricted to ${collName}. Rules working correctly.`);
+                  this.connectionStatus = 'permission-denied';
+                  this.notify();
               }
           });
       });
@@ -189,16 +217,20 @@ class DatabaseService {
       if (this.useCloud) {
           try {
               const cred = await signInWithEmailAndPassword(this.auth, email, pass);
-              // In Cloud Mode, we wait for the snapshot listener to populate cache
+              // Force security handshake
+              await this.verifySecurityHandshake(cred.user.uid);
+              
               const user = this.cache.users.find(u => u.id === cred.user.uid);
               if (user) {
                   return { success: true, token: btoa(`${user.id}:${Date.now()}`), user };
               }
-              // If not found yet, create temporary session user
+              
               const tempUser: User = {
                   id: cred.user.uid, email, role: 'owner' as UserRole,
                   permissions: this.getPermissionsForRole('owner'), createdAt: new Date().toISOString()
               };
+              // Add to cache immediately to avoid empty auth states
+              this.cache.users.push(tempUser);
               return { success: true, token: btoa(`${tempUser.id}:${Date.now()}`), user: tempUser };
           } catch (e: any) { return { success: false, error: e.message }; }
       } 
@@ -221,20 +253,21 @@ class DatabaseService {
                   createdAt: new Date().toISOString()
               };
               
-              // CRITICAL: ID must match UID for Security Rules
               await setDoc(doc(this.db, COLLS.USERS, uid), newUser);
+              this.cache.users.push(newUser);
               
               const newBiz = {
                   name: data.businessName, address: data.businessAddress || '', postalAddress: data.businessPostal || '',
                   contactNumber: data.businessPhone || '', ownerId: uid, isSetupComplete: false
               };
-              await addDoc(collection(this.db, COLLS.BUSINESSES), newBiz);
-              
+              const bizRef = await addDoc(collection(this.db, COLLS.BUSINESSES), newBiz);
+              this.cache.businesses.push({ ...newBiz, id: bizRef.id });
+
+              this.notify();
               return { success: true, token: btoa(`${uid}:${Date.now()}`), user: newUser };
           } catch (e: any) { return { success: false, error: e.message }; }
       }
 
-      // Local Fallback
       const newUser: User = {
           id: `u-${Date.now()}`, email: data.email, firstName: data.firstName, lastName: data.lastName,
           phoneNumber: data.userPhone, role: 'owner', permissions: this.getPermissionsForRole('owner'),
@@ -424,10 +457,15 @@ class DatabaseService {
   public async write(collectionName: string, data: any) {
       if (this.useCloud) {
           try {
-              const ref = await addDoc(collection(this.db, collectionName), data);
-              return { ...data, id: ref.id };
+              const colRef = collection(this.db, collectionName);
+              const docRef = await addDoc(colRef, data);
+              const newItem = { ...data, id: docRef.id };
+              // FORCE LOCAL UPDATE: Avoid waiting for snapshot
+              (this.cache as any)[collectionName] = [...((this.cache as any)[collectionName] || []), newItem];
+              this.notify();
+              return newItem;
           } catch (e: any) {
-              console.error(`Cloud write error for ${collectionName}:`, e);
+              console.error(`[Cloud Write Error] ${collectionName}:`, e);
               throw e;
           }
       }
@@ -439,8 +477,9 @@ class DatabaseService {
 
   public async update(collectionName: string, id: string, data: any) {
       if (this.useCloud && !id.startsWith('temp-')) {
-          try { await updateDoc(doc(this.db, collectionName, id), data); }
-          catch (e: any) { console.error(`Cloud update error:`, e); throw e; }
+          try { 
+              await updateDoc(doc(this.db, collectionName, id), data); 
+          } catch (e: any) { console.error(`[Cloud Update Error]`, e); throw e; }
       }
       const list = (this.cache as any)[collectionName];
       const idx = list.findIndex((i: any) => i.id === id);
@@ -463,15 +502,22 @@ class DatabaseService {
       }
   }
 
-  public getBusinesses(userId: string): Business[] { return this.cache.businesses.filter(b => b.ownerId === userId); }
+  public getBusinesses(userId: string): Business[] { 
+    const user = this.cache.users.find(u => u.id === userId);
+    if (user?.role === 'developer') return this.cache.businesses;
+    return this.cache.businesses.filter(b => b.ownerId === userId); 
+  }
   public getBusinessById(id: string): Business | undefined { return this.cache.businesses.find(b => b.id === id); }
   public getButcheryById(id: string): Butchery | undefined { return this.cache.butcheries.find(b => b.id === id); }
+  
   public getAllButcheriesForUser(user: User): Butchery[] {
+      if (user.role === 'developer') return this.cache.butcheries;
       const ownerId = user.role === 'owner' ? user.id : user.ownerId;
       if (!ownerId) return [];
-      const bizIds = this.getBusinesses(ownerId).map(b => b.id);
+      const bizIds = this.cache.businesses.filter(b => b.ownerId === ownerId).map(b => b.id);
       return this.cache.butcheries.filter(b => bizIds.includes(b.businessId));
   }
+
   public getInventory(butcheryId: string): InventoryItem[] { return (this.cache.inventory || []).filter(i => i.butcheryId === butcheryId); }
   public getInventoryLogs(butcheryId: string): InventoryLog[] {
       const ids = this.getInventory(butcheryId).map(i => i.id);
@@ -488,8 +534,6 @@ class DatabaseService {
   }
   public async createUser(userData: any, ownerId: string) {
       if (this.useCloud) {
-          // Manual staff creation in cloud mode would require a Firebase Function 
-          // or user sign-in. For MVP, we use addDoc and assume the owner manually invites.
           return await this.write(COLLS.USERS, { ...userData, ownerId, createdAt: new Date().toISOString() });
       }
       const newUser: User = { ...userData, id: `u-${Date.now()}`, ownerId, createdAt: new Date().toISOString() };
@@ -615,7 +659,7 @@ class DatabaseService {
   }
 
   private seedData() {
-      if (this.useCloud) return; // Don't seed cloud automatically
+      if (this.useCloud) return; 
       const roles: UserRole[] = ['owner', 'manager', 'cashier', 'developer'];
       roles.forEach(role => {
           const id = role === 'owner' ? 'u-owner-1' : `u-demo-${role}`;
