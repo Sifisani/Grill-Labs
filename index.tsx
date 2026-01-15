@@ -1,3 +1,4 @@
+
 // Fix: Use Component and explicit generic types to ensure TypeScript correctly recognizes inherited members like setState, props, and state.
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
