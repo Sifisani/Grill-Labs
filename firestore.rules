@@ -3,58 +3,59 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     
-    // Helper: Is the user logged into Firebase Auth?
+    // --- HELPERS ---
     function isSignedIn() {
       return request.auth != null;
     }
-
-    // Helper: Does the document belong to the current user?
-    // We check both the existing data (for reads/updates) and the incoming data (for creates)
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+    
+    // Developer check: Reads the user's role directly from the users collection
+    function isDeveloper() {
+      return isSignedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'developer';
     }
 
-    // USERS: Users manage their own profile.
+    // Checks if user is the owner of the document or a developer
+    function hasAccess(ownerId) {
+      return isSignedIn() && (request.auth.uid == ownerId || isDeveloper());
+    }
+
+    // --- RULES ---
+
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow read, write: if isSignedIn() && (request.auth.uid == userId || isDeveloper());
     }
 
-    // BUSINESSES: Filtered by ownerId field
-    match /businesses/{bizId} {
-      allow read, update, delete: if isOwner(resource.data.ownerId);
-      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+    match /businesses/{id} {
+      allow read, update, delete: if hasAccess(resource.data.ownerId);
+      allow create: if isSignedIn();
     }
 
-    // BUTCHERIES: Linked via ownerId
     match /butcheries/{id} {
-      allow read, update, delete: if isOwner(resource.data.ownerId);
-      allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
+      allow read, update, delete: if hasAccess(resource.data.ownerId);
+      allow create: if isSignedIn();
     }
 
-    // INVENTORY: The main pain point. Now strictly owner-only.
     match /inventory/{id} {
-      allow read, update, delete: if isOwner(resource.data.ownerId);
+      allow read, update, delete: if hasAccess(resource.data.ownerId);
       allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
     }
 
-    // SALES & LOGS: Append only for security
     match /sales/{id} {
-      allow read: if isOwner(resource.data.ownerId);
+      allow read: if hasAccess(resource.data.ownerId);
       allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
     }
 
     match /activity/{id} {
-      allow read: if isOwner(resource.data.ownerId);
+      allow read: if hasAccess(resource.data.ownerId);
       allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
     }
 
     match /logs/{id} {
-      allow read: if isOwner(resource.data.ownerId);
+      allow read: if hasAccess(resource.data.ownerId);
       allow create: if isSignedIn() && request.resource.data.ownerId == request.auth.uid;
     }
 
     match /messages/{id} {
-      allow read: if isSignedIn() && (isOwner(resource.data.userId) || resource.data.recipientGroup == 'all');
+      allow read: if isSignedIn() && (request.auth.uid == resource.data.userId || resource.data.recipientGroup == 'all' || isDeveloper());
       allow create: if isSignedIn();
     }
   }
