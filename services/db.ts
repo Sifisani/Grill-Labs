@@ -53,9 +53,13 @@ class DatabaseService {
                     this.currentUid = user.uid;
                     const uDoc = await getDoc(doc(this.db, COLLS.USERS, user.uid));
                     if (uDoc.exists()) {
-                        this.currentUserRole = (uDoc.data() as User).role;
+                        const uData = uDoc.data() as User;
+                        this.currentUserRole = uData.role;
+                        // For staff, we sync based on their boss's ownerId
+                        this.setupCloudTunnels(uData.ownerId || user.uid);
+                    } else {
+                        this.setupCloudTunnels(user.uid);
                     }
-                    this.setupCloudTunnels(user.uid);
                 } else {
                     this.currentUid = null;
                     this.currentUserRole = null;
@@ -71,7 +75,7 @@ class DatabaseService {
     }
   }
 
-  private setupCloudTunnels(uid: string) {
+  private setupCloudTunnels(ownerId: string) {
       this.clearCloudSync();
       
       const collectionsToSync = [
@@ -88,13 +92,13 @@ class DatabaseService {
           if (this.currentUserRole === 'developer') {
               q = collection(this.db, coll);
           } else {
-              q = query(collection(this.db, coll), where('ownerId', '==', uid));
+              q = query(collection(this.db, coll), where('ownerId', '==', ownerId));
           }
           this.addTunnel(q, key);
       });
 
-      this.addTunnel(query(collection(this.db, COLLS.USERS), where('__name__', '==', uid)), 'users');
-      this.addTunnel(query(collection(this.db, COLLS.MESSAGES), where('userId', '==', uid)), 'messages');
+      this.addTunnel(query(collection(this.db, COLLS.USERS), where('ownerId', '==', ownerId)), 'users');
+      this.addTunnel(query(collection(this.db, COLLS.MESSAGES), where('userId', '==', this.currentUid)), 'messages');
   }
 
   private addTunnel(queryRef: any, cacheKey: string) {
@@ -115,7 +119,9 @@ class DatabaseService {
   public async write(coll: string, data: any) {
       if (this.useCloud) {
           if (!this.currentUid) throw new Error("Authentication required.");
-          const docData = { ...data, ownerId: data.ownerId || this.currentUid };
+          // CTO FIX: Staff writes must use the ownerId of the business, not their own UID
+          const ownerId = data.ownerId || (this.cache.users.find((u:any) => u.id === this.currentUid)?.ownerId) || this.currentUid;
+          const docData = { ...data, ownerId };
           const docRef = await addDoc(collection(this.db, coll), docData);
           return { id: docRef.id, ...docData };
       }
@@ -142,7 +148,7 @@ class DatabaseService {
                   this.currentUserRole = userData.role;
                   return { success: true, token: btoa(cred.user.uid), user: userData };
               }
-              const newUser = { id: cred.user.uid, email, role: 'owner', createdAt: new Date().toISOString() };
+              const newUser = { id: cred.user.uid, email, role: 'owner', createdAt: new Date().toISOString(), ownerId: cred.user.uid };
               await setDoc(doc(this.db, COLLS.USERS, cred.user.uid), newUser);
               this.currentUserRole = 'owner';
               return { success: true, token: btoa(cred.user.uid), user: newUser as User };
@@ -158,7 +164,7 @@ class DatabaseService {
           this.currentUid = uid;
           this.currentUserRole = 'owner';
           
-          const newUser = { id: uid, email: data.email, firstName: data.firstName, lastName: data.lastName, role: 'owner', createdAt: new Date().toISOString() };
+          const newUser = { id: uid, email: data.email, firstName: data.firstName, lastName: data.lastName, role: 'owner', createdAt: new Date().toISOString(), ownerId: uid };
           await setDoc(doc(this.db, COLLS.USERS, uid), newUser);
 
           // 1. Create the Business
@@ -170,7 +176,7 @@ class DatabaseService {
           };
           const bizRef = await addDoc(collection(this.db, COLLS.BUSINESSES), bizData);
 
-          // 2. Create the Primary Branch Immediately
+          // 2. Create the Primary Branch
           const branchData = {
             businessId: bizRef.id,
             name: data.primaryBranchName || 'Main Branch',
@@ -180,11 +186,23 @@ class DatabaseService {
           };
           const branchRef = await addDoc(collection(this.db, COLLS.BUTCHERIES), branchData);
 
-          // CTO FIX: Optimistic Cache Update. We manually push these into the cache
-          // so the Layout component sees them IMMEDIATELY upon login/redirect.
+          // 3. Create Initial Activity to warm up the tunnel and rules
+          const activityData = {
+            butcheryId: branchRef.id,
+            type: 'admin',
+            message: 'Enterprise Cloud Infrastructure Initialized',
+            userName: `${data.firstName} ${data.lastName}`,
+            userRole: 'owner',
+            timestamp: new Date().toISOString(),
+            ownerId: uid
+          };
+          await addDoc(collection(this.db, COLLS.ACTIVITY), activityData);
+
+          // Optimistic Cache
           this.cache.users = [newUser];
           this.cache.businesses = [{ id: bizRef.id, ...bizData }];
           this.cache.butcheries = [{ id: branchRef.id, ...branchData }];
+          this.cache.activity = [activityData];
           this.notify();
           
           return { success: true, token: btoa(uid), user: newUser as User };
@@ -200,6 +218,40 @@ class DatabaseService {
           this.cache[coll][idx] = { ...this.cache[coll][idx], ...data };
           this.notify();
       }
+  }
+
+  public async addInventoryItem(data: any, user: User) {
+      const ownerId = user.ownerId || user.id;
+      const docData = { ...data, ownerId, createdAt: new Date().toISOString() };
+      
+      // 1. Write the inventory item
+      const item = await this.write(COLLS.INVENTORY, docData);
+
+      // 2. Record the Activity for the Dashboard
+      await this.write(COLLS.ACTIVITY, {
+          butcheryId: data.butcheryId,
+          type: 'stock',
+          message: `Added new SKU: ${data.name} (${data.currentStockLevel}${data.unitOfMeasure === 'unit' ? 'ea' : 'kg'})`,
+          userName: user.firstName || user.email,
+          userRole: user.role,
+          timestamp: new Date().toISOString(),
+          ownerId
+      });
+
+      // 3. Record detailed log
+      await this.write(COLLS.LOGS, {
+          itemId: item.id,
+          itemName: data.name,
+          action: 'create',
+          details: data,
+          userId: user.id,
+          userEmail: user.email,
+          userRole: user.role,
+          timestamp: new Date().toISOString(),
+          ownerId
+      });
+
+      return item;
   }
 
   public async updateBusiness(id: string, data: Partial<Business>) {
@@ -394,12 +446,6 @@ class DatabaseService {
       return [headers.join(','), ...rows].join('\n');
   }
 
-  public async addInventoryItem(data: any, user: User) {
-      // CTO Fix: Ensure ownerId is attached to inventory items for firestore rules compliance
-      const docData = { ...data, ownerId: user.ownerId || user.id };
-      return await this.write(COLLS.INVENTORY, { ...docData, createdAt: new Date().toISOString() });
-  }
-
   public async createSale(data: any) {
       data.items.forEach((saleItem: any) => {
           const inv = this.cache.inventory.find((i: any) => i.id === saleItem.inventoryItemId);
@@ -418,7 +464,7 @@ class DatabaseService {
       if (start) s = s.filter((x: any) => x.timestamp >= start);
       return s.sort((a,b) => b.timestamp.localeCompare(a.timestamp));
   }
-  public getAllButcheriesForUser(user: User): Butchery[] { return (this.cache.butcheries || []).filter((b: any) => b.ownerId === user.id || user.role === 'developer'); }
+  public getAllButcheriesForUser(user: User): Butchery[] { return (this.cache.butcheries || []).filter((b: any) => b.ownerId === user.ownerId || b.ownerId === user.id || user.role === 'developer'); }
   public getButcheryById(id: string): Butchery | undefined { return (this.cache.butcheries || []).find((b: any) => b.id === id); }
   public getBusinesses(uid: string): Business[] { return (this.cache.businesses || []).filter((b: any) => b.ownerId === uid); }
   public getUnreadCount(uid: string) { return (this.cache.messages || []).filter((m: any) => !m.isRead && m.sender !== 'user' && m.userId === uid).length; }
@@ -431,7 +477,7 @@ class DatabaseService {
   }
   public getTradingStatus(bid: string) { return { status: 'open', message: 'Online' }; }
   public verifyToken(t: string) { return (this.cache.users || [])[0] || null; }
-  public subscribe(l: () => void) { this.listeners.push(l); return () => this.listeners = this.listeners.filter(i => i !== l); }
+  public subscribe(l: () => void) { this.listeners.push(l); return () => { this.listeners = this.listeners.filter(i => i !== l); }; }
   public notify() { this.listeners.forEach(l => l()); this.saveToStorage(); }
   private saveToStorage() { localStorage.setItem('grill_db', JSON.stringify(this.cache)); }
   private loadFromStorage() { const d = localStorage.getItem('grill_db'); if (d) this.cache = JSON.parse(d); }
