@@ -8,8 +8,6 @@ interface LandingPageProps {
   onNavigate: (page: 'landing' | 'login' | 'privacy' | 'terms' | 'support') => void;
 }
 
-// --- Visual Components ---
-
 const FAQItem: React.FC<{ question: string; answer: string }> = ({ question, answer }) => {
     const [isOpen, setIsOpen] = useState(false);
     return (
@@ -43,8 +41,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
   const [step, setStep] = useState(1);
   const [isRegistering, setIsRegistering] = useState(false);
   const [formData, setFormData] = useState({
-      firstName: '', lastName: '', email: '', password: '', userPhone: '',
-      businessName: '', businessAddress: '', primaryBranchName: '', businessPhone: ''
+      firstName: '', lastName: '', email: '', password: '',
+      businessName: '', businessAddress: '', primaryBranchName: ''
   });
 
   useEffect(() => {
@@ -64,26 +62,25 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
       setFormData(prev => ({ ...prev, [field]: value }));
   };
 
-  const handleNextStep = (e: React.FormEvent) => {
-      e.preventDefault();
+  const handleNextStep = () => {
       setStep(prev => prev + 1);
   };
 
-  const handleFinalSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleFinalSubmit = async () => {
     setIsRegistering(true);
-    
     try {
       const res = await register({
         ...formData,
         name: `${formData.firstName} ${formData.lastName}`,
-        businessPostal: '', // Optional for now
+        userPhone: '', 
+        businessPostal: '',
+        businessPhone: ''
       });
 
       if (res.success) {
         setShowSignupModal(false);
       } else {
-        alert(res.error || "Registration failed. Please check your credentials.");
+        alert(res.error || "Registration failed. Please check your details.");
       }
     } catch (err) {
       alert("A system error occurred. Please try again later.");
@@ -114,11 +111,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
           
           <div className="hidden lg:flex items-center space-x-10">
             {['features', 'costing', 'pricing', 'faq'].map((item) => (
-                <button 
-                  key={item}
-                  onClick={() => scrollToSection(item)}
-                  className="text-sm font-black hover:text-primary-400 transition-colors uppercase tracking-widest text-slate-400"
-                >
+                <button key={item} onClick={() => scrollToSection(item)} className="text-sm font-black hover:text-primary-400 transition-colors uppercase tracking-widest text-slate-400">
                   {item}
                 </button>
             ))}
@@ -135,11 +128,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
         <div className="container mx-auto px-6 max-w-7xl relative z-10">
            <div className="flex flex-col lg:flex-row items-center gap-20">
               <div className="lg:w-1/2 text-center lg:text-left">
-                  <div className="inline-flex items-center gap-2 bg-primary-500/10 border border-primary-500/20 rounded-full px-4 py-1.5 mb-8 animate-[fadeIn_0.5s]">
-                    <span className="flex h-2 w-2 relative">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75"></span>
-                        <span className="relative inline-flex rounded-full h-2 w-2 bg-primary-500"></span>
-                    </span>
+                  <div className="inline-flex items-center gap-2 bg-primary-500/10 border border-primary-500/20 rounded-full px-4 py-1.5 mb-8">
                     <span className="text-[10px] font-black text-primary-400 uppercase tracking-[0.2em]">v2.0 Enterprise Cloud</span>
                   </div>
                   <h1 className="text-6xl lg:text-8xl font-extrabold text-white leading-[1.05] mb-8 tracking-tighter">
@@ -169,8 +158,27 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
         </div>
       </section>
 
+      {/* Impact Stats */}
+      <section className="bg-slate-950 py-16 border-y border-white/5">
+          <div className="container mx-auto px-6 max-w-7xl">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-12">
+                  {[
+                      { label: "Active Butcheries", val: "150+" },
+                      { label: "Processed Monthly", val: "500k kg" },
+                      { label: "Daily Transactions", val: "12,000+" },
+                      { label: "System Uptime", val: "99.9%" }
+                  ].map((s, i) => (
+                      <div key={i} className="text-center group">
+                          <p className="text-4xl font-black text-white mb-2 group-hover:text-primary-500 transition-colors">{s.val}</p>
+                          <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">{s.label}</p>
+                      </div>
+                  ))}
+              </div>
+          </div>
+      </section>
+
       {/* Trust Marquee */}
-      <div className="border-y border-white/5 bg-slate-950/50 py-12 overflow-hidden relative">
+      <div className="border-b border-white/5 bg-slate-950/50 py-12 overflow-hidden relative">
           <div className="flex gap-16 animate-marquee whitespace-nowrap">
               {[...trustedButcheries, ...trustedButcheries].map((name, i) => (
                   <span key={i} className="text-2xl font-black text-slate-800 hover:text-primary-900 transition-colors uppercase tracking-[0.3em] cursor-default">{name}</span>
@@ -185,18 +193,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                   <h2 className="text-5xl font-black text-white mb-6 tracking-tight">Built for Perishables</h2>
                   <p className="text-slate-400 max-w-2xl mx-auto text-lg font-medium">Generic POS systems fail in the meat industry. Grill Labs was engineered for weight-based inventory and rapid stock movement.</p>
               </div>
-              
               <div className="grid md:grid-cols-3 gap-8">
                   {[
                       { icon: 'fa-balance-scale', title: 'Weight-Based POS', desc: 'Process sales in grams or kilograms with precision. Stock levels update in real-time as the scale clears.' },
                       { icon: 'fa-layer-group', title: 'Batch Tracking', desc: 'Track every carcass from arrival to display. Know exactly which batches are nearing expiry.' },
-                      { icon: 'fa-chart-line', title: 'Live Margin Audit', desc: 'Visualize your Gross Profit per cut. Automatically adjust prices when supplier costs shift.' },
-                      { icon: 'fa-users-cog', title: 'Staff Governance', desc: 'Control cashier access with granular permissions. Prevent unauthorized price overrides.' },
-                      { icon: 'fa-file-invoice-dollar', title: 'Automated Z-Reports', desc: 'Daily sales summaries delivered to your inbox. Fully compliant with Eswatini business standards.' },
-                      { icon: 'fa-cloud', title: 'Branch Network', desc: 'Manage 1 or 100 branches from a single owner dashboard. Sync inventory across your entire empire.' }
+                      { icon: 'fa-chart-line', title: 'Live Margin Audit', desc: 'Visualize your Gross Profit per cut. Automatically adjust prices when supplier costs shift.' }
                   ].map((f, i) => (
                       <div key={i} className="bg-slate-800/50 p-10 rounded-[2.5rem] border border-white/5 hover:border-primary-500/50 hover:bg-slate-800 transition-all group">
-                          <div className="w-16 h-16 bg-slate-700 rounded-2xl flex items-center justify-center text-3xl text-primary-500 mb-8 group-hover:scale-110 transition-transform shadow-lg">
+                          <div className="w-16 h-16 bg-slate-700 rounded-2xl flex items-center justify-center text-3xl text-primary-500 mb-8 group-hover:scale-110 transition-transform">
                               <i className={`fas ${f.icon}`}></i>
                           </div>
                           <h3 className="text-2xl font-black text-white mb-4 tracking-tight">{f.title}</h3>
@@ -207,7 +211,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
           </div>
       </section>
 
-      {/* Costing Section */}
+      {/* NEW: Costing Logic Section */}
       <section id="costing" className="py-32 bg-slate-950 relative overflow-hidden">
           <div className="absolute top-0 right-0 w-96 h-96 bg-blue-600/10 blur-[120px] rounded-full"></div>
           <div className="container mx-auto px-6 max-w-7xl relative z-10">
@@ -267,42 +271,67 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
           </div>
       </section>
 
+      {/* NEW: Pricing Section */}
+      <section id="pricing" className="py-32 bg-slate-900">
+          <div className="container mx-auto px-6 max-w-7xl">
+              <div className="text-center mb-24">
+                  <h2 className="text-5xl font-black text-white mb-6 tracking-tight">Flexible Scales</h2>
+                  <p className="text-slate-400 max-w-2xl mx-auto text-lg font-medium">Start small or manage a national franchise. Select the plan that fits your butcheries.</p>
+              </div>
+              
+              <div className="grid md:grid-cols-2 gap-8 max-w-5xl mx-auto">
+                  <div className="bg-slate-800/30 p-12 rounded-[3rem] border border-white/5 relative group">
+                      <h3 className="text-2xl font-black text-white mb-2">Standard</h3>
+                      <p className="text-slate-500 text-sm mb-8 font-medium italic">For single-branch operators</p>
+                      <div className="flex items-baseline gap-2 mb-10">
+                          <span className="text-5xl font-black text-white">R450</span>
+                          <span className="text-slate-500 font-bold">/month</span>
+                      </div>
+                      <ul className="space-y-4 mb-12 text-slate-300 font-medium">
+                          <li><i className="fas fa-check text-primary-500 mr-3"></i> Single Branch Setup</li>
+                          <li><i className="fas fa-check text-primary-500 mr-3"></i> Unlimited Transactions</li>
+                          <li><i className="fas fa-check text-primary-500 mr-3"></i> 3 Staff Accounts</li>
+                          <li><i className="fas fa-check text-primary-500 mr-3"></i> Basic Inventory Reports</li>
+                      </ul>
+                      <button onClick={() => setShowSignupModal(true)} className="w-full py-5 bg-white text-slate-950 rounded-2xl font-black hover:bg-slate-200 transition-colors">CHOOSE STANDARD</button>
+                  </div>
+                  
+                  <div className="bg-gradient-to-br from-primary-600 to-orange-700 p-12 rounded-[3rem] relative shadow-2xl transform hover:scale-[1.02] transition-transform">
+                      <div className="absolute top-8 right-8 bg-white/20 px-4 py-1 rounded-full text-[10px] font-black text-white uppercase tracking-widest">Recommended</div>
+                      <h3 className="text-2xl font-black text-white mb-2">Enterprise</h3>
+                      <p className="text-white/60 text-sm mb-8 font-medium italic">For meat empires & franchises</p>
+                      <div className="flex items-baseline gap-2 mb-10">
+                          <span className="text-5xl font-black text-white">R1200</span>
+                          <span className="text-white/60 font-bold">/month</span>
+                      </div>
+                      <ul className="space-y-4 mb-12 text-white font-medium">
+                          <li><i className="fas fa-check text-white mr-3"></i> Unlimited Branches</li>
+                          <li><i className="fas fa-check text-white mr-3"></i> Advanced AVCO/FIFO Engine</li>
+                          <li><i className="fas fa-check text-white mr-3"></i> Unlimited Staff Accounts</li>
+                          <li><i className="fas fa-check text-white mr-3"></i> Automated Tax Reporting</li>
+                      </ul>
+                      <button onClick={() => setShowSignupModal(true)} className="w-full py-5 bg-slate-950 text-white rounded-2xl font-black hover:bg-black transition-colors shadow-xl">ACTIVATE ENTERPRISE</button>
+                  </div>
+              </div>
+          </div>
+      </section>
+
       {/* FAQ Section */}
-      <section id="faq" className="py-32 bg-slate-900">
+      <section id="faq" className="py-32 bg-slate-950">
           <div className="container mx-auto px-6 max-w-3xl">
               <div className="text-center mb-16">
                   <h2 className="text-4xl font-black text-white mb-4 tracking-tight">Intelligence Check</h2>
                   <p className="text-slate-400 font-medium">Common questions from our Butchery Partners.</p>
               </div>
-              
               <div className="space-y-2">
                   {[
                       { q: "Is this built for Eswatini businesses?", a: "Yes. From currency settings to local tax compliance and the specific way our butcheries handle weight-based transactions, Grill Labs is purpose-built for our region." },
-                      { q: "Do I need dedicated POS hardware?", a: "No. Grill Labs runs on any modern web browser. You can use a laptop, an iPad, or a dedicated POS terminal. As long as you have internet, you have a business." },
-                      { q: "Can I manage multiple branches?", a: "Our Enterprise plan allows you to create an 'Empire' structure. Add as many sub-branches as you need and view consolidated revenue reports in one click." },
-                      { q: "What happens after the trial?", a: "Your data remains safe. You can upgrade to a paid plan to keep the POS active. We offer flexible monthly billing to grow with your cash flow." }
+                      { q: "Do I need dedicated POS hardware?", a: "No. Grill Labs runs on any modern web browser. You can use a laptop, an iPad, or a dedicated POS terminal." },
+                      { q: "What happens after the trial?", a: "Your data remains safe. You can choose to upgrade to one of our paid plans to keep using the POS system without interruption." }
                   ].map((faq, i) => (
                       <FAQItem key={i} question={faq.q} answer={faq.a} />
                   ))}
               </div>
-          </div>
-      </section>
-
-      {/* Final CTA */}
-      <section id="pricing" className="py-32 relative overflow-hidden bg-slate-950">
-          <div className="absolute inset-0 bg-gradient-to-t from-primary-900/20 to-transparent"></div>
-          <div className="container mx-auto px-6 max-w-7xl relative z-10 text-center">
-              <h2 className="text-6xl font-black text-white mb-8 tracking-tighter">Ready to Scale?</h2>
-              <p className="text-slate-400 max-w-xl mx-auto mb-12 text-xl font-medium leading-relaxed">
-                  Join the digital frontier. No credit card required to start your <span className="text-primary-500 font-bold">14-day free trial</span>.
-              </p>
-              
-              <button 
-                onClick={() => { setShowSignupModal(true); setStep(1); }}
-                className="bg-primary-600 hover:bg-primary-500 text-white font-black py-6 px-16 rounded-[2rem] text-2xl shadow-glow-orange transition-all hover:scale-105 active:scale-95"
-              >
-                  START MY TRIAL NOW
-              </button>
           </div>
       </section>
 
@@ -343,12 +372,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                       </div>
                   </div>
               </div>
-              <div className="border-t border-white/5 pt-12 flex flex-col md:row justify-between items-center gap-6 text-[10px] font-black text-slate-600 uppercase tracking-[0.2em]">
+              <div className="border-t border-white/5 pt-12 text-center text-[10px] font-black text-slate-600 uppercase tracking-[0.2em]">
                   <p>&copy; {new Date().getFullYear()} EGROGEN STUDIOS. PROUDLY ESWATINI.</p>
-                  <div className="flex gap-8">
-                      <span>v2.0 STABLE</span>
-                      <span>SECURE CLOUD BY FIREBASE</span>
-                  </div>
               </div>
           </div>
       </footer>
@@ -365,11 +390,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                         <div className="absolute left-[15px] top-4 bottom-4 w-0.5 bg-slate-800 -z-10"></div>
                         {[
                             { id: 1, label: 'OWNER INFO', icon: 'fa-user' },
-                            { id: 2, label: 'BUSINESS SETUP', icon: 'fa-store' },
+                            { id: 2, label: 'INFRASTRUCTURE', icon: 'fa-store' },
                             { id: 3, label: 'FINAL LAUNCH', icon: 'fa-rocket' }
                         ].map((s) => (
                             <div key={s.id} className="flex items-center gap-4">
-                                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-black transition-all duration-500 border-2 ${step >= s.id ? 'bg-primary-500 border-primary-500 text-white' : 'border-slate-800 text-slate-600'}`}>
+                                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-[10px] font-black transition-all duration-500 border-2 ${step >= s.id ? 'bg-primary-50 border-primary-500 text-primary-600' : 'border-slate-800 text-slate-600'}`}>
                                     {step > s.id ? <i className="fas fa-check"></i> : s.id}
                                 </div>
                                 <span className={`text-[10px] font-black tracking-widest transition-colors ${step === s.id ? 'text-white' : 'text-slate-700'}`}>{s.label}</span>
@@ -377,7 +402,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                         ))}
                     </div>
                 </div>
-                <p className="text-[10px] font-black text-slate-700 tracking-[0.3em]">PRECISION BUILT</p>
             </div>
 
             <div className="flex-1 p-12 md:p-20 overflow-y-auto bg-white text-slate-950">
@@ -392,7 +416,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                     </button>
                 </div>
 
-                <form onSubmit={step === 3 ? handleFinalSubmit : handleNextStep} className="space-y-6">
+                <div className="space-y-6">
                     {step === 1 && (
                         <div className="space-y-6 animate-slide-up">
                             <div className="grid grid-cols-2 gap-4">
@@ -410,7 +434,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                             <div className="bg-primary-50 p-6 rounded-[2rem] border border-primary-100">
                                 <label className="text-[10px] font-black text-primary-600 uppercase tracking-widest block mb-3">Primary Account Branch</label>
                                 <input required placeholder="e.g. Mbabane Main, Siteki Branch..." className="w-full bg-white border-2 border-primary-200 rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-black text-slate-900" value={formData.primaryBranchName} onChange={e => updateField('primaryBranchName', e.target.value)} />
-                                <p className="text-[10px] text-primary-600/60 font-bold mt-3">The app will open this branch by default upon login.</p>
+                                <p className="text-[10px] text-primary-600/60 font-bold mt-3">This branch will be initialized immediately.</p>
                             </div>
                             <input required placeholder="HQ Physical Address" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold" value={formData.businessAddress} onChange={e => updateField('businessAddress', e.target.value)} />
                         </div>
@@ -428,12 +452,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
 
                     <div className="flex gap-4 pt-6">
                         {step > 1 && <button type="button" onClick={() => setStep(step - 1)} className="px-10 py-5 font-black text-slate-400 hover:text-slate-950 transition-colors uppercase text-xs">Back</button>}
-                        <button type="submit" disabled={isRegistering} className="flex-1 bg-slate-950 text-white font-black py-5 rounded-[1.5rem] shadow-2xl hover:bg-slate-900 active:scale-95 disabled:opacity-50 transition-all uppercase tracking-widest text-xs">
+                        <button 
+                            type="button" 
+                            disabled={isRegistering} 
+                            onClick={step === 3 ? handleFinalSubmit : handleNextStep}
+                            className="flex-1 bg-slate-950 text-white font-black py-5 rounded-[1.5rem] shadow-2xl hover:bg-slate-900 active:scale-95 disabled:opacity-50 transition-all uppercase tracking-widest text-xs"
+                        >
                             {isRegistering ? <i className="fas fa-spinner fa-spin mr-2"></i> : ''}
                             {step === 3 ? 'DEPLOY MY BUTCHERY' : 'CONTINUE CONFIG'}
                         </button>
                     </div>
-                </form>
+                </div>
             </div>
           </div>
         </div>
