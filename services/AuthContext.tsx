@@ -48,17 +48,29 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const initApp = async () => {
       await db.init();
 
+      // Subscription to handle reactive profile updates from Cloud
+      const unsubscribe = db.subscribe(() => {
+        const currentUser = db.getCurrentUser();
+        if (currentUser) {
+          setUser(currentUser);
+        }
+      });
+
       const storedToken = localStorage.getItem('token');
       if (storedToken) {
-        const user = db.verifyToken(storedToken);
-        if (user) {
+        const verifiedUser = db.verifyToken(storedToken);
+        if (verifiedUser) {
           setToken(storedToken);
-          setUser(user);
+          setUser(verifiedUser);
         } else {
-          localStorage.removeItem('token');
+          // If token exists but user doc isn't in cache yet, we don't clear.
+          // The background sync will eventually find it and trigger the subscriber above.
+          setToken(storedToken);
         }
       }
+      
       setIsLoading(false);
+      return unsubscribe;
     };
 
     initApp();
