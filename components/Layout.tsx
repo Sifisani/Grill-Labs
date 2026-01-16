@@ -35,8 +35,14 @@ export const Layout: React.FC<LayoutProps> = ({
           const list = db.getAllButcheriesForUser(user);
           setButcheries(list);
           
-          if (list.length > 0 && (!selectedButcheryId || !list.find(b => b.id === selectedButcheryId))) {
-            setSelectedButcheryId(list[0].id);
+          // CTO FIX: Aggressive Auto-selection. If we have branches but nothing is selected
+          // (or the current selection is invalid), grab the first one immediately.
+          if (list.length > 0) {
+            const currentIsValid = list.some(b => b.id === selectedButcheryId);
+            if (!selectedButcheryId || !currentIsValid) {
+              const mainBranch = list.find(b => (b as any).isMain) || list[0];
+              setSelectedButcheryId(mainBranch.id);
+            }
           }
       };
 
@@ -52,7 +58,7 @@ export const Layout: React.FC<LayoutProps> = ({
       });
       return unsub;
     }
-  }, [user, selectedButcheryId, setSelectedButcheryId]);
+  }, [user, selectedButcheryId, setSelectedButcheryId, butcheries.length]); // Added length check to re-trigger when cloud data arrives
 
   interface NavItem {
     id: string;
@@ -128,7 +134,7 @@ export const Layout: React.FC<LayoutProps> = ({
                             <option key={b.id} value={b.id} className="bg-gray-800">{b.name}</option>
                           ))
                       ) : (
-                          <option value="">Initialize Branch...</option>
+                          <option value="">Syncing Infrastructure...</option>
                       )}
                    </select>
                 </div>
@@ -234,7 +240,7 @@ export const Layout: React.FC<LayoutProps> = ({
                                 <option key={b.id} value={b.id}>{b.name}</option>
                             ))
                         ) : (
-                            <option value="">No Branches Setup</option>
+                            <option value="">Syncing Infrastructure...</option>
                         )}
                     </select>
                 </div>

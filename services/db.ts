@@ -162,21 +162,30 @@ class DatabaseService {
           await setDoc(doc(this.db, COLLS.USERS, uid), newUser);
 
           // 1. Create the Business
-          const bizRef = await addDoc(collection(this.db, COLLS.BUSINESSES), { 
-              name: data.businessName, 
-              address: data.businessAddress, 
-              ownerId: uid,
-              isSetupComplete: true 
-          });
+          const bizData = { 
+            name: data.businessName, 
+            address: data.businessAddress, 
+            ownerId: uid,
+            isSetupComplete: true 
+          };
+          const bizRef = await addDoc(collection(this.db, COLLS.BUSINESSES), bizData);
 
           // 2. Create the Primary Branch Immediately
-          await addDoc(collection(this.db, COLLS.BUTCHERIES), {
-              businessId: bizRef.id,
-              name: data.primaryBranchName || 'Main Branch',
-              location: data.businessAddress || 'Main Location',
-              ownerId: uid,
-              isMain: true
-          });
+          const branchData = {
+            businessId: bizRef.id,
+            name: data.primaryBranchName || 'Main Branch',
+            location: data.businessAddress || 'Main Location',
+            ownerId: uid,
+            isMain: true
+          };
+          const branchRef = await addDoc(collection(this.db, COLLS.BUTCHERIES), branchData);
+
+          // CTO FIX: Optimistic Cache Update. We manually push these into the cache
+          // so the Layout component sees them IMMEDIATELY upon login/redirect.
+          this.cache.users = [newUser];
+          this.cache.businesses = [{ id: bizRef.id, ...bizData }];
+          this.cache.butcheries = [{ id: branchRef.id, ...branchData }];
+          this.notify();
           
           return { success: true, token: btoa(uid), user: newUser as User };
       } catch (e: any) { return { success: false, error: e.message }; }
@@ -386,7 +395,9 @@ class DatabaseService {
   }
 
   public async addInventoryItem(data: any, user: User) {
-      return await this.write(COLLS.INVENTORY, { ...data, createdAt: new Date().toISOString() });
+      // CTO Fix: Ensure ownerId is attached to inventory items for firestore rules compliance
+      const docData = { ...data, ownerId: user.ownerId || user.id };
+      return await this.write(COLLS.INVENTORY, { ...docData, createdAt: new Date().toISOString() });
   }
 
   public async createSale(data: any) {
