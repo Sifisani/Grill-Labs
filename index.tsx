@@ -20,8 +20,8 @@ interface ErrorBoundaryState {
 }
 
 // Error Boundary to catch runtime errors that cause white screens
-// Fix: Extending React.Component directly to ensure the class correctly inherits members like setState and props.
-class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+// Fix: Extending Component directly to ensure the class correctly inherits members like setState and props.
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   // Fix: Explicitly initializing state in constructor to ensure proper type recognition of this.state and this.setState.
   constructor(props: ErrorBoundaryProps) {
     super(props);
@@ -38,12 +38,12 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error:", error, errorInfo);
-    // Fix: Using this.setState which is inherited from React.Component.
+    // Fix: Using this.setState which is inherited from Component.
     this.setState({ errorInfo });
   }
 
   render() {
-    // Fix: Using this.state which is inherited from React.Component.
+    // Fix: Using this.state which is inherited from Component.
     if (this.state.hasError) {
       return (
         <div className="min-h-screen flex items-center justify-center bg-gray-50 p-6">
@@ -69,7 +69,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
       );
     }
 
-    // Fix: Using this.props which is inherited from React.Component.
+    // Fix: Using this.props which is inherited from Component.
     return this.props.children;
   }
 }

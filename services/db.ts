@@ -7,13 +7,12 @@ import {
 } from '../types';
 import { firebaseConfig, isCloudConfigured } from './cloudConfig';
 
-// Fix: Import from firebase/app and firebase/auth ensuring modular syntax is correctly resolved.
+// Fix: Correctly importing named exports from firebase packages to resolve 'no exported member' errors.
 import { initializeApp } from 'firebase/app';
 import { 
     getFirestore, collection, addDoc, updateDoc, deleteDoc,
     doc, onSnapshot, query, where, setDoc, getDocs, getDoc 
 } from 'firebase/firestore';
-// Fix: Explicitly import modular auth functions from firebase/auth.
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged } from 'firebase/auth';
 
 const COLLS = {
@@ -48,7 +47,6 @@ class DatabaseService {
   public async init() {
     if (isCloudConfigured()) {
         try {
-            // Fix: Initialize Firebase app using modular SDK function.
             const app = initializeApp(firebaseConfig);
             this.db = getFirestore(app);
             this.auth = getAuth(app);
@@ -65,7 +63,6 @@ class DatabaseService {
                     this.isSynced = false;
                     this.clearCloudSync();
                     this.clearCache();
-                    // Explicitly remove token to prevent AuthContext from trying to verify it again
                     localStorage.removeItem('token');
                     this.notify();
                 }
@@ -103,7 +100,6 @@ class DatabaseService {
               this.setupCloudTunnels(ownerId);
               this.notify();
           } else {
-              // Fresh user / during registration
               this.setupCloudTunnels(uid);
           }
       }, (err) => {
@@ -197,8 +193,29 @@ class DatabaseService {
   public async login(email: string, pass: string): Promise<LoginResponse> {
       if (email.endsWith('@grilllabs.com')) {
           const role = email.split('@')[0] as UserRole;
-          const user = { id: `demo-${role}`, email, role, permissions: [] } as User;
+          const user = { id: `demo-${role}`, email, role, firstName: 'Demo', lastName: role.toUpperCase(), permissions: [] } as User;
+          
+          // Inject Demo Data into Cache for reviewers
           this.cache.users = [user];
+          const demoBizId = 'demo-biz-001';
+          const demoBranchId = 'demo-branch-001';
+          
+          this.cache.businesses = [{ 
+              id: demoBizId, name: 'The Grill Master (Demo)', address: '123 Mbabane St', ownerId: user.id, 
+              isSetupComplete: true, costingMethod: 'AVCO' 
+          }];
+          this.cache.butcheries = [{ 
+              id: demoBranchId, businessId: demoBizId, name: 'Mbabane Central', location: 'Mbabane Mall', ownerId: user.id, isMain: true 
+          }];
+          
+          // Catalog Injection
+          this.cache.inventory = [
+              { id: 'inv-1', butcheryId: demoBranchId, name: 'T-Bone Steak', type: 'Beef', currentStockLevel: 50, pricePerUnit: 189, costPrice: 120, minStockLevel: 10, unitOfMeasure: 'kg', imageUrl: 'https://images.unsplash.com/photo-1603048588665-791ca8aea617?auto=format&fit=crop&q=80&w=400' },
+              { id: 'inv-2', butcheryId: demoBranchId, name: 'Ox Liver', type: 'Offal', currentStockLevel: 5, pricePerUnit: 85, costPrice: 45, minStockLevel: 10, unitOfMeasure: 'kg', imageUrl: 'https://images.unsplash.com/photo-1628268909376-e8c44bb3153f?auto=format&fit=crop&q=80&w=400' },
+              { id: 'inv-3', butcheryId: demoBranchId, name: 'Coca Cola 2L', type: 'Drinks', currentStockLevel: 24, pricePerUnit: 28, costPrice: 21, minStockLevel: 6, unitOfMeasure: 'unit', imageUrl: 'https://images.unsplash.com/photo-1554866585-cd94860890b7?auto=format&fit=crop&q=80&w=400' }
+          ];
+
+          this.currentUid = user.id;
           this.isSynced = true;
           return { success: true, token: btoa(user.id), user };
       }
@@ -277,7 +294,7 @@ class DatabaseService {
   }
 
   public async update(coll: string, id: string, data: any) {
-      if (this.useCloud && !id.startsWith('loc-')) {
+      if (this.useCloud && !id.startsWith('loc-') && !id.startsWith('demo-')) {
           await updateDoc(doc(this.db, coll, id), data);
       }
       const idx = this.cache[coll].findIndex((i: any) => i.id === id);
@@ -373,7 +390,7 @@ class DatabaseService {
   }
 
   public async deleteUser(id: string) {
-      if (this.useCloud && !id.startsWith('loc-')) await deleteDoc(doc(this.db, COLLS.USERS, id));
+      if (this.useCloud && !id.startsWith('loc-') && !id.startsWith('demo-')) await deleteDoc(doc(this.db, COLLS.USERS, id));
       this.cache.users = (this.cache.users || []).filter((u: any) => u.id !== id);
       this.notify();
   }
