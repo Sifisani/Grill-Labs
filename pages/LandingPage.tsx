@@ -62,13 +62,36 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
       setFormData(prev => ({ ...prev, [field]: value }));
   };
 
-  const handleNextStep = () => {
+  // CTO FIX: Prevent App Opening after Step 1 by validating each step and GATING the register call.
+  const handleNextStep = (e: React.FormEvent) => {
+      e.preventDefault();
+      
+      if (step === 1) {
+          if (!formData.firstName || !formData.lastName || !formData.email || !formData.password) {
+              alert("Please complete Identity Verification.");
+              return;
+          }
+          if (formData.password.length < 6) {
+              alert("Password must be at least 6 characters.");
+              return;
+          }
+      }
+
+      if (step === 2) {
+          if (!formData.businessName || !formData.primaryBranchName) {
+              alert("Business name and branch name are required for Infrastructure Config.");
+              return;
+          }
+      }
+
       setStep(prev => prev + 1);
   };
 
-  const handleFinalSubmit = async () => {
+  const handleFinalSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
     setIsRegistering(true);
     try {
+      // register function triggers AuthContext state change, which re-renders App.tsx
       const res = await register({
         ...formData,
         name: `${formData.firstName} ${formData.lastName}`,
@@ -80,11 +103,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
       if (res.success) {
         setShowSignupModal(false);
       } else {
-        alert(res.error || "Registration failed. Please check your details.");
+        alert(res.error || "Registration failed. Email may be already registered.");
+        setIsRegistering(false);
       }
     } catch (err) {
-      alert("A system error occurred. Please try again later.");
-    } finally {
+      alert("A system error occurred. Please try again.");
       setIsRegistering(false);
     }
   };
@@ -141,7 +164,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                     The enterprise operating system for modern meat businesses. Built for Eswatini, designed for global scale.
                   </p>
                   <div className="flex flex-col sm:flex-row gap-5 justify-center lg:justify-start">
-                    <button onClick={() => setShowSignupModal(true)} className="bg-white text-slate-950 font-black py-5 px-10 rounded-2xl text-lg hover:-translate-y-1 transition-all shadow-2xl flex items-center justify-center gap-3">
+                    <button onClick={() => { setShowSignupModal(true); setStep(1); }} className="bg-white text-slate-950 font-black py-5 px-10 rounded-2xl text-lg hover:-translate-y-1 transition-all shadow-2xl flex items-center justify-center gap-3">
                         Launch My Butchery <i className="fas fa-rocket text-primary-600"></i>
                     </button>
                     <button onClick={() => onNavigate('login')} className="bg-slate-900 text-white border border-slate-800 font-black py-5 px-10 rounded-2xl text-lg hover:bg-slate-800 transition-all flex items-center justify-center gap-3">
@@ -211,7 +234,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
           </div>
       </section>
 
-      {/* NEW: Costing Logic Section */}
+      {/* Costing Logic Section */}
       <section id="costing" className="py-32 bg-slate-950 relative overflow-hidden">
           <div className="absolute top-0 right-0 w-96 h-96 bg-blue-600/10 blur-[120px] rounded-full"></div>
           <div className="container mx-auto px-6 max-w-7xl relative z-10">
@@ -271,7 +294,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
           </div>
       </section>
 
-      {/* NEW: Pricing Section */}
+      {/* Pricing Section */}
       <section id="pricing" className="py-32 bg-slate-900">
           <div className="container mx-auto px-6 max-w-7xl">
               <div className="text-center mb-24">
@@ -291,9 +314,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                           <li><i className="fas fa-check text-primary-500 mr-3"></i> Single Branch Setup</li>
                           <li><i className="fas fa-check text-primary-500 mr-3"></i> Unlimited Transactions</li>
                           <li><i className="fas fa-check text-primary-500 mr-3"></i> 3 Staff Accounts</li>
-                          <li><i className="fas fa-check text-primary-500 mr-3"></i> Basic Inventory Reports</li>
                       </ul>
-                      <button onClick={() => setShowSignupModal(true)} className="w-full py-5 bg-white text-slate-950 rounded-2xl font-black hover:bg-slate-200 transition-colors">CHOOSE STANDARD</button>
+                      <button onClick={() => { setShowSignupModal(true); setStep(1); }} className="w-full py-5 bg-white text-slate-950 rounded-2xl font-black hover:bg-slate-200 transition-colors">CHOOSE STANDARD</button>
                   </div>
                   
                   <div className="bg-gradient-to-br from-primary-600 to-orange-700 p-12 rounded-[3rem] relative shadow-2xl transform hover:scale-[1.02] transition-transform">
@@ -308,9 +330,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                           <li><i className="fas fa-check text-white mr-3"></i> Unlimited Branches</li>
                           <li><i className="fas fa-check text-white mr-3"></i> Advanced AVCO/FIFO Engine</li>
                           <li><i className="fas fa-check text-white mr-3"></i> Unlimited Staff Accounts</li>
-                          <li><i className="fas fa-check text-white mr-3"></i> Automated Tax Reporting</li>
                       </ul>
-                      <button onClick={() => setShowSignupModal(true)} className="w-full py-5 bg-slate-950 text-white rounded-2xl font-black hover:bg-black transition-colors shadow-xl">ACTIVATE ENTERPRISE</button>
+                      <button onClick={() => { setShowSignupModal(true); setStep(1); }} className="w-full py-5 bg-slate-950 text-white rounded-2xl font-black hover:bg-black transition-colors shadow-xl">ACTIVATE ENTERPRISE</button>
                   </div>
               </div>
           </div>
@@ -378,7 +399,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
           </div>
       </footer>
       
-      {/* 3-Step Wizard Modal */}
+      {/* FIXED 3-Step Wizard Modal */}
       {showSignupModal && (
         <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-2xl flex items-center justify-center z-[100] p-6 animate-[fadeIn_0.3s]">
           <div className="bg-white rounded-[3rem] max-w-4xl w-full shadow-2xl flex overflow-hidden max-h-[95vh] animate-pop">
@@ -416,7 +437,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                     </button>
                 </div>
 
-                <div className="space-y-6">
+                {/* CTO FIX: Form onSubmit gates the entire process. Step transitions happen internally. */}
+                <form onSubmit={step === 3 ? handleFinalSubmit : handleNextStep} className="space-y-6">
                     {step === 1 && (
                         <div className="space-y-6 animate-slide-up">
                             <div className="grid grid-cols-2 gap-4">
@@ -424,19 +446,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                                 <input required placeholder="Last Name" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold" value={formData.lastName} onChange={e => updateField('lastName', e.target.value)} />
                             </div>
                             <input required type="email" placeholder="Professional Email" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold" value={formData.email} onChange={e => updateField('email', e.target.value)} />
-                            <input required type="password" placeholder="Secure Password" minLength={6} className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold" value={formData.password} onChange={e => updateField('password', e.target.value)} />
+                            <input required type="password" placeholder="Secure Password (Min 6 chars)" minLength={6} className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold" value={formData.password} onChange={e => updateField('password', e.target.value)} />
                         </div>
                     )}
 
                     {step === 2 && (
                         <div className="space-y-6 animate-slide-up">
-                            <input required placeholder="Registered Business Name" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold" value={formData.businessName} onChange={e => updateField('businessName', e.target.value)} />
+                            <div>
+                                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-2 ml-1">Business Identity</label>
+                                <input required placeholder="Legal Business Name" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold" value={formData.businessName} onChange={e => updateField('businessName', e.target.value)} />
+                            </div>
                             <div className="bg-primary-50 p-6 rounded-[2rem] border border-primary-100">
                                 <label className="text-[10px] font-black text-primary-600 uppercase tracking-widest block mb-3">Primary Account Branch</label>
                                 <input required placeholder="e.g. Mbabane Main, Siteki Branch..." className="w-full bg-white border-2 border-primary-200 rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-black text-slate-900" value={formData.primaryBranchName} onChange={e => updateField('primaryBranchName', e.target.value)} />
-                                <p className="text-[10px] text-primary-600/60 font-bold mt-3">This branch will be initialized immediately.</p>
+                                <p className="text-[10px] text-primary-600/60 font-bold mt-3">This branch will be initialized immediately upon deployment.</p>
                             </div>
-                            <input required placeholder="HQ Physical Address" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold" value={formData.businessAddress} onChange={e => updateField('businessAddress', e.target.value)} />
+                            <input required placeholder="HQ/Branch Physical Address" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold" value={formData.businessAddress} onChange={e => updateField('businessAddress', e.target.value)} />
                         </div>
                     )}
 
@@ -444,8 +469,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                         <div className="text-center animate-slide-up">
                             <div className="w-24 h-24 bg-green-50 text-green-600 rounded-full flex items-center justify-center text-4xl mx-auto mb-8 shadow-inner"><i className="fas fa-shield-alt"></i></div>
                             <h3 className="text-2xl font-black mb-4">Beta Program Eligible</h3>
-                            <p className="text-slate-500 font-medium mb-10 leading-relaxed">
-                                Your account is approved for the <span className="text-slate-950 font-black uppercase">v2.0 Beta</span>. No credit card is required today. You will have full access to branch management and analytics.
+                            <p className="text-slate-500 font-medium mb-10 leading-relaxed px-4">
+                                You are about to deploy <span className="text-slate-950 font-black">{formData.businessName || 'your business'}</span> on the <span className="text-primary-600 font-black">Grill Labs Cloud</span>. 
+                                <br/><br/>
+                                14-day full trial active. No credit card required today.
                             </p>
                         </div>
                     )}
@@ -453,16 +480,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                     <div className="flex gap-4 pt-6">
                         {step > 1 && <button type="button" onClick={() => setStep(step - 1)} className="px-10 py-5 font-black text-slate-400 hover:text-slate-950 transition-colors uppercase text-xs">Back</button>}
                         <button 
-                            type="button" 
+                            type="submit" 
                             disabled={isRegistering} 
-                            onClick={step === 3 ? handleFinalSubmit : handleNextStep}
                             className="flex-1 bg-slate-950 text-white font-black py-5 rounded-[1.5rem] shadow-2xl hover:bg-slate-900 active:scale-95 disabled:opacity-50 transition-all uppercase tracking-widest text-xs"
                         >
                             {isRegistering ? <i className="fas fa-spinner fa-spin mr-2"></i> : ''}
                             {step === 3 ? 'DEPLOY MY BUTCHERY' : 'CONTINUE CONFIG'}
                         </button>
                     </div>
-                </div>
+                </form>
             </div>
           </div>
         </div>
