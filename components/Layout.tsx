@@ -35,7 +35,7 @@ export const Layout: React.FC<LayoutProps> = ({
           const list = db.getAllButcheriesForUser(user);
           setButcheries(list);
           
-          // CTO FIX: Aggressive Auto-selection. If we have branches but nothing is selected
+          // CTO FIX: Intelligent Auto-selection. If we have branches but nothing is selected
           // (or the current selection is invalid), grab the first one immediately.
           if (list.length > 0) {
             const currentIsValid = list.some(b => b.id === selectedButcheryId);
@@ -58,7 +58,7 @@ export const Layout: React.FC<LayoutProps> = ({
       });
       return unsub;
     }
-  }, [user, selectedButcheryId, setSelectedButcheryId, butcheries.length]); // Added length check to re-trigger when cloud data arrives
+  }, [user?.id, user?.ownerId, selectedButcheryId, setSelectedButcheryId]); // Trigger on profile field changes
 
   interface NavItem {
     id: string;

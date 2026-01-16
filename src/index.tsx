@@ -20,8 +20,8 @@ interface ErrorBoundaryState {
 }
 
 // Error Boundary to catch runtime errors that cause white screens
-// Fix: Extending Component directly from 'react' to ensure the class correctly inherits members like setState and props.
-class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+// Fix: Extending React.Component to ensure the class correctly inherits members like setState and props.
+class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
   // Fix: Explicitly initializing state as a class property with type annotation.
   public state: ErrorBoundaryState = {
     hasError: false,

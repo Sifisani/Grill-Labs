@@ -32,6 +32,7 @@ class DatabaseService {
 
   private listeners: (() => void)[] = [];
   private cloudUnsubscribers: (() => void)[] = [];
+  private userProfileUnsub: (() => void) | null = null;
   private useCloud = false;
   private db: any = null;
   private auth: any = null;
@@ -48,21 +49,31 @@ class DatabaseService {
             this.auth = getAuth(app);
             this.useCloud = true;
             
-            onAuthStateChanged(this.auth, async (user: any) => {
+            onAuthStateChanged(this.auth, (user: any) => {
                 if (user) {
                     this.currentUid = user.uid;
-                    const uDoc = await getDoc(doc(this.db, COLLS.USERS, user.uid));
-                    if (uDoc.exists()) {
-                        const uData = uDoc.data() as User;
-                        this.currentUserRole = uData.role;
-                        // For staff, we sync based on their boss's ownerId
-                        this.setupCloudTunnels(uData.ownerId || user.uid);
-                    } else {
-                        this.setupCloudTunnels(user.uid);
-                    }
+                    // CTO FIX: Reactive Profile Watcher
+                    // Instead of a one-time getDoc, we listen to the user's specific doc.
+                    // If it's slow to arrive or changes (e.g. role upgrade), we re-sync everything.
+                    if (this.userProfileUnsub) this.userProfileUnsub();
+                    
+                    this.userProfileUnsub = onSnapshot(doc(this.db, COLLS.USERS, user.uid), (docSnap) => {
+                        if (docSnap.exists()) {
+                            const uData = docSnap.data() as User;
+                            this.currentUserRole = uData.role;
+                            const targetOwnerId = uData.ownerId || user.uid;
+                            
+                            // Re-init tunnels if the ownerId logic hasn't been established yet
+                            this.setupCloudTunnels(targetOwnerId);
+                        } else {
+                            // Fallback for brand new accounts before setDoc completes
+                            this.setupCloudTunnels(user.uid);
+                        }
+                    });
                 } else {
                     this.currentUid = null;
                     this.currentUserRole = null;
+                    if (this.userProfileUnsub) this.userProfileUnsub();
                     this.clearCloudSync();
                 }
             });
@@ -76,6 +87,10 @@ class DatabaseService {
   }
 
   private setupCloudTunnels(ownerId: string) {
+      // Prevent redundant tunnel creation if already syncing this owner
+      if ((this as any)._lastSyncedOwner === ownerId) return;
+      (this as any)._lastSyncedOwner = ownerId;
+
       this.clearCloudSync();
       
       const collectionsToSync = [
@@ -97,7 +112,10 @@ class DatabaseService {
           this.addTunnel(q, key);
       });
 
+      // Sync all users belonging to this business so we can see staff names
       this.addTunnel(query(collection(this.db, COLLS.USERS), where('ownerId', '==', ownerId)), 'users');
+      
+      // Personal messages tunnel
       this.addTunnel(query(collection(this.db, COLLS.MESSAGES), where('userId', '==', this.currentUid)), 'messages');
   }
 
@@ -114,12 +132,12 @@ class DatabaseService {
   private clearCloudSync() {
       this.cloudUnsubscribers.forEach(u => u());
       this.cloudUnsubscribers = [];
+      (this as any)._lastSyncedOwner = null;
   }
 
   public async write(coll: string, data: any) {
       if (this.useCloud) {
           if (!this.currentUid) throw new Error("Authentication required.");
-          // CTO FIX: Staff writes must use the ownerId of the business, not their own UID
           const ownerId = data.ownerId || (this.cache.users.find((u:any) => u.id === this.currentUid)?.ownerId) || this.currentUid;
           const docData = { ...data, ownerId };
           const docRef = await addDoc(collection(this.db, coll), docData);
@@ -167,7 +185,6 @@ class DatabaseService {
           const newUser = { id: uid, email: data.email, firstName: data.firstName, lastName: data.lastName, role: 'owner', createdAt: new Date().toISOString(), ownerId: uid };
           await setDoc(doc(this.db, COLLS.USERS, uid), newUser);
 
-          // 1. Create the Business
           const bizData = { 
             name: data.businessName, 
             address: data.businessAddress, 
@@ -176,7 +193,6 @@ class DatabaseService {
           };
           const bizRef = await addDoc(collection(this.db, COLLS.BUSINESSES), bizData);
 
-          // 2. Create the Primary Branch
           const branchData = {
             businessId: bizRef.id,
             name: data.primaryBranchName || 'Main Branch',
@@ -186,7 +202,6 @@ class DatabaseService {
           };
           const branchRef = await addDoc(collection(this.db, COLLS.BUTCHERIES), branchData);
 
-          // 3. Create Initial Activity to warm up the tunnel and rules
           const activityData = {
             butcheryId: branchRef.id,
             type: 'admin',
@@ -198,7 +213,6 @@ class DatabaseService {
           };
           await addDoc(collection(this.db, COLLS.ACTIVITY), activityData);
 
-          // Optimistic Cache
           this.cache.users = [newUser];
           this.cache.businesses = [{ id: bizRef.id, ...bizData }];
           this.cache.butcheries = [{ id: branchRef.id, ...branchData }];
@@ -223,11 +237,7 @@ class DatabaseService {
   public async addInventoryItem(data: any, user: User) {
       const ownerId = user.ownerId || user.id;
       const docData = { ...data, ownerId, createdAt: new Date().toISOString() };
-      
-      // 1. Write the inventory item
       const item = await this.write(COLLS.INVENTORY, docData);
-
-      // 2. Record the Activity for the Dashboard
       await this.write(COLLS.ACTIVITY, {
           butcheryId: data.butcheryId,
           type: 'stock',
@@ -237,8 +247,6 @@ class DatabaseService {
           timestamp: new Date().toISOString(),
           ownerId
       });
-
-      // 3. Record detailed log
       await this.write(COLLS.LOGS, {
           itemId: item.id,
           itemName: data.name,
@@ -250,7 +258,6 @@ class DatabaseService {
           timestamp: new Date().toISOString(),
           ownerId
       });
-
       return item;
   }
 
@@ -476,7 +483,16 @@ class DatabaseService {
       return a;
   }
   public getTradingStatus(bid: string) { return { status: 'open', message: 'Online' }; }
-  public verifyToken(t: string) { return (this.cache.users || [])[0] || null; }
+  
+  // CTO FIX: Precise identity verification
+  public verifyToken(t: string) { 
+    try {
+        const uid = atob(t);
+        // We look specifically for the UID from the token, not just the first user in cache
+        return (this.cache.users || []).find((u: any) => u.id === uid) || null; 
+    } catch { return null; }
+  }
+
   public subscribe(l: () => void) { this.listeners.push(l); return () => { this.listeners = this.listeners.filter(i => i !== l); }; }
   public notify() { this.listeners.forEach(l => l()); this.saveToStorage(); }
   private saveToStorage() { localStorage.setItem('grill_db', JSON.stringify(this.cache)); }
