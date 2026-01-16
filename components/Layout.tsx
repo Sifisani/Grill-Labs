@@ -26,6 +26,7 @@ export const Layout: React.FC<LayoutProps> = ({
   const [isMessagesOpen, setIsMessagesOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const [isSynced, setIsSynced] = useState(false);
   
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -34,9 +35,8 @@ export const Layout: React.FC<LayoutProps> = ({
       const loadBranches = () => {
           const list = db.getAllButcheriesForUser(user);
           setButcheries(list);
+          setIsSynced(db.isSynced);
           
-          // CTO FIX: Intelligent Auto-selection. If we have branches but nothing is selected
-          // (or the current selection is invalid), grab the first one immediately.
           if (list.length > 0) {
             const currentIsValid = list.some(b => b.id === selectedButcheryId);
             if (!selectedButcheryId || !currentIsValid) {
@@ -58,7 +58,7 @@ export const Layout: React.FC<LayoutProps> = ({
       });
       return unsub;
     }
-  }, [user?.id, user?.ownerId, selectedButcheryId, setSelectedButcheryId]); // Trigger on profile field changes
+  }, [user?.id, user?.ownerId, selectedButcheryId, setSelectedButcheryId]);
 
   interface NavItem {
     id: string;
@@ -122,17 +122,21 @@ export const Layout: React.FC<LayoutProps> = ({
               
               {/* Branch Selector Logic */}
               {(user?.role === 'owner' || user?.role === 'developer' || butcheries.length > 0) && (
-                <div className={`flex items-center px-4 py-1.5 rounded-xl border transition-all shadow-inner ${butcheries.length > 0 ? 'bg-gray-800/50 border-gray-700' : 'bg-amber-900/20 border-amber-500/50'}`}>
-                   <i className={`fas fa-store text-[10px] mr-3 ${butcheries.length > 0 ? 'text-primary-400' : 'text-amber-400 animate-pulse'}`}></i>
+                <div className={`flex items-center px-4 py-1.5 rounded-xl border transition-all shadow-inner ${isSynced ? 'bg-gray-800/50 border-gray-700' : 'bg-amber-900/20 border-amber-500/50'}`}>
+                   <i className={`fas fa-store text-[10px] mr-3 ${isSynced ? 'text-primary-400' : 'text-amber-400 animate-pulse'}`}></i>
                    <select 
                     value={selectedButcheryId}
                     onChange={(e) => setSelectedButcheryId(e.target.value)}
                     className="bg-transparent text-white text-xs font-black rounded-lg focus:ring-0 cursor-pointer outline-none min-w-[140px]"
                    >
-                      {butcheries.length > 0 ? (
-                          butcheries.map(b => (
-                            <option key={b.id} value={b.id} className="bg-gray-800">{b.name}</option>
-                          ))
+                      {isSynced ? (
+                          butcheries.length > 0 ? (
+                            butcheries.map(b => (
+                                <option key={b.id} value={b.id} className="bg-gray-800">{b.name}</option>
+                            ))
+                          ) : (
+                            <option value="">No Branches Configured</option>
+                          )
                       ) : (
                           <option value="">Syncing Infrastructure...</option>
                       )}
@@ -235,10 +239,14 @@ export const Layout: React.FC<LayoutProps> = ({
                         onChange={(e) => setSelectedButcheryId(e.target.value)}
                         className="w-full bg-gray-800 text-white border border-gray-700 rounded-xl px-4 py-3 focus:ring-2 focus:ring-primary-500 outline-none"
                     >
-                        {butcheries.length > 0 ? (
-                            butcheries.map(b => (
-                                <option key={b.id} value={b.id}>{b.name}</option>
-                            ))
+                        {isSynced ? (
+                            butcheries.length > 0 ? (
+                                butcheries.map(b => (
+                                    <option key={b.id} value={b.id}>{b.name}</option>
+                                ))
+                            ) : (
+                                <option value="">No Branches Configured</option>
+                            )
                         ) : (
                             <option value="">Syncing Infrastructure...</option>
                         )}

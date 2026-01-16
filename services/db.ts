@@ -37,6 +37,9 @@ class DatabaseService {
   private db: any = null;
   private auth: any = null;
   private currentUid: string | null = null;
+  
+  // Track if we have received at least one snapshot for critical collections
+  public isSynced = false;
 
   constructor() {}
 
@@ -54,6 +57,7 @@ class DatabaseService {
                     this.syncProfileAndInfra(user.uid);
                 } else {
                     this.currentUid = null;
+                    this.isSynced = false;
                     this.clearCloudSync();
                 }
             });
@@ -69,29 +73,31 @@ class DatabaseService {
   private syncProfileAndInfra(uid: string) {
       if (this.profileUnsub) this.profileUnsub();
       
-      // Step 1: Subscribe to the CURRENT USER profile specifically
+      // Force a quick sync status timeout so UI doesn't hang if database is empty
+      setTimeout(() => { if (!this.isSynced) { this.isSynced = true; this.notify(); } }, 5000);
+
       this.profileUnsub = onSnapshot(doc(this.db, COLLS.USERS, uid), (snap) => {
           if (snap.exists()) {
               const uData = snap.data() as User;
               const ownerId = uData.ownerId || uid;
               
-              // Update cache with this specific user
               const idx = this.cache.users.findIndex((u: any) => u.id === uid);
               if (idx !== -1) this.cache.users[idx] = { id: uid, ...uData };
               else this.cache.users.push({ id: uid, ...uData });
               
-              // Step 2: Trigger full infrastructure sync based on resolved ownerId
               this.setupCloudTunnels(ownerId);
               this.notify();
           } else {
-              // User doc doesn't exist yet (brand new registration)
               this.setupCloudTunnels(uid);
           }
+      }, (err) => {
+          console.error("Profile Sync Error:", err);
+          this.isSynced = true; // Release the UI lock even on error
+          this.notify();
       });
   }
 
   private setupCloudTunnels(ownerId: string) {
-      // Prevent redundant syncing of the same business
       if ((this as any)._activeOwnerId === ownerId) return;
       (this as any)._activeOwnerId = ownerId;
 
@@ -111,18 +117,19 @@ class DatabaseService {
           this.addTunnel(q, key);
       });
 
-      // Sync all users belonging to this business (colleagues)
       this.addTunnel(query(collection(this.db, COLLS.USERS), where('ownerId', '==', ownerId)), 'users');
-      // Sync personal messages
       this.addTunnel(query(collection(this.db, COLLS.MESSAGES), where('userId', '==', this.currentUid)), 'messages');
   }
 
   private addTunnel(queryRef: any, cacheKey: string) {
       const unsub = onSnapshot(queryRef, (snapshot) => {
           this.cache[cacheKey] = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+          this.isSynced = true; // Mark as synced once first data packet arrives
           this.notify();
       }, (err) => {
           console.warn(`[Tunnel Restricted] ${cacheKey}:`, err.message);
+          this.isSynced = true; // Release UI lock
+          this.notify();
       });
       this.cloudUnsubscribers.push(unsub);
   }
@@ -161,7 +168,8 @@ class DatabaseService {
       if (email.endsWith('@grilllabs.com')) {
           const role = email.split('@')[0] as UserRole;
           const user = { id: `demo-${role}`, email, role, permissions: [] } as User;
-          this.cache.users = [user]; // Force into cache for demo
+          this.cache.users = [user];
+          this.isSynced = true;
           return { success: true, token: btoa(user.id), user };
       }
 
@@ -229,7 +237,8 @@ class DatabaseService {
           message: `Added SKU: ${data.name}`,
           userName: user.firstName || user.email,
           userRole: user.role,
-          timestamp: new Date().toISOString()
+          timestamp: new Date().toISOString(),
+          ownerId
       });
       return item;
   }
@@ -266,16 +275,11 @@ class DatabaseService {
       return [headers.join(','), ...rows].join('\n');
   }
 
-  // Fix: Adding missing exportSalesToCSV method for reports as required by SalesHistory page
   public exportSalesToCSV(bid: string, start?: string): string {
       const sales = this.getSales(bid, start);
       const headers = ['Sale ID', 'Timestamp', 'Cashier', 'Method', 'Total Amount', 'Items'];
       const rows = sales.map(s => [
-          s.id, 
-          s.timestamp, 
-          s.cashierName || 'System', 
-          s.paymentMethod, 
-          s.totalAmount, 
+          s.id, s.timestamp, s.cashierName || 'System', s.paymentMethod, s.totalAmount, 
           s.items.map(i => `${i.name} (x${i.quantity})`).join('; ')
       ].join(','));
       return [headers.join(','), ...rows].join('\n');
@@ -372,7 +376,6 @@ class DatabaseService {
   public verifyToken(t: string) { 
     try {
         const uid = atob(t);
-        // Prioritize actual Auth state if available
         if (this.currentUid === uid) return this.getCurrentUser();
         return (this.cache.users || []).find((u: any) => u.id === uid) || null; 
     } catch { return null; }
