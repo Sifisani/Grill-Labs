@@ -6,11 +6,14 @@ import {
   AuthState, SystemActivity, ActivityType
 } from '../types';
 import { firebaseConfig, isCloudConfigured } from './cloudConfig';
+
+// Fix: Import from firebase/app and firebase/auth ensuring modular syntax is correctly resolved.
 import { initializeApp } from 'firebase/app';
 import { 
     getFirestore, collection, addDoc, updateDoc, deleteDoc,
     doc, onSnapshot, query, where, setDoc, getDocs, getDoc 
 } from 'firebase/firestore';
+// Fix: Explicitly import modular auth functions from firebase/auth.
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged } from 'firebase/auth';
 
 const COLLS = {
@@ -38,7 +41,6 @@ class DatabaseService {
   private auth: any = null;
   private currentUid: string | null = null;
   
-  // Track if we have received at least one snapshot for critical collections
   public isSynced = false;
 
   constructor() {}
@@ -46,6 +48,7 @@ class DatabaseService {
   public async init() {
     if (isCloudConfigured()) {
         try {
+            // Fix: Initialize Firebase app using modular SDK function.
             const app = initializeApp(firebaseConfig);
             this.db = getFirestore(app);
             this.auth = getAuth(app);
@@ -53,15 +56,22 @@ class DatabaseService {
             
             onAuthStateChanged(this.auth, (user: any) => {
                 if (user) {
+                    console.log("[CTO] Auth session confirmed:", user.uid);
                     this.currentUid = user.uid;
                     this.syncProfileAndInfra(user.uid);
                 } else {
+                    console.log("[CTO] No active session or stale token detected. Purging storage.");
                     this.currentUid = null;
                     this.isSynced = false;
                     this.clearCloudSync();
+                    this.clearCache();
+                    // Explicitly remove token to prevent AuthContext from trying to verify it again
+                    localStorage.removeItem('token');
+                    this.notify();
                 }
             });
         } catch (e) {
+            console.error("[CTO] Cloud init failed:", e);
             this.useCloud = false;
             this.loadFromStorage();
         }
@@ -73,8 +83,13 @@ class DatabaseService {
   private syncProfileAndInfra(uid: string) {
       if (this.profileUnsub) this.profileUnsub();
       
-      // Force a quick sync status timeout so UI doesn't hang if database is empty
-      setTimeout(() => { if (!this.isSynced) { this.isSynced = true; this.notify(); } }, 5000);
+      const syncTimeout = setTimeout(() => {
+          if (!this.isSynced) {
+              console.log("[CTO] Initial sync lock released (Empty DB or slow network).");
+              this.isSynced = true;
+              this.notify();
+          }
+      }, 3500);
 
       this.profileUnsub = onSnapshot(doc(this.db, COLLS.USERS, uid), (snap) => {
           if (snap.exists()) {
@@ -88,11 +103,12 @@ class DatabaseService {
               this.setupCloudTunnels(ownerId);
               this.notify();
           } else {
+              // Fresh user / during registration
               this.setupCloudTunnels(uid);
           }
       }, (err) => {
-          console.error("Profile Sync Error:", err);
-          this.isSynced = true; // Release the UI lock even on error
+          console.warn("[CTO] Security Restriction:", err.message);
+          this.isSynced = true;
           this.notify();
       });
   }
@@ -124,11 +140,11 @@ class DatabaseService {
   private addTunnel(queryRef: any, cacheKey: string) {
       const unsub = onSnapshot(queryRef, (snapshot) => {
           this.cache[cacheKey] = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-          this.isSynced = true; // Mark as synced once first data packet arrives
+          this.isSynced = true;
           this.notify();
       }, (err) => {
-          console.warn(`[Tunnel Restricted] ${cacheKey}:`, err.message);
-          this.isSynced = true; // Release UI lock
+          console.warn(`[CTO Tunnel Restricted] ${cacheKey}:`, err.message);
+          this.isSynced = true;
           this.notify();
       });
       this.cloudUnsubscribers.push(unsub);
@@ -147,6 +163,20 @@ class DatabaseService {
   public getCurrentUser(): User | null {
       if (!this.currentUid) return null;
       return this.cache.users.find((u: any) => u.id === this.currentUid) || null;
+  }
+
+  private clearCache() {
+      this.cache = { users: [], businesses: [], butcheries: [], inventory: [], logs: [], sales: [], messages: [], activity: [] };
+      localStorage.removeItem('grill_db');
+  }
+
+  public async logout() {
+      if (this.useCloud) {
+          await signOut(this.auth);
+      }
+      this.clearCache();
+      localStorage.removeItem('token');
+      this.notify();
   }
 
   public async write(coll: string, data: any) {
@@ -191,29 +221,59 @@ class DatabaseService {
   }
 
   public async registerOwner(data: any): Promise<LoginResponse> {
+      if (!this.useCloud) return { success: false, error: 'Cloud not configured.' };
+      
       try {
           const cred = await createUserWithEmailAndPassword(this.auth, data.email, data.password);
           const uid = cred.user.uid;
           this.currentUid = uid;
           
-          const newUser = { id: uid, email: data.email, firstName: data.firstName, lastName: data.lastName, role: 'owner', createdAt: new Date().toISOString(), ownerId: uid };
+          const newUser = { 
+              id: uid, 
+              email: data.email, 
+              firstName: data.firstName, 
+              lastName: data.lastName, 
+              role: 'owner', 
+              createdAt: new Date().toISOString(), 
+              ownerId: uid 
+          };
           await setDoc(doc(this.db, COLLS.USERS, uid), newUser);
 
-          const bizData = { name: data.businessName, address: data.businessAddress, ownerId: uid, isSetupComplete: true };
+          const bizData = { 
+              name: data.businessName, 
+              address: data.businessAddress, 
+              ownerId: uid, 
+              isSetupComplete: true,
+              contactNumber: data.businessPhone || '',
+              costingMethod: 'AVCO'
+          };
           const bizRef = await addDoc(collection(this.db, COLLS.BUSINESSES), bizData);
 
-          const branchData = { businessId: bizRef.id, name: data.primaryBranchName || 'Main Branch', location: data.businessAddress || 'Main Location', ownerId: uid, isMain: true };
+          const branchData = { 
+              businessId: bizRef.id, 
+              name: data.primaryBranchName || 'Main Branch', 
+              location: data.businessAddress || 'Main Location', 
+              ownerId: uid, 
+              isMain: true 
+          };
           const branchRef = await addDoc(collection(this.db, COLLS.BUTCHERIES), branchData);
 
           const activityData = {
-            butcheryId: branchRef.id, type: 'admin', message: 'System Initialized', 
-            userName: `${data.firstName} ${data.lastName}`, userRole: 'owner', 
-            timestamp: new Date().toISOString(), ownerId: uid
+            butcheryId: branchRef.id, 
+            type: 'admin', 
+            message: 'Enterprise Cloud Initialized', 
+            userName: `${data.firstName} ${data.lastName}`, 
+            userRole: 'owner', 
+            timestamp: new Date().toISOString(), 
+            ownerId: uid
           };
           await addDoc(collection(this.db, COLLS.ACTIVITY), activityData);
 
+          this.isSynced = true; 
           return { success: true, token: btoa(uid), user: newUser as User };
-      } catch (e: any) { return { success: false, error: e.message }; }
+      } catch (e: any) { 
+          return { success: false, error: e.message }; 
+      }
   }
 
   public async update(coll: string, id: string, data: any) {

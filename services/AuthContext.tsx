@@ -48,11 +48,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const initApp = async () => {
       await db.init();
 
-      // Subscription to handle reactive profile updates from Cloud
       const unsubscribe = db.subscribe(() => {
         const currentUser = db.getCurrentUser();
         if (currentUser) {
           setUser(currentUser);
+        } else if (!db.isSynced && user) {
+           // Handle logout trigger from DB service (e.g. stale token purge)
+           setUser(null);
+           setToken(null);
         }
       });
 
@@ -63,8 +66,6 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           setToken(storedToken);
           setUser(verifiedUser);
         } else {
-          // If token exists but user doc isn't in cache yet, we don't clear.
-          // The background sync will eventually find it and trigger the subscriber above.
           setToken(storedToken);
         }
       }
@@ -74,7 +75,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     };
 
     initApp();
-  }, []);
+  }, [user]);
 
   const login = async (email: string, pass: string) => {
     const res = await db.login(email, pass);
@@ -105,9 +106,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   const logout = () => {
+    db.logout();
     setToken(null);
     setUser(null);
-    localStorage.removeItem('token');
   };
 
   return (
