@@ -66,6 +66,7 @@ export const Layout: React.FC<LayoutProps> = ({
     permission: Permission | 'any';
     icon: string;
     isMessages?: boolean;
+    roleRequired?: string[];
   }
 
   const navItems: NavItem[] = [
@@ -75,13 +76,15 @@ export const Layout: React.FC<LayoutProps> = ({
     { id: 'sales', label: 'Sales History', permission: 'sales_view', icon: 'fa-history' },
     { id: 'messages', label: 'Messages', permission: 'any', icon: 'fa-envelope', isMessages: true },
     { id: 'users', label: 'Users', permission: 'users_manage', icon: 'fa-users' },
+    { id: 'catalog', label: 'Master Catalog', permission: 'any', icon: 'fa-atlas', roleRequired: ['owner', 'developer'] },
   ];
 
-  const hasPermission = (permission: Permission | 'any') => {
+  const hasPermission = (item: NavItem) => {
     if (!user) return false;
-    if (user.role === 'owner' || user.role === 'developer') return true; 
-    if (permission === 'any') return true;
-    return user.permissions?.includes(permission);
+    if (user.role === 'developer') return true; 
+    if (item.roleRequired && !item.roleRequired.includes(user.role)) return false;
+    if (item.permission === 'any') return true;
+    return user.permissions?.includes(item.permission as Permission) || user.role === 'owner';
   };
 
   const handleNavClick = (itemId: string) => {
@@ -93,7 +96,7 @@ export const Layout: React.FC<LayoutProps> = ({
       setIsMobileMenuOpen(false);
   };
 
-  const visibleNavItems = navItems.filter(item => hasPermission(item.permission));
+  const visibleNavItems = navItems.filter(item => hasPermission(item));
 
   return (
     <div className="min-h-screen bg-gray-100 flex flex-col">
