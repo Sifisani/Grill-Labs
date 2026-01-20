@@ -67,6 +67,17 @@ export interface InventoryBatch {
   supplier?: string; // Supplier for this specific batch
 }
 
+// Master Catalog Item (The "Curated" Source)
+export interface MasterCatalogItem {
+  id: string;
+  name: string;
+  type: string;
+  tags: string[];
+  imageUrl: string;
+  uom: 'kg' | 'unit';
+  isVerified: boolean;
+}
+
 export interface InventoryItem {
   id: string;
   butcheryId: string;
@@ -81,6 +92,7 @@ export interface InventoryItem {
   unitOfMeasure?: 'kg' | 'unit';
   batches?: InventoryBatch[]; // For FIFO tracking
   imageUrl?: string; // NEW: Product Image URL
+  catalogId?: string; // Link to the Master Catalog entry
   // Change Tracking
   lastUpdatedAt?: string;
   lastUpdatedBy?: string; // Email or Name
