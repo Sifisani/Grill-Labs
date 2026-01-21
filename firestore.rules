@@ -8,35 +8,27 @@ service cloud.firestore {
       return request.auth != null;
     }
     
-    // Helper to get the current user doc directly
-    // Note: We use this sparingly to avoid resource limits
     function currentUser() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
-    }
-
-    // --- ACCESS LOGIC ---
-    
-    // Allow access if user is the owner, or if document's ownerId matches user's employer ID
-    function hasOrgAccess(docOwnerId) {
-      return isSignedIn() && (
-        request.auth.uid == docOwnerId || 
-        currentUser().ownerId == docOwnerId ||
-        currentUser().role == 'developer'
-      );
     }
 
     // --- COLLECTION RULES ---
 
     match /users/{userId} {
-      // Users can always read their own profile
-      // Owners can read their staff (staff whose ownerId is the owner's UID)
       allow read: if isSignedIn() && (
         request.auth.uid == userId || 
         resource.data.ownerId == request.auth.uid ||
         currentUser().role == 'developer'
       );
-      // Only the user themselves or a developer can write to a profile
       allow write: if isSignedIn() && (request.auth.uid == userId || currentUser().role == 'developer');
+    }
+
+    match /master_catalog/{id} {
+      allow read: if isSignedIn();
+      allow write: if isSignedIn() && (
+        currentUser().role == 'owner' || 
+        currentUser().role == 'developer'
+      );
     }
 
     match /businesses/{id} {
@@ -50,7 +42,6 @@ service cloud.firestore {
     }
 
     match /butcheries/{id} {
-      // CRITICAL: We check the incoming request data for creation or the existing resource for reading
       allow read: if isSignedIn() && (
         resource.data.ownerId == request.auth.uid || 
         currentUser().ownerId == resource.data.ownerId ||
@@ -104,7 +95,6 @@ service cloud.firestore {
     }
 
     match /messages/{id} {
-      // Recipients can read their own messages, senders can read what they sent
       allow read: if isSignedIn() && (
         resource.data.userId == request.auth.uid || 
         resource.data.recipientGroup == 'all' ||

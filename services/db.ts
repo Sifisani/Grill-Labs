@@ -10,7 +10,8 @@ import { firebaseConfig, isCloudConfigured } from './cloudConfig';
 import { initializeApp } from 'firebase/app';
 import { 
     getFirestore, collection, addDoc, updateDoc, deleteDoc,
-    doc, onSnapshot, query, where, setDoc, getDocs, getDoc 
+    doc, onSnapshot, query, where, setDoc, getDocs, getDoc,
+    enableIndexedDbPersistence
 } from 'firebase/firestore';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged } from 'firebase/auth';
 import { getStorage, ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
@@ -69,6 +70,7 @@ class DatabaseService {
                 }
             });
         } catch (e) {
+            console.error("Firebase Init Error:", e);
             this.useCloud = false;
             this.loadFromStorage();
         }
@@ -102,6 +104,7 @@ class DatabaseService {
               this.setupCloudTunnels(uid);
           }
       }, (err) => {
+          console.warn("Profile Sync Warning:", err);
           this.isSynced = true;
           this.notify();
       });
@@ -138,6 +141,7 @@ class DatabaseService {
           this.isSynced = true;
           this.notify();
       }, (err) => {
+          console.warn(`Tunnel Error [${cacheKey}]:`, err);
           this.isSynced = true;
           this.notify();
       });
@@ -173,8 +177,13 @@ class DatabaseService {
 
   public async write(coll: string, data: any) {
       if (this.useCloud) {
-          const docRef = await addDoc(collection(this.db, coll), data);
-          return { id: docRef.id, ...data };
+          try {
+              const docRef = await addDoc(collection(this.db, coll), data);
+              return { id: docRef.id, ...data };
+          } catch (e) {
+              console.error(`Cloud Write Error [${coll}]:`, e);
+              throw e;
+          }
       }
       const localItem = { id: `loc-${Date.now()}`, ...data };
       this.cache[coll].push(localItem);
@@ -194,7 +203,10 @@ class DatabaseService {
                   const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
                   onProgress?.(progress);
               }, 
-              (error) => reject(error), 
+              (error) => {
+                  console.error("Storage Upload Error:", error);
+                  reject(error);
+              }, 
               async () => {
                   const downloadURL = await getDownloadURL(uploadTask.snapshot.ref);
                   resolve(downloadURL);
@@ -204,7 +216,13 @@ class DatabaseService {
   }
 
   public async addToMasterCatalog(item: Omit<MasterCatalogItem, 'id'>) {
-      return await this.write(COLLS.MASTER_CATALOG, { ...item, isVerified: true });
+      // Manual cleanup to ensure no undefined fields hit Firestore
+      const cleanItem = JSON.parse(JSON.stringify({
+          ...item,
+          isVerified: true,
+          createdAt: new Date().toISOString()
+      }));
+      return await this.write(COLLS.MASTER_CATALOG, cleanItem);
   }
 
   public async deleteFromMasterCatalog(id: string) {
@@ -253,7 +271,6 @@ class DatabaseService {
       } catch (e: any) { return { success: false, error: e.message }; }
   }
 
-  // Fix: Adding missing createUser method to support staff management in UserManagement page.
   public async createUser(data: any, ownerId: string) {
       const userData = { ...data, ownerId, createdAt: new Date().toISOString() };
       return await this.write(COLLS.USERS, userData);
