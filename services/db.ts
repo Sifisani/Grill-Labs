@@ -11,7 +11,7 @@ import { initializeApp } from 'firebase/app';
 import { 
     getFirestore, collection, addDoc, updateDoc, deleteDoc,
     doc, onSnapshot, query, where, setDoc, getDocs, getDoc,
-    enableIndexedDbPersistence, limit
+    limit, orderBy, startAfter, Timestamp
 } from 'firebase/firestore';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged } from 'firebase/auth';
 import { getStorage, ref, uploadBytesResumable, getDownloadURL } from 'firebase/storage';
@@ -44,60 +44,44 @@ class DatabaseService {
   private currentUid: string | null = null;
   
   public isSynced = false;
-  public isQuotaExceeded = false;
-  public isRetrying = false;
+  public isCloudActive = false;
 
   constructor() {}
 
   public async init() {
     this.loadFromStorage(); 
-    await this.attemptCloudConnection();
-  }
+    if (isCloudConfigured()) {
+        try {
+            const app = initializeApp(firebaseConfig);
+            this.db = getFirestore(app);
+            this.auth = getAuth(app);
+            this.storage = getStorage(app);
+            this.useCloud = true;
 
-  /**
-   * CTO FIX: Added explicit connection attempt that resets the quota flag if successful.
-   */
-  public async attemptCloudConnection() {
-    if (!isCloudConfigured()) return;
-    
-    this.isRetrying = true;
-    this.notify();
-
-    try {
-        const app = initializeApp(firebaseConfig);
-        this.db = getFirestore(app);
-        this.auth = getAuth(app);
-        this.storage = getStorage(app);
-
-        // Test the connection with a simple lightweight getDoc
-        // If this fails, it triggers the catch block (quota still exceeded)
-        await getDocs(query(collection(this.db, COLLS.USERS), where('__name__', '==', 'test'), limit(1)));
-        
-        console.log("CLOUD RESTORED: Firebase connection established.");
-        this.useCloud = true;
-        this.isQuotaExceeded = false;
-        
-        onAuthStateChanged(this.auth, (user: any) => {
-            if (user) {
-                this.currentUid = user.uid;
-                this.syncProfileAndInfra(user.uid);
-                this.refreshCatalog();
-            } else {
-                this.currentUid = null;
-                this.isSynced = false;
-                this.clearCloudSync();
-                this.notify();
-            }
-        });
-    } catch (e: any) {
-        console.error("Firebase Handshake Failed:", e);
-        this.handleQuotaError(e);
-    } finally {
-        this.isRetrying = false;
-        this.notify();
+            onAuthStateChanged(this.auth, (user: any) => {
+                if (user) {
+                    this.currentUid = user.uid;
+                    this.isCloudActive = true;
+                    this.syncProfileAndInfra(user.uid);
+                    this.refreshCatalog();
+                } else {
+                    this.currentUid = null;
+                    this.isCloudActive = false;
+                    this.isSynced = false;
+                    this.clearCloudSync();
+                    this.notify();
+                }
+            });
+        } catch (e) {
+            console.error("Cloud Initialization Error:", e);
+            this.useCloud = false;
+        }
     }
   }
 
+  /**
+   * COST OPTIMIZATION: Fetch catalog once.
+   */
   private async refreshCatalog() {
       if (!this.useCloud) return;
       try {
@@ -105,19 +89,7 @@ class DatabaseService {
           this.cache.master_catalog = snap.docs.map(d => ({ id: d.id, ...d.data() }));
           this.saveToStorage();
           this.notify();
-      } catch (e) {
-          this.handleQuotaError(e);
-      }
-  }
-
-  private handleQuotaError(err: any) {
-      if (err.message?.includes('quota') || err.code === 'resource-exhausted' || err.code === 'failed-precondition') {
-          console.warn("QUOTA STILL ACTIVE: Staying in Sandbox Mode.");
-          this.isQuotaExceeded = true;
-          this.useCloud = false;
-          this.isSynced = true; 
-          this.notify();
-      }
+      } catch (e) { console.error("Catalog Fetch Error:", e); }
   }
 
   private syncProfileAndInfra(uid: string) {
@@ -131,33 +103,37 @@ class DatabaseService {
               this.updateLocalCache('users', { id: uid, ...uData });
               this.setupCloudTunnels(ownerId);
           }
-      }, (err) => this.handleQuotaError(err));
+      });
   }
 
+  /**
+   * BLAZE OPTIMIZATION: 
+   * - Sales: Only listen to the last 50 items to keep active read costs low.
+   * - Inventory: Keep real-time (essential for POS accuracy).
+   */
   private setupCloudTunnels(ownerId: string) {
       if (!this.useCloud) return;
       this.clearCloudSync();
       
-      const collectionsToSync = [
-          { coll: COLLS.BUTCHERIES, key: 'butcheries' },
-          { coll: COLLS.INVENTORY, key: 'inventory' },
-          { coll: COLLS.SALES, key: 'sales' },
-          { coll: COLLS.ACTIVITY, key: 'activity' }
+      // Real-time Critical Collections
+      const realTimeConfigs = [
+          { coll: COLLS.BUTCHERIES, key: 'butcheries', q: query(collection(this.db, COLLS.BUTCHERIES), where('ownerId', '==', ownerId)) },
+          { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
+          { coll: COLLS.SALES, key: 'sales', q: query(collection(this.db, COLLS.SALES), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(50)) },
+          { coll: COLLS.ACTIVITY, key: 'activity', q: query(collection(this.db, COLLS.ACTIVITY), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(20)) }
       ];
 
-      collectionsToSync.forEach(({ coll, key }) => {
-          const q = query(collection(this.db, coll), where('ownerId', '==', ownerId));
-          this.addTunnel(q, key);
+      realTimeConfigs.forEach(({ key, q }) => {
+          const unsub = onSnapshot(q, (snapshot) => {
+              this.cache[key] = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+              this.isSynced = true;
+              this.notify();
+          }, (err) => {
+              console.error(`Tunnel Error [${key}]:`, err);
+              if (err.code === 'permission-denied') this.isCloudActive = false;
+          });
+          this.cloudUnsubscribers.push(unsub);
       });
-  }
-
-  private addTunnel(queryRef: any, cacheKey: string) {
-      const unsub = onSnapshot(queryRef, (snapshot) => {
-          this.cache[cacheKey] = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-          this.isSynced = true;
-          this.notify();
-      }, (err) => this.handleQuotaError(err));
-      this.cloudUnsubscribers.push(unsub);
   }
 
   private updateLocalCache(key: string, item: any) {
@@ -167,80 +143,17 @@ class DatabaseService {
       this.notify();
   }
 
-  public getCurrentUser(): User | null {
-      if (!this.currentUid) return null;
-      return this.cache.users.find((u: any) => u.id === this.currentUid) || null;
-  }
-
   public async write(coll: string, data: any) {
       if (this.useCloud) {
-          try {
-              const docRef = await addDoc(collection(this.db, coll), data);
-              const result = { id: docRef.id, ...data };
-              if (coll === COLLS.MASTER_CATALOG) this.refreshCatalog();
-              return result;
-          } catch (e) {
-              this.handleQuotaError(e);
-          }
+          const docRef = await addDoc(collection(this.db, coll), data);
+          return { id: docRef.id, ...data };
       }
-      const localItem = { id: `sandbox-${Date.now()}`, ...data, _isLocalOnly: true };
-      this.cache[coll].push(localItem);
-      this.notify();
-      return localItem;
+      throw new Error("Cloud write requested while offline. Blaze connection required.");
   }
 
-  public async login(email: string, pass: string): Promise<LoginResponse> {
-      if (email.endsWith('@grilllabs.com')) {
-          const role = email.split('@')[0] as UserRole;
-          const user = { id: `demo-${role}`, email, role, firstName: 'Sandbox', lastName: 'User', permissions: [] } as User;
-          this.currentUid = user.id;
-          this.isSynced = true;
-          return { success: true, token: btoa(user.id), user };
-      }
-
+  public async update(coll: string, id: string, data: any) {
       if (this.useCloud) {
-          try {
-              const cred = await signInWithEmailAndPassword(this.auth, email, pass);
-              this.currentUid = cred.user.uid;
-              return { success: true, token: btoa(cred.user.uid) };
-          } catch (e: any) { 
-              this.handleQuotaError(e);
-              return { success: false, error: e.message }; 
-          }
-      }
-      return { success: false, error: 'Cloud quota exceeded. Please use demo login or wait 24h.' };
-  }
-
-  public getMasterCatalog(): MasterCatalogItem[] { return this.cache.master_catalog || []; }
-  public getInventory(bid: string): InventoryItem[] { return (this.cache.inventory || []).filter((i: any) => i.butcheryId === bid); }
-  public getSales(bid: string, start?: string): Sale[] { return (this.cache.sales || []).filter((x: any) => x.butcheryId === bid); }
-  public getAllButcheriesForUser(user: User): Butchery[] { return (this.cache.butcheries || []).filter((b: any) => b.ownerId === (user.ownerId || user.id)); }
-  public getBusinesses(uid: string): Business[] { return (this.cache.businesses || []).filter((b: any) => b.ownerId === uid); }
-  public getUsers(ownerId?: string): User[] { return (this.cache.users || []).filter((u: any) => !ownerId || u.ownerId === ownerId || u.id === ownerId); }
-  public getActivities(bid: string, limit?: number) { return (this.cache.activity || []).filter((a: any) => a.butcheryId === bid).slice(0, limit); }
-  
-  public async logout() {
-      if (this.useCloud) await signOut(this.auth);
-      this.currentUid = null;
-      localStorage.removeItem('token');
-      this.notify();
-  }
-
-  public subscribe(l: () => void) { this.listeners.push(l); return () => { this.listeners = this.listeners.filter(i => i !== l); }; }
-  public notify() { this.listeners.forEach(l => l()); this.saveToStorage(); }
-  private saveToStorage() { localStorage.setItem('grill_db', JSON.stringify(this.cache)); }
-  private loadFromStorage() { const d = localStorage.getItem('grill_db'); if (d) this.cache = JSON.parse(d); }
-  private clearCloudSync() { this.cloudUnsubscribers.forEach(u => u()); this.cloudUnsubscribers = []; }
-  public verifyToken(t: string) { try { const uid = atob(t); return this.cache.users.find((u: any) => u.id === uid) || null; } catch { return null; } }
-  
-  public async update(coll: string, id: string, data: any) { 
-      if (this.useCloud) {
-          try {
-              const docRef = doc(this.db, coll, id);
-              await updateDoc(docRef, data);
-          } catch (e) {
-              this.handleQuotaError(e);
-          }
+          await updateDoc(doc(this.db, coll, id), data);
       }
       const existingIdx = this.cache[coll].findIndex((i:any)=>i.id===id);
       if (existingIdx !== -1) {
@@ -249,7 +162,79 @@ class DatabaseService {
       }
   }
 
-  public async addInventoryItem(data: any, user: User) { return this.write('inventory', { ...data, ownerId: user.ownerId || user.id }); }
+  public async login(email: string, pass: string): Promise<LoginResponse> {
+      if (email.endsWith('@grilllabs.com')) {
+          const role = email.split('@')[0] as UserRole;
+          const user = { id: `demo-${role}`, email, role, firstName: 'Demo', lastName: 'User', permissions: ['inventory_view', 'pos_access'] } as User;
+          this.currentUid = user.id;
+          this.isSynced = true;
+          return { success: true, token: btoa(user.id), user };
+      }
+
+      if (this.useCloud) {
+          const cred = await signInWithEmailAndPassword(this.auth, email, pass);
+          this.currentUid = cred.user.uid;
+          return { success: true, token: btoa(cred.user.uid) };
+      }
+      return { success: false, error: 'Cloud unavailable' };
+  }
+
+  /**
+   * SALES HISTORY OPTIMIZATION:
+   * Fetch historical data on demand instead of keeping it in a real-time listener.
+   */
+  public async getSalesHistory(bid: string, startIso: string): Promise<Sale[]> {
+      if (!this.useCloud) return this.getSales(bid);
+      const q = query(
+          collection(this.db, COLLS.SALES), 
+          where('butcheryId', '==', bid),
+          where('timestamp', '>=', startIso),
+          orderBy('timestamp', 'desc')
+      );
+      const snap = await getDocs(q);
+      return snap.docs.map(d => ({ id: d.id, ...d.data() } as Sale));
+  }
+
+  // --- CORE DATA GETTERS ---
+  public getCurrentUser(): User | null { return this.cache.users.find((u: any) => u.id === this.currentUid) || null; }
+  public getMasterCatalog(): MasterCatalogItem[] { return this.cache.master_catalog || []; }
+  public getInventory(bid: string): InventoryItem[] { return (this.cache.inventory || []).filter((i: any) => i.butcheryId === bid); }
+  public getSales(bid: string): Sale[] { return (this.cache.sales || []).filter((x: any) => x.butcheryId === bid); }
+  public getAllButcheriesForUser(user: User): Butchery[] { return (this.cache.butcheries || []).filter((b: any) => b.ownerId === (user.ownerId || user.id)); }
+  public getBusinesses(uid: string): Business[] { return (this.cache.businesses || []).filter((b: any) => b.ownerId === uid); }
+  public getUsers(ownerId?: string): User[] { return (this.cache.users || []).filter((u: any) => !ownerId || u.ownerId === ownerId || u.id === ownerId); }
+  public getActivities(bid: string, limitCount?: number) { return (this.cache.activity || []).filter((a: any) => a.butcheryId === bid).slice(0, limitCount); }
+  public getButcheryById(id: string) { return this.cache.butcheries.find((b: any) => b.id === id); }
+  public getBusinessById(id: string) { return this.cache.businesses.find((b: any) => b.id === id); }
+
+  public async registerOwner(data: any): Promise<LoginResponse> {
+      const cred = await createUserWithEmailAndPassword(this.auth, data.email, data.password);
+      const user: User = {
+          id: cred.user.uid,
+          email: data.email,
+          role: 'owner',
+          permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
+          createdAt: new Date().toISOString(),
+          firstName: data.firstName,
+          lastName: data.lastName
+      };
+      
+      const business: Business = {
+          id: `biz-${Date.now()}`,
+          name: data.businessName,
+          address: data.businessAddress,
+          ownerId: cred.user.uid,
+          contactNumber: data.businessPhone || '',
+          isSetupComplete: true
+      };
+
+      await setDoc(doc(this.db, COLLS.USERS, cred.user.uid), user);
+      await addDoc(collection(this.db, COLLS.BUSINESSES), business);
+      await addDoc(collection(this.db, COLLS.BUTCHERIES), { businessId: business.id, name: data.primaryBranchName || 'Main Branch', location: data.businessAddress, ownerId: cred.user.uid });
+
+      return { success: true, token: btoa(cred.user.uid), user };
+  }
+
   public async createSale(data: any): Promise<Sale> {
       const sale = await this.write(COLLS.SALES, { ...data, timestamp: new Date().toISOString(), ownerId: this.getCurrentUser()?.ownerId || this.currentUid });
       for (const item of data.items) {
@@ -259,157 +244,76 @@ class DatabaseService {
               await this.update(COLLS.INVENTORY, invItem.id, { currentStockLevel: newLevel });
           }
       }
+      await this.write(COLLS.ACTIVITY, {
+          butcheryId: data.butcheryId,
+          ownerId: this.getCurrentUser()?.ownerId || this.currentUid,
+          type: 'sale',
+          message: `Sale of R${data.totalAmount.toFixed(2)} processed`,
+          userName: data.cashierName || 'Staff',
+          userRole: data.cashierRole || 'cashier',
+          timestamp: new Date().toISOString()
+      });
       return sale as Sale;
   }
 
-  // --- CTO FIXES: Added missing DatabaseService methods ---
-
-  public async registerOwner(data: any): Promise<LoginResponse> {
-      const userId = this.useCloud ? `cloud-${Date.now()}` : `sandbox-${Date.now()}`;
-      const user: User = {
-          id: userId,
-          email: data.email,
-          role: 'owner',
-          permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
-          createdAt: new Date().toISOString()
-      };
-      
-      const biz: Business = {
-          id: `biz-${Date.now()}`,
-          name: data.businessName,
-          address: data.businessAddress,
-          contactNumber: data.businessPhone,
-          ownerId: user.id,
-          isSetupComplete: true
-      };
-
-      const branch: Butchery = {
-          id: `br-${Date.now()}`,
-          businessId: biz.id,
-          name: data.primaryBranchName || 'Main Branch',
-          location: data.businessAddress,
-          ownerId: user.id
-      } as any;
-
-      this.cache.users.push(user);
-      this.cache.businesses.push(biz);
-      this.cache.butcheries.push(branch);
-      
-      this.currentUid = user.id;
-      this.isSynced = true;
-      this.notify();
-      
-      return { success: true, token: btoa(user.id), user };
+  public async logout() { if (this.useCloud) await signOut(this.auth); this.currentUid = null; localStorage.removeItem('token'); this.notify(); }
+  public subscribe(l: () => void) { this.listeners.push(l); return () => { this.listeners = this.listeners.filter(i => i !== l); }; }
+  public notify() { this.listeners.forEach(l => l()); this.saveToStorage(); }
+  private saveToStorage() { localStorage.setItem('grill_db', JSON.stringify(this.cache)); }
+  private loadFromStorage() { const d = localStorage.getItem('grill_db'); if (d) this.cache = JSON.parse(d); }
+  private clearCloudSync() { this.cloudUnsubscribers.forEach(u => u()); this.cloudUnsubscribers = []; }
+  public verifyToken(t: string) { try { const uid = atob(t); return this.cache.users.find((u: any) => u.id === uid) || null; } catch { return null; } }
+  public async addInventoryItem(data: any, user: User) { return this.write(COLLS.INVENTORY, { ...data, ownerId: user.ownerId || user.id }); }
+  public async deleteUser(id: string) { await deleteDoc(doc(this.db, COLLS.USERS, id)); }
+  public async createUser(data: any, ownerId: string) { return this.write(COLLS.USERS, { ...data, ownerId, createdAt: new Date().toISOString() }); }
+  public async uploadCatalogImage(file: File, onProgress: (p: number) => void): Promise<string> {
+      const storageRef = ref(this.storage, `catalog/${Date.now()}_${file.name}`);
+      const uploadTask = uploadBytesResumable(storageRef, file);
+      return new Promise((resolve, reject) => {
+          uploadTask.on('state_changed', 
+              (snap) => onProgress((snap.bytesTransferred / snap.totalBytes) * 100), 
+              (err) => reject(err), 
+              async () => resolve(await getDownloadURL(uploadTask.snapshot.ref))
+          );
+      });
   }
+  public async addToMasterCatalog(data: any) { return this.write(COLLS.MASTER_CATALOG, data); }
+  public async deleteFromMasterCatalog(id: string) { await deleteDoc(doc(this.db, COLLS.MASTER_CATALOG, id)); }
+  public getUserMessages(uid: string): Message[] { return (this.cache.messages || []).filter((m: any) => m.userId === uid || m.recipientGroup === 'all'); }
+  public async markMessageRead(mid: string) { await this.update('messages', mid, { isRead: true }); }
 
+  // Fix: Added missing DatabaseService methods
   public async sendPasswordReset(email: string) {
       if (this.useCloud) {
-          try {
-              await sendPasswordResetEmail(this.auth, email);
-              return { success: true };
-          } catch (e: any) {
-              return { success: false, error: e.message };
-          }
+          await sendPasswordResetEmail(this.auth, email);
+          return { success: true };
       }
-      return { success: true };
+      return { success: false, error: 'Cloud unavailable' };
   }
 
-  public async completeBusinessSetup(bizId: string, data: any) {
-      await this.update('businesses', bizId, { isSetupComplete: true, ...data });
+  public async completeBusinessSetup(bizId: string, data: { costingMethod: CostingMethod, tradingHours: TradingHourConfig[] }) {
+      await this.update(COLLS.BUSINESSES, bizId, {
+          isSetupComplete: true,
+          costingMethod: data.costingMethod,
+          tradingHours: data.tradingHours
+      });
   }
 
   public getTradingStatus(bid: string) {
-      return { status: 'open' };
+      const butchery = this.getButcheryById(bid);
+      return { status: butchery ? 'open' : 'closed' }; 
   }
 
-  public getButcheryById(id: string): Butchery | undefined {
-      return this.cache.butcheries.find((b: any) => b.id === id);
+  public async updateUser(uid: string, data: any) {
+      await this.update(COLLS.USERS, uid, data);
   }
 
-  public getBusinessById(id: string): Business | undefined {
-      return this.cache.businesses.find((b: any) => b.id === id);
-  }
-
-  public exportSalesToCSV(bid: string, start: string): string {
-      const sales = this.getSales(bid, start);
-      const header = "ID,Timestamp,Amount,Method,Cashier\n";
-      const rows = sales.map(s => `${s.id},${s.timestamp},${s.totalAmount},${s.paymentMethod},${s.cashierName}`).join("\n");
-      return header + rows;
-  }
-
-  public async updateUser(id: string, data: Partial<User>) {
-      await this.update('users', id, data);
-  }
-
-  public async createUser(data: any, ownerId: string) {
-      return this.write('users', { ...data, ownerId, createdAt: new Date().toISOString() });
-  }
-
-  public async deleteUser(id: string) {
-      if (this.useCloud) {
-          try {
-              await deleteDoc(doc(this.db, COLLS.USERS, id));
-          } catch (e) {
-              this.handleQuotaError(e);
-          }
-      }
-      this.cache.users = this.cache.users.filter((u: any) => u.id !== id);
-      this.notify();
-  }
-
-  public getUserMessages(uid: string): Message[] {
-      return (this.cache.messages || []).filter((m: any) => m.userId === uid || m.recipientGroup === 'all');
+  public async updateBusiness(bid: string, data: any) {
+      await this.update(COLLS.BUSINESSES, bid, data);
   }
 
   public getAllSupportTickets(): Message[] {
       return (this.cache.messages || []).filter((m: any) => m.type === 'support_ticket');
-  }
-
-  public async markMessageRead(mid: string) {
-      await this.update('messages', mid, { isRead: true });
-  }
-
-  public async updateBusiness(id: string, data: Partial<Business>) {
-      await this.update('businesses', id, data);
-  }
-
-  public async uploadCatalogImage(file: File, onProgress: (p: number) => void): Promise<string> {
-      if (this.useCloud) {
-          const storageRef = ref(this.storage, `catalog/${Date.now()}_${file.name}`);
-          const uploadTask = uploadBytesResumable(storageRef, file);
-          
-          return new Promise((resolve, reject) => {
-              uploadTask.on('state_changed', 
-                  (snapshot) => {
-                      const progress = (snapshot.bytesTransferred / snapshot.totalBytes) * 100;
-                      onProgress(progress);
-                  }, 
-                  (error) => reject(error), 
-                  async () => {
-                      const downloadURL = await getDownloadURL(uploadTask.snapshot.ref);
-                      resolve(downloadURL);
-                  }
-              );
-          });
-      }
-      onProgress(100);
-      return URL.createObjectURL(file);
-  }
-
-  public async addToMasterCatalog(data: any) {
-      return this.write(COLLS.MASTER_CATALOG, data);
-  }
-
-  public async deleteFromMasterCatalog(id: string) {
-      if (this.useCloud) {
-          try {
-              await deleteDoc(doc(this.db, COLLS.MASTER_CATALOG, id));
-          } catch (e) {
-              this.handleQuotaError(e);
-          }
-      }
-      this.cache.master_catalog = this.cache.master_catalog.filter((i: any) => i.id !== id);
-      this.notify();
   }
 }
 export const db = new DatabaseService();

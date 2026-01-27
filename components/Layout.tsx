@@ -24,13 +24,9 @@ export const Layout: React.FC<LayoutProps> = ({
   const { user, logout } = useContext(AuthContext);
   const [butcheries, setButcheries] = useState<Butchery[]>([]);
   const [isMessagesOpen, setIsMessagesOpen] = useState(false);
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isSynced, setIsSynced] = useState(false);
-  const [quotaExceeded, setQuotaExceeded] = useState(false);
-  const [isRetrying, setIsRetrying] = useState(false);
-  
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [isCloudActive, setIsCloudActive] = useState(false);
 
   useEffect(() => {
     if (user) {
@@ -38,8 +34,7 @@ export const Layout: React.FC<LayoutProps> = ({
           const list = db.getAllButcheriesForUser(user);
           setButcheries(list);
           setIsSynced(db.isSynced);
-          setQuotaExceeded(db.isQuotaExceeded);
-          setIsRetrying((db as any).isRetrying || false);
+          setIsCloudActive(db.isCloudActive);
           
           if (list.length > 0) {
             const currentIsValid = list.some(b => b.id === selectedButcheryId);
@@ -51,16 +46,10 @@ export const Layout: React.FC<LayoutProps> = ({
       };
 
       loadBranches();
-      const unsub = db.subscribe(() => {
-          loadBranches();
-      });
+      const unsub = db.subscribe(loadBranches);
       return unsub;
     }
   }, [user?.id, selectedButcheryId]);
-
-  const handleReconnect = async () => {
-      await db.attemptCloudConnection();
-  };
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', permission: 'analytics_view', icon: 'fa-chart-line' },
@@ -81,23 +70,6 @@ export const Layout: React.FC<LayoutProps> = ({
 
   return (
     <div className="min-h-screen bg-gray-100 flex flex-col">
-      {/* Quota Warning Banner with Reconnect Action */}
-      {quotaExceeded && (
-          <div className="bg-amber-600 text-white text-[10px] font-black uppercase py-2.5 px-4 text-center tracking-[0.1em] z-[100] flex items-center justify-center gap-4">
-              <div className="flex items-center gap-2">
-                <i className={`fas ${isRetrying ? 'fa-spinner fa-spin' : 'fa-exclamation-triangle'}`}></i> 
-                Cloud Quota Exceeded • Sandbox Mode Active
-              </div>
-              <button 
-                onClick={handleReconnect}
-                disabled={isRetrying}
-                className="bg-white/20 hover:bg-white/40 px-3 py-1 rounded-full border border-white/30 transition-all flex items-center gap-2 disabled:opacity-50"
-              >
-                  {isRetrying ? 'Checking...' : 'Reconnect Cloud Now'}
-              </button>
-          </div>
-      )}
-
       {/* Header */}
       <header className="bg-gradient-to-r from-gray-900 to-gray-800 text-white shadow-lg sticky top-0 z-30">
         <div className="container mx-auto px-4 py-3 flex justify-between items-center">
@@ -107,9 +79,9 @@ export const Layout: React.FC<LayoutProps> = ({
             </div>
 
             <div className="hidden md:flex items-center gap-6">
-                <div className={`flex items-center px-4 py-1.5 rounded-xl border transition-all ${isSynced && !quotaExceeded ? 'bg-gray-800/50 border-gray-700' : 'bg-amber-900/20 border-amber-500/50'}`}>
-                   <i className={`fas fa-cloud text-[10px] mr-3 ${isSynced && !quotaExceeded ? 'text-green-400' : 'text-amber-400 animate-pulse'}`}></i>
-                   <span className="text-[10px] font-black uppercase">{isSynced && !quotaExceeded ? 'Cloud Active' : 'Offline Sandbox'}</span>
+                <div className={`flex items-center px-4 py-1.5 rounded-xl border transition-all ${isCloudActive ? 'bg-green-900/20 border-green-500/30' : 'bg-amber-900/20 border-amber-500/30'}`}>
+                   <i className={`fas fa-bolt text-[10px] mr-3 ${isCloudActive ? 'text-green-400' : 'text-amber-400 animate-pulse'}`}></i>
+                   <span className="text-[10px] font-black uppercase tracking-wider">{isCloudActive ? 'Enterprise Live' : 'Connecting...'}</span>
                 </div>
                 
                 <div className="relative group cursor-pointer" onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}>
