@@ -1,6 +1,5 @@
-
-// Fix: Explicitly import Component and use it for inheritance to ensure proper type recognition of setState, props, and state.
-import React, { Component, ErrorInfo, ReactNode } from 'react';
+// Fix: Use React.Component explicitly and ensure proper state initialization to satisfy TypeScript compiler.
+import React, { ErrorInfo, ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 
@@ -20,16 +19,17 @@ interface ErrorBoundaryState {
 }
 
 // Error Boundary to catch runtime errors that cause white screens
-// Fix: Using Component explicitly to ensure inherited members like setState, props, and state are correctly typed.
-class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  // Fix: Initializing state in constructor is standard for class components to ensure proper type recognition of this.state.
+// Fix: Using React.Component explicitly to ensure inherited members like setState, props, and state are correctly typed.
+class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  // Fix: Initializing state as a class property for better type recognition in some TypeScript environments.
+  public state: ErrorBoundaryState = {
+    hasError: false,
+    error: null,
+    errorInfo: null
+  };
+
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = {
-      hasError: false,
-      error: null,
-      errorInfo: null
-    };
   }
 
   static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
@@ -38,12 +38,12 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error:", error, errorInfo);
-    // Fix: Using this.setState which is inherited from Component.
+    // Fix: Using this.setState which is inherited from React.Component.
     this.setState({ errorInfo });
   }
 
   render() {
-    // Fix: Using this.state which is inherited from Component.
+    // Fix: Using this.state which is inherited from React.Component.
     if (this.state.hasError) {
       return (
         <div className="min-h-screen flex items-center justify-center bg-gray-50 p-6">
@@ -69,12 +69,12 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
       );
     }
 
-    // Fix: Using this.props which is inherited from Component.
+    // Fix: Using this.props which is inherited from React.Component.
     return this.props.children;
   }
 }
 
-const root = ReactDOM.createRoot(rootElement);
+const root = ReactDOM.createRoot(rootElement as HTMLElement);
 root.render(
   <React.StrictMode>
     <ErrorBoundary>
