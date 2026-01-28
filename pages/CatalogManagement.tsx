@@ -13,11 +13,15 @@ export const CatalogManagement: React.FC = () => {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [toast, setToast] = useState<any>(null);
+  const [version, setVersion] = useState(0);
   
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const load = () => setCatalogItems(db.getMasterCatalog());
+    const load = () => {
+        setCatalogItems(db.getMasterCatalog());
+        setVersion(db.getCatalogVersion());
+    };
     load();
     return db.subscribe(load);
   }, []);
@@ -58,7 +62,7 @@ export const CatalogManagement: React.FC = () => {
         setIsModalOpen(false);
         setPreviewUrl(null);
         setSelectedFile(null);
-        setToast({ msg: 'Item added to global catalog', type: 'success' });
+        setToast({ msg: 'Item added and version bumped!', type: 'success' });
     } catch (err: any) {
         setToast({ msg: err.message || 'Upload failed', type: 'error' });
     } finally {
@@ -68,9 +72,9 @@ export const CatalogManagement: React.FC = () => {
   };
 
   const handleDelete = async (id: string) => {
-      if (window.confirm("Delete this curated item? This cannot be undone.")) {
+      if (window.confirm("Delete this curated item? This will force a catalog update for all users.")) {
           await db.deleteFromMasterCatalog(id);
-          setToast({ msg: 'Item purged from catalog', type: 'success' });
+          setToast({ msg: 'Item purged and version bumped', type: 'success' });
       }
   };
 
@@ -78,14 +82,27 @@ export const CatalogManagement: React.FC = () => {
     <div className="space-y-8 pb-20">
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
       
-      <div className="flex justify-between items-end gap-4 animate-slide-up">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 animate-slide-up">
         <div>
-          <h2 className="text-3xl font-black text-slate-900 tracking-tight">Master Curator</h2>
-          <p className="text-slate-500 font-medium tracking-wide">Managing the Global Verified Asset Collection</p>
+          <div className="flex items-center gap-3 mb-2">
+            <h2 className="text-3xl font-black text-slate-900 tracking-tight">Master Curator</h2>
+            <div className="bg-slate-900 text-white px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest">
+                v{version}
+            </div>
+          </div>
+          <p className="text-slate-500 font-medium tracking-wide">Optimized enterprise catalog syncing active</p>
         </div>
-        <button onClick={() => setIsModalOpen(true)} className="bg-primary-600 text-white px-8 py-3 rounded-2xl font-black text-xs shadow-premium hover:bg-primary-700 transition-all flex items-center gap-3">
-            <i className="fas fa-plus"></i> CURATE NEW ASSET
-        </button>
+        <div className="flex gap-4">
+            <button 
+                onClick={() => window.location.reload()}
+                className="bg-white text-slate-900 px-6 py-3 rounded-2xl font-black text-xs border border-slate-200 shadow-sm hover:bg-slate-50 transition-all flex items-center gap-2"
+            >
+                <i className="fas fa-sync-alt"></i> SYNC REFRESH
+            </button>
+            <button onClick={() => setIsModalOpen(true)} className="bg-primary-600 text-white px-8 py-3 rounded-2xl font-black text-xs shadow-premium hover:bg-primary-700 transition-all flex items-center gap-3">
+                <i className="fas fa-plus"></i> CURATE ASSET
+            </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-8">
@@ -128,8 +145,6 @@ export const CatalogManagement: React.FC = () => {
       {isModalOpen && (
         <div className="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-2xl flex items-center justify-center p-6 animate-[fadeIn_0.3s]">
           <div className="bg-white rounded-[3rem] p-12 max-w-4xl w-full shadow-2xl animate-pop max-h-[95vh] flex flex-col md:flex-row gap-12">
-            
-            {/* Left: Image Upload Area */}
             <div className="flex-1">
                 <div 
                     onClick={() => fileInputRef.current?.click()}
@@ -146,7 +161,6 @@ export const CatalogManagement: React.FC = () => {
                     )}
                     <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept="image/*" />
                 </div>
-                
                 {isUploading && (
                     <div className="mt-8 space-y-3">
                         <div className="flex justify-between items-center text-[10px] font-black text-slate-400 uppercase">
@@ -160,19 +174,16 @@ export const CatalogManagement: React.FC = () => {
                 )}
             </div>
 
-            {/* Right: Data Form */}
             <div className="flex-1 flex flex-col">
                 <div className="flex justify-between items-center mb-8">
                     <h3 className="text-2xl font-black text-slate-900">Asset Metadata</h3>
                     <button onClick={() => setIsModalOpen(false)} className="text-slate-300 hover:text-slate-950"><i className="fas fa-times text-xl"></i></button>
                 </div>
-
                 <form onSubmit={handleAddItem} className="space-y-6 flex-1">
                     <div>
                         <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Professional Item Name</label>
                         <input required name="name" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-black text-slate-800" placeholder="e.g. Premium Beef T-Bone Steak" />
                     </div>
-
                     <div className="grid grid-cols-2 gap-4">
                         <div>
                             <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Category</label>
@@ -188,23 +199,13 @@ export const CatalogManagement: React.FC = () => {
                             </select>
                         </div>
                     </div>
-
                     <div>
                         <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Semantic Tags (Comma separated)</label>
                         <input required name="tags" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold text-slate-600" placeholder="braai, steak, red meat, beef" />
-                        <p className="text-[9px] text-slate-400 mt-2 font-medium">These tags help our search engine match messy user inputs to this asset.</p>
                     </div>
-
                     <div className="pt-10 flex gap-4 mt-auto">
                         <button type="button" onClick={() => setIsModalOpen(false)} className="flex-1 py-5 font-black text-slate-400 uppercase text-xs">Cancel</button>
-                        <button 
-                            type="submit" 
-                            disabled={isUploading} 
-                            className="flex-[2] bg-slate-950 text-white py-5 rounded-2xl font-black shadow-premium hover:bg-primary-600 transition-all uppercase tracking-widest text-xs disabled:opacity-50"
-                        >
-                            {isUploading ? <i className="fas fa-spinner fa-spin mr-3"></i> : ''}
-                            PUBLISH TO GLOBAL CATALOG
-                        </button>
+                        <button type="submit" disabled={isUploading} className="flex-[2] bg-slate-950 text-white py-5 rounded-2xl font-black shadow-premium hover:bg-primary-600 transition-all uppercase tracking-widest text-xs disabled:opacity-50">CURATE & PUBLISH</button>
                     </div>
                 </form>
             </div>

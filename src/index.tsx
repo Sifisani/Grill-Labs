@@ -1,6 +1,6 @@
 
-// Fix: Explicitly import React and use React.Component to ensure proper inheritance and type recognition of setState, props, and state.
-import React, { ErrorInfo, ReactNode } from 'react';
+// Fix: Explicitly import Component and use it for inheritance to ensure proper type recognition of setState, props, and state.
+import React, { Component, ErrorInfo, ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 
@@ -20,16 +20,9 @@ interface ErrorBoundaryState {
 }
 
 // Error Boundary to catch runtime errors that cause white screens
-// Fix: Using React.Component explicitly to ensure inherited members like setState, props, and state are correctly typed.
-class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  // Fix: Explicitly declare the state property to satisfy TypeScript type checking.
-  state: ErrorBoundaryState = {
-    hasError: false,
-    error: null,
-    errorInfo: null
-  };
-
-  // Fix: Explicitly initializing state in constructor to ensure proper type recognition.
+// Fix: Using Component explicitly to ensure inherited members like setState, props, and state are correctly typed.
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  // Fix: Initializing state in constructor is standard for class components to ensure proper type recognition of this.state.
   constructor(props: ErrorBoundaryProps) {
     super(props);
     this.state = {
