@@ -14,7 +14,6 @@ import { LandingPage } from './pages/LandingPage';
 import { PrivacyPolicy } from './pages/PrivacyPolicy';
 import { TermsOfService } from './pages/TermsOfService';
 import { SupportPage } from './pages/SupportPage';
-import { CatalogManagement } from './pages/CatalogManagement';
 
 const AppContent = () => {
   const { user, isLoading } = useContext(AuthContext);
@@ -54,8 +53,6 @@ const AppContent = () => {
         return <SalesHistory selectedButcheryId={selectedButcheryId} />;
       case 'users':
         return <UserManagement />;
-      case 'catalog':
-        return <CatalogManagement />;
       case 'profile':
         return <Profile />;
       default:

@@ -1,5 +1,6 @@
-// Fix: Use React.Component explicitly and ensure proper state initialization to satisfy TypeScript compiler.
-import React, { ErrorInfo, ReactNode } from 'react';
+
+// Fix: Use Component explicitly and ensure proper state initialization to satisfy TypeScript compiler.
+import React, { Component, ErrorInfo, ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 
@@ -19,8 +20,8 @@ interface ErrorBoundaryState {
 }
 
 // Error Boundary to catch runtime errors that cause white screens
-// Fix: Using React.Component explicitly to ensure inherited members like setState, props, and state are correctly typed.
-class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+// Fix: Extending Component directly to ensure inherited members like setState, props, and state are correctly typed.
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   // Fix: Initializing state as a class property for better type recognition in some TypeScript environments.
   public state: ErrorBoundaryState = {
     hasError: false,
@@ -38,12 +39,12 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error:", error, errorInfo);
-    // Fix: Using this.setState which is inherited from React.Component.
+    // Fix: Using this.setState which is inherited from Component.
     this.setState({ errorInfo });
   }
 
   render() {
-    // Fix: Using this.state which is inherited from React.Component.
+    // Fix: Using this.state which is inherited from Component.
     if (this.state.hasError) {
       return (
         <div className="min-h-screen flex items-center justify-center bg-gray-50 p-6">
@@ -69,7 +70,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
       );
     }
 
-    // Fix: Using this.props which is inherited from React.Component.
+    // Fix: Using this.props which is inherited from Component.
     return this.props.children;
   }
 }

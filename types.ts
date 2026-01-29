@@ -18,16 +18,16 @@ export interface User {
   role: UserRole;
   permissions: Permission[];
   createdAt: string;
-  passwordHash?: string; // Mock only
-  ownerId?: string; // Links employees (Manager/Cashier) to the Business Owner
-  fcmToken?: string; // For Push Notifications
+  passwordHash?: string;
+  ownerId?: string;
+  fcmToken?: string;
 }
 
 export interface TradingHourConfig {
-  day: string; // 'Monday', 'Tuesday', etc.
+  day: string;
   isOpen: boolean;
-  openTime: string; // '08:00'
-  closeTime: string; // '17:00'
+  openTime: string;
+  closeTime: string;
 }
 
 export type CostingMethod = 'AVCO' | 'FIFO';
@@ -35,16 +35,16 @@ export type CostingMethod = 'AVCO' | 'FIFO';
 export interface Business {
   id: string;
   name: string;
-  address: string; // Physical
-  postalAddress?: string; // New
+  address: string;
+  postalAddress?: string;
   contactNumber: string;
-  billingEmail?: string; // New
+  billingEmail?: string;
   ownerId: string;
   tradingHours?: TradingHourConfig[];
-  costingMethod?: CostingMethod; // Defaults to AVCO
-  subscriptionStatus?: 'trial' | 'active' | 'past_due'; // New
-  subscriptionPlan?: 'basic' | 'pro'; // New
-  isSetupComplete?: boolean; // New: triggers dashboard onboarding
+  costingMethod?: CostingMethod;
+  subscriptionStatus?: 'trial' | 'active' | 'past_due';
+  subscriptionPlan?: 'basic' | 'pro';
+  isSetupComplete?: boolean;
 }
 
 export interface Butchery {
@@ -52,30 +52,27 @@ export interface Butchery {
   businessId: string;
   name: string;
   location: string;
-  posLayout?: string[]; // Array of InventoryItem IDs in specific order
+  posLayout?: string[];
   posSettings?: {
-      gridColumns: number; // 0 = Auto/Responsive
-      itemsPerPage: number; // 0 = Show All
+      gridColumns: number;
+      itemsPerPage: number;
   };
 }
 
 export interface InventoryBatch {
   id: string;
   dateAdded: string;
-  quantity: number; // Remaining quantity in this batch
-  costPrice: number; // Cost per unit for this specific batch
-  supplier?: string; // Supplier for this specific batch
+  quantity: number;
+  costPrice: number;
+  supplier?: string;
 }
 
-// Master Catalog Item (The "Curated" Source)
-export interface MasterCatalogItem {
-  id: string;
+// Lexicon Item (Local Suggestion)
+export interface LexiconItem {
   name: string;
   type: string;
-  tags: string[];
-  imageUrl: string;
   uom: 'kg' | 'unit';
-  isVerified: boolean;
+  tags: string[];
 }
 
 export interface InventoryItem {
@@ -85,27 +82,24 @@ export interface InventoryItem {
   type: string;
   currentStockLevel: number;
   pricePerUnit: number;
-  costPrice: number; // AVCO: Weighted Avg Cost | FIFO: Current/Oldest Batch Cost
+  costPrice: number;
   minStockLevel: number;
-  maxStockLevel?: number; // Capacity for percentage calculation
+  maxStockLevel?: number;
   supplierInfo: string;
   unitOfMeasure?: 'kg' | 'unit';
-  batches?: InventoryBatch[]; // For FIFO tracking
-  imageUrl?: string; // NEW: Product Image URL
-  catalogId?: string; // Link to the Master Catalog entry
-  // Change Tracking
+  batches?: InventoryBatch[];
   lastUpdatedAt?: string;
-  lastUpdatedBy?: string; // Email or Name
-  lastUpdatedRole?: string; // Role
+  lastUpdatedBy?: string;
+  lastUpdatedRole?: string;
 }
 
 export interface InventoryLog {
   id: string;
   itemId: string;
-  itemName?: string; // Snapshot of name at time of log
+  itemName?: string;
   action: 'create' | 'edit' | 'receive_stock' | 'delete';
-  changes?: Partial<InventoryItem>; // The updates applied
-  details?: any; // Full item details or batch details
+  changes?: Partial<InventoryItem>;
+  details?: any;
   userId: string;
   userEmail: string;
   userRole: string;
@@ -139,15 +133,14 @@ export interface Sale {
   id: string;
   butcheryId: string;
   cashierId: string;
-  cashierName?: string; // NEW: Name of person who made sale
-  cashierRole?: string; // NEW: Role of person at time of sale
+  cashierName?: string;
+  cashierRole?: string;
   totalAmount: number;
   amountTendered: number;
   changeGiven: number;
   paymentMethod: 'cash' | 'card';
   items: SaleItem[];
   timestamp: string;
-  // NEW: Digital Receipt Info
   customerEmail?: string; 
   customerPhone?: string;
 }
@@ -157,18 +150,17 @@ export type MessageType = 'system_update' | 'promotion' | 'alert' | 'support_tic
 export interface Message {
   id: string;
   sender: 'system' | 'user' | 'admin';
-  userId?: string; // If sender is user, or recipient ID for system/admin messages
+  userId?: string;
   userEmail?: string;
   subject: string;
   content: string;
   type: MessageType;
   timestamp: string;
   isRead: boolean;
-  // New fields for advanced features
-  scheduledFor?: string; // ISO String
+  scheduledFor?: string;
   status?: 'sent' | 'scheduled' | 'draft' | 'failed';
-  readBy?: string[]; // For broadcasts to track open rates
-  recipientGroup?: 'all' | 'owners' | 'managers' | 'cashiers'; // For analytics
+  readBy?: string[];
+  recipientGroup?: 'all' | 'owners' | 'managers' | 'cashiers';
 }
 
 export interface AuthState {
@@ -181,4 +173,15 @@ export interface LoginResponse {
   token?: string;
   user?: User;
   error?: string;
+}
+
+// Fix: Added MasterCatalogItem for Curator management
+export interface MasterCatalogItem {
+  id: string;
+  name: string;
+  type: string;
+  tags: string[];
+  imageUrl: string;
+  uom: 'kg' | 'unit';
+  isVerified: boolean;
 }

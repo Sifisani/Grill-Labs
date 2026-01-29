@@ -57,7 +57,6 @@ export const Layout: React.FC<LayoutProps> = ({
     { id: 'pos', label: 'Point of Sale', permission: 'pos_access', icon: 'fa-cash-register' },
     { id: 'sales', label: 'Sales History', permission: 'sales_view', icon: 'fa-history' },
     { id: 'users', label: 'Users', permission: 'users_manage', icon: 'fa-users' },
-    { id: 'catalog', label: 'Master Catalog', permission: 'any', icon: 'fa-atlas', roleRequired: ['owner', 'developer'] },
   ];
 
   const hasPermission = (item: any) => {

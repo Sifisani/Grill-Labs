@@ -4,6 +4,7 @@ import { db } from '../services/db';
 import { InventoryItem, Butchery, Sale } from '../types';
 import { AuthContext } from '../services/AuthContext';
 import { Toast } from '../components/Toast';
+import { catalogService } from '../services/catalogService';
 
 interface POSProps {
   selectedButcheryId: string;
@@ -173,18 +174,6 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
                         </button>
                     </div>
 
-                    <div className="flex flex-wrap gap-2 mb-4">
-                        {item.unitOfMeasure !== 'unit' && (
-                            <>
-                                <button onClick={() => updateQty(item.id, item.qty + 0.5)} className="bg-white border border-slate-200 px-3 py-1 rounded-lg text-[10px] font-black text-slate-500 hover:border-primary-500 hover:text-primary-600 transition-all">+0.5kg</button>
-                                <button onClick={() => updateQty(item.id, item.qty + 1.0)} className="bg-white border border-slate-200 px-3 py-1 rounded-lg text-[10px] font-black text-slate-500 hover:border-primary-500 hover:text-primary-600 transition-all">+1kg</button>
-                            </>
-                        )}
-                        {item.unitOfMeasure === 'unit' && (
-                            <button onClick={() => updateQty(item.id, item.qty + 1)} className="bg-white border border-slate-200 px-3 py-1 rounded-lg text-[10px] font-black text-slate-500 hover:border-primary-500 hover:text-primary-600 transition-all">+1 Unit</button>
-                        )}
-                    </div>
-
                     <div className="flex items-center justify-between">
                         <div className="flex items-center bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden h-12">
                             <button onClick={() => updateQty(item.id, item.qty - (item.unitOfMeasure==='unit'?1:0.1))} className="w-12 h-full hover:bg-slate-50 transition-colors border-r border-slate-50"><i className="fas fa-minus text-[10px]"></i></button>
@@ -223,27 +212,16 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
                   <i className="fas fa-search absolute left-6 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary-500 transition-colors"></i>
                   <input placeholder="Search cuts, drinks or snacks..." className="w-full bg-white border-none rounded-[1.5rem] py-4 pl-14 pr-6 shadow-premium outline-none ring-1 ring-slate-100 focus:ring-2 focus:ring-primary-500 transition-all font-bold text-slate-700" value={search} onChange={e=>setSearch(e.target.value)} />
               </div>
-              <div className="flex bg-slate-100 p-1.5 rounded-2xl h-14 shrink-0">
-                  <button className="px-6 rounded-xl text-[10px] font-black bg-white shadow-sm text-primary-600 uppercase">Catalog View</button>
-                  <button className="px-6 rounded-xl text-[10px] font-black text-slate-500 uppercase">Favorites</button>
-              </div>
           </div>
           
           <div className="flex-1 overflow-y-auto scrollbar-hide">
               <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 pb-20">
                   {inventory.filter(i=>i.name.toLowerCase().includes(search.toLowerCase())).map((item, idx) => (
                       <button key={item.id} onClick={()=>addToCart(item)} disabled={isBlocked || item.currentStockLevel<=0} className="bg-white p-2.5 rounded-[2.5rem] shadow-premium border border-slate-50 hover:border-primary-300 transition-all group relative overflow-hidden flex flex-col animate-slide-up" style={{animationDelay:`${idx*20}ms`}}>
-                          <div className="aspect-square rounded-[2rem] bg-slate-50 overflow-hidden relative mb-4">
-                              {item.imageUrl ? (
-                                  <img src={item.imageUrl} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700" alt="" />
-                              ) : (
-                                  <div className="w-full h-full flex flex-col items-center justify-center text-slate-200 bg-gradient-to-br from-slate-50 to-slate-100">
-                                      <i className={`fas ${item.unitOfMeasure === 'unit' ? 'fa-box' : 'fa-drumstick-bite'} text-4xl mb-2 opacity-30`}></i>
-                                      <span className="text-[10px] font-black uppercase tracking-widest opacity-30">{item.type}</span>
-                                  </div>
-                              )}
+                          <div className={`aspect-square rounded-[2rem] flex flex-col items-center justify-center relative mb-4 transition-transform duration-500 group-hover:scale-105 ${catalogService.getColorClasses(item.type)}`}>
+                                <i className={`fas ${catalogService.getIcon(item.type)} text-5xl mb-3 opacity-40 group-hover:opacity-100 transition-opacity`}></i>
+                                <span className="text-[10px] font-black uppercase tracking-widest opacity-30">{item.type}</span>
                               
-                              {/* Stock Badge Overlay */}
                               <div className="absolute top-4 right-4 bg-white/90 backdrop-blur px-3 py-1.5 rounded-2xl shadow-sm border border-white/50">
                                   <p className="text-[10px] font-black text-slate-900 leading-none">
                                       {item.currentStockLevel.toFixed(1)}
@@ -251,12 +229,11 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
                                   </p>
                               </div>
 
-                              {item.currentStockLevel <= 5 && (
-                                  <div className="absolute bottom-4 left-4 bg-red-500 text-white text-[8px] font-black px-2 py-1 rounded-lg animate-pulse uppercase tracking-widest">Critical</div>
+                              {item.currentStockLevel <= item.minStockLevel && (
+                                  <div className="absolute bottom-4 left-4 bg-red-500 text-white text-[8px] font-black px-2 py-1 rounded-lg animate-pulse uppercase tracking-widest">Alert</div>
                               )}
                           </div>
                           <div className="px-4 pb-5">
-                              <p className="text-[10px] font-black text-primary-600 uppercase tracking-widest mb-1">{item.type}</p>
                               <h4 className="font-black text-slate-800 text-lg leading-tight truncate group-hover:text-primary-600 transition-colors mb-2">{item.name}</h4>
                               <div className="flex items-center justify-between mt-auto">
                                 <p className="font-black text-slate-900 text-xl">R{item.pricePerUnit.toFixed(0)}</p>
@@ -284,7 +261,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
       {/* Confirmation Modal */}
       {showConfirmModal && (
         <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-md z-[100] flex items-center justify-center p-6 animate-[fadeIn_0.2s]">
-          <div className="bg-white rounded-[3rem] p-12 max-w-sm w-full shadow-2xl animate-pop text-center">
+          <div className="bg-white rounded-[3rem] p-12 max-sm w-full shadow-2xl animate-pop text-center">
             <div className="w-24 h-24 bg-green-100 text-green-600 rounded-full flex items-center justify-center text-4xl mx-auto mb-8 shadow-inner"><i className="fas fa-receipt"></i></div>
             <h3 className="text-3xl font-black mb-2 tracking-tight">Process Payment?</h3>
             <p className="text-slate-500 font-medium mb-10">Process transaction for <span className="text-slate-950 font-black">R{total.toLocaleString()}</span> via {paymentMethod.toUpperCase()}?</p>
@@ -323,9 +300,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
                       <div ref={receiptRef} className="bg-white p-8 w-full max-w-[300px] shadow-lg border border-slate-200 font-mono text-[11px] leading-relaxed text-black">
                           <div className="center">
                               <p className="logo">GRILL LABS</p>
-                              <p className="bold">DEMO BUTCHERY BRANCH</p>
-                              <p>123 MAIN ST, MANZINI</p>
-                              <p>TEL: +268 7600 0000</p>
+                              <p className="bold">OFFICIAL RECEIPT</p>
                           </div>
                           <div className="divider"></div>
                           <p>DATE: {new Date(lastSale.timestamp).toLocaleString()}</p>

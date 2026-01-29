@@ -1,50 +1,67 @@
 
-import { db } from './db';
-import { MasterCatalogItem } from '../types';
+import { MEAT_LEXICON } from '../constants/lexicon';
+import { LexiconItem } from '../types';
+// Fix: Import catalogDiagnostics to enable search logging
 import { catalogDiagnostics } from './diagnostics';
 
-// High-quality Generic Fallbacks (Layer 5)
-const PLACEHOLDERS: Record<string, string> = {
-    'Beef': 'https://images.unsplash.com/photo-1558036117-15d82a90b9b1?auto=format&fit=crop&q=80&w=400',
-    'Pork': 'https://images.unsplash.com/photo-1602491950780-1c50110fed71?auto=format&fit=crop&q=80&w=400',
-    'Chicken': 'https://images.unsplash.com/photo-1606728035253-49e8a23146de?auto=format&fit=crop&q=80&w=400',
-    'Mutton': 'https://images.unsplash.com/photo-1602491673980-73aa38de027a?auto=format&fit=crop&q=80&w=400',
-    'Sausages': 'https://images.unsplash.com/photo-1614708709506-6502264e1011?auto=format&fit=crop&q=80&w=400',
-    'Drinks': 'https://images.unsplash.com/photo-1554866585-cd94860890b7?auto=format&fit=crop&q=80&w=400',
-    'Other': 'https://images.unsplash.com/photo-1603048588665-791ca8aea617?auto=format&fit=crop&q=80&w=400'
-};
+class CatalogService {
+    // High-quality Icon Mappings (Layer 5)
+    private CATEGORY_ICONS: Record<string, string> = {
+        'Beef': 'fa-drumstick-bite',
+        'Pork': 'fa-bacon',
+        'Chicken': 'fa-egg',
+        'Lamb': 'fa-bone',
+        'Sausage': 'fa-hotdog',
+        'Drinks': 'fa-wine-bottle',
+        'Grocery': 'fa-shopping-basket',
+        'Other': 'fa-box'
+    };
 
-class MasterCatalogService {
-    
-    public getPlaceholder(type: string): string {
-        return PLACEHOLDERS[type] || PLACEHOLDERS['Other'];
+    private CATEGORY_COLORS: Record<string, string> = {
+        'Beef': 'text-red-600 bg-red-50',
+        'Pork': 'text-pink-600 bg-pink-50',
+        'Chicken': 'text-amber-600 bg-amber-50',
+        'Lamb': 'text-purple-600 bg-purple-50',
+        'Sausage': 'text-orange-600 bg-orange-50',
+        'Drinks': 'text-blue-600 bg-blue-50',
+        'Grocery': 'text-emerald-600 bg-emerald-50',
+        'Other': 'text-slate-600 bg-slate-50'
+    };
+
+    public getIcon(type: string): string {
+        return this.CATEGORY_ICONS[type] || this.CATEGORY_ICONS['Other'];
     }
 
-    public searchCurated(query: string): { 
-        topMatch: MasterCatalogItem | null, 
-        candidates: MasterCatalogItem[],
-        confidence: number 
-    } {
-        const curatedList = db.getMasterCatalog();
-        const results = curatedList.map(item => {
-            const score = catalogDiagnostics.calculateScore(query, item.name, item.type, item.tags);
-            return { ...item, score };
-        })
-        .filter(i => i.score >= 40)
-        .sort((a, b) => b.score - a.score);
+    public getColorClasses(type: string): string {
+        return this.CATEGORY_COLORS[type] || this.CATEGORY_COLORS['Other'];
+    }
 
-        const top = results[0] || null;
+    public suggest(query: string): LexiconItem[] {
+        if (!query || query.length < 1) return [];
+        const q = query.toLowerCase();
+        const results = MEAT_LEXICON.filter(item => 
+            item.name.toLowerCase().includes(q) || 
+            item.tags.some(t => t.toLowerCase().includes(q)) ||
+            item.type.toLowerCase().includes(q)
+        ).slice(0, 5);
+
+        // Fix: Add logging for diagnostic visibility
+        if (results.length > 0) {
+            catalogDiagnostics.logSearch({
+                query,
+                status: results[0].name.toLowerCase() === q ? 'high_confidence' : 'ambiguous',
+                confidenceScore: results[0].name.toLowerCase() === q ? 100 : 75,
+                selectedName: results[0].name,
+                alternatives: results.slice(1).map(r => ({ name: r.name, score: 60 }))
+            });
+        }
         
-        return {
-            topMatch: top && top.score >= 85 ? top : null,
-            candidates: results.slice(0, 3),
-            confidence: top ? top.score : 0
-        };
+        return results;
     }
 
     public getTypes(): string[] {
-        return Object.keys(PLACEHOLDERS);
+        return Object.keys(this.CATEGORY_ICONS);
     }
 }
 
-export const catalogService = new MasterCatalogService();
+export const catalogService = new CatalogService();
