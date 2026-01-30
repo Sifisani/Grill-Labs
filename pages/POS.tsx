@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useContext, useRef } from 'react';
+import React, { useState, useEffect, useContext, useRef, useMemo } from 'react';
 import { db } from '../services/db';
 import { InventoryItem, Butchery, Sale } from '../types';
 import { AuthContext } from '../services/AuthContext';
@@ -15,383 +15,420 @@ interface CartItem extends InventoryItem {
   qty: number;
 }
 
-const QuantityInput = ({ value, onChange, onBlurRemove, step }: any) => {
-  const [localVal, setLocalVal] = useState(value.toString());
-  useEffect(() => {
-    const rounded = Math.round(value * 1000) / 1000;
-    if (parseFloat(localVal) !== rounded) setLocalVal(rounded.toString());
-  }, [value]);
-
-  return (
-    <input 
-      type="number" step={step} value={localVal}
-      onChange={e => { setLocalVal(e.target.value); const n = parseFloat(e.target.value); if(!isNaN(n) && n>=0) onChange(n); }}
-      onBlur={() => { const n = parseFloat(localVal); if(isNaN(n) || n<=0) onBlurRemove(); else onChange(Math.round(n*1000)/1000); }}
-      className="w-20 text-center font-black text-slate-900 bg-white border-y border-slate-200 py-2 focus:ring-0 outline-none text-base h-12"
-    />
-  );
-};
-
 export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
   const { user } = useContext(AuthContext);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [search, setSearch] = useState('');
+  const [activeCategory, setActiveCategory] = useState('All');
+  
+  // Modals
+  const [weightModal, setWeightModal] = useState<InventoryItem | null>(null);
+  const [tempWeight, setTempWeight] = useState('');
+  const [paymentModal, setPaymentModal] = useState(false);
   const [amountTendered, setAmountTendered] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'card'>('cash');
-  const [toast, setToast] = useState<any>(null);
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
-  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  const [successModal, setSuccessModal] = useState(false);
   const [lastSale, setLastSale] = useState<Sale | null>(null);
-  const [status, setStatus] = useState<any>(null);
+
+  const [toast, setToast] = useState<any>(null);
   const [isMobileCartOpen, setIsMobileCartOpen] = useState(false);
-  const [emailInput, setEmailInput] = useState('');
-  const [isEmailing, setIsEmailing] = useState(false);
 
   const receiptRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const load = () => {
       setInventory(db.getInventory(selectedButcheryId));
-      setStatus(db.getTradingStatus(selectedButcheryId));
     };
     load();
     return db.subscribe(load);
   }, [selectedButcheryId]);
 
-  const total = cart.reduce((acc, item) => acc + (item.pricePerUnit * item.qty), 0);
-  const isBlocked = status?.status === 'closed' || !selectedButcheryId;
+  const total = useMemo(() => cart.reduce((acc, item) => acc + (item.pricePerUnit * item.qty), 0), [cart]);
 
-  const addToCart = (item: InventoryItem) => {
-    if (isBlocked) return;
-    if (item.currentStockLevel <= 0) { setToast({ msg: 'Out of Stock!', type: 'error' }); return; }
-    
-    setCart(prev => {
-      const exists = prev.find(c => c.id === item.id);
-      const isUnit = item.unitOfMeasure === 'unit';
-      const step = isUnit ? 1 : 0.5;
-      if (exists) {
-        const next = Math.round((exists.qty + step)*1000)/1000;
-        if (next > item.currentStockLevel) { setToast({msg:'Stock limit reached', type:'error'}); return prev; }
-        return prev.map(c => c.id === item.id ? { ...c, qty: next } : c);
-      }
-      return [...prev, { ...item, qty: step }];
+  const categories = useMemo(() => ['All', ...catalogService.getTypes()], []);
+
+  const filteredInventory = useMemo(() => {
+    return inventory.filter(i => {
+      const matchesSearch = i.name.toLowerCase().includes(search.toLowerCase());
+      const matchesCat = activeCategory === 'All' || i.type === activeCategory;
+      return matchesSearch && matchesCat;
     });
+  }, [inventory, search, activeCategory]);
+
+  const handleItemClick = (item: InventoryItem) => {
+    if (item.currentStockLevel <= 0) {
+      setToast({ msg: 'Critical: Zero Stock Available', type: 'error' });
+      return;
+    }
+
+    if (item.unitOfMeasure === 'unit') {
+      addToCart(item, 1);
+    } else {
+      setWeightModal(item);
+      setTempWeight('');
+    }
   };
 
-  const updateQty = (id: string, n: number, allowRemove = true) => {
-    const qty = Math.round(n * 1000) / 1000;
-    if (qty <= 0 && allowRemove) { setCart(p => p.filter(c => c.id !== id)); return; }
-    const item = inventory.find(i => i.id === id);
-    if (item && qty > item.currentStockLevel) return;
-    setCart(p => p.map(c => c.id === id ? { ...c, qty } : c));
+  const addToCart = (item: InventoryItem, qty: number) => {
+    setCart(prev => {
+      const existing = prev.find(c => c.id === item.id);
+      if (existing) {
+        const newQty = existing.qty + qty;
+        if (newQty > item.currentStockLevel) {
+            setToast({ msg: 'Warning: Exceeds physical stock', type: 'warning' });
+            return prev;
+        }
+        return prev.map(c => c.id === item.id ? { ...c, qty: newQty } : c);
+      }
+      return [...prev, { ...item, qty }];
+    });
+    setWeightModal(null);
+  };
+
+  const removeFromCart = (id: string) => {
+    setCart(prev => prev.filter(c => c.id !== id));
   };
 
   const finalizeSale = async () => {
-    if (!user) return;
-    const name = user.firstName ? `${user.firstName} ${user.lastName?.charAt(0)}.` : user.email.split('@')[0];
+    if (!user || cart.length === 0) return;
+    
+    const cashierName = user.firstName ? `${user.firstName} ${user.lastName?.charAt(0)}.` : user.email.split('@')[0];
+    
     const saleData = {
       butcheryId: selectedButcheryId,
       cashierId: user.id,
-      cashierName: name,
+      cashierName,
       cashierRole: user.role,
       totalAmount: total,
       amountTendered: parseFloat(amountTendered) || total,
-      changeGiven: (parseFloat(amountTendered) || total) - total,
+      changeGiven: Math.max(0, (parseFloat(amountTendered) || total) - total),
       paymentMethod,
-      items: cart.map(c => ({ inventoryItemId: c.id, quantity: c.qty, priceAtSale: c.pricePerUnit, costPrice: c.costPrice, name: c.name, type: c.type, id: '' }))
+      items: cart.map(c => ({ 
+        inventoryItemId: c.id, 
+        quantity: c.qty, 
+        priceAtSale: c.pricePerUnit, 
+        costPrice: c.costPrice, 
+        name: c.name, 
+        type: c.type 
+      }))
     };
 
-    const sale = await db.createSale(saleData);
-    setLastSale(sale);
-    setCart([]); 
-    setAmountTendered(''); 
-    setShowConfirmModal(false); 
-    setIsMobileCartOpen(false);
-    setShowSuccessModal(true);
-    setToast({ msg: 'Sale Successful', type: 'success' });
+    try {
+      const sale = await db.createSale(saleData);
+      setLastSale(sale);
+      setCart([]);
+      setPaymentModal(false);
+      setSuccessModal(true);
+    } catch (err) {
+      setToast({ msg: 'Terminal Error: Transaction Failed', type: 'error' });
+    }
   };
 
-  const handlePrintReceipt = () => {
-    const printWindow = window.open('', '_blank');
-    if (!printWindow || !receiptRef.current) return;
-
-    const html = `
-      <html>
-        <head>
-          <title>Receipt - Grill Labs</title>
-          <style>
-            @page { size: 80mm auto; margin: 0; }
-            body { font-family: 'Courier New', Courier, monospace; width: 80mm; padding: 10mm; font-size: 12px; line-height: 1.2; color: black; }
-            .center { text-align: center; }
-            .bold { font-weight: bold; }
-            .divider { border-top: 1px dashed #000; margin: 5mm 0; }
-            .flex { display: flex; justify-content: space-between; }
-            .logo { font-size: 20px; font-weight: 900; margin-bottom: 2mm; }
-            .item-row { margin-bottom: 2mm; }
-            @media print { body { width: 80mm; } }
-          </style>
-        </head>
-        <body>${receiptRef.current.innerHTML}</body>
-        <script>window.onload = () => { window.print(); window.close(); }</script>
-      </html>
-    `;
-    printWindow.document.write(html);
-    printWindow.document.close();
+  const handleQuickCash = (amt: number) => {
+      setAmountTendered(amt.toString());
   };
-
-  const handleEmailReceipt = () => {
-      if (!emailInput) return;
-      setIsEmailing(true);
-      setTimeout(() => {
-          setIsEmailing(false);
-          setToast({ msg: 'Digital Receipt Sent!', type: 'success' });
-          setEmailInput('');
-      }, 1500);
-  };
-
-  const renderCart = (isMobile = false) => (
-    <div className={`flex flex-col h-full ${isMobile ? 'bg-white' : 'bg-white border-l border-slate-100 shadow-2xl'}`}>
-        <div className="p-8 border-b border-slate-50">
-            <h2 className="text-2xl font-black text-slate-900 tracking-tight">Active Order</h2>
-            <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-1">{cart.length} items in tray</p>
-        </div>
-        <div className="flex-1 overflow-y-auto p-6 space-y-4 scrollbar-hide">
-            {cart.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center text-slate-300 opacity-50 space-y-4">
-                    <i className="fas fa-shopping-basket text-6xl"></i>
-                    <p className="font-bold text-sm text-center">Tap inventory items <br/> to start building order</p>
-                </div>
-            ) : cart.map((item) => (
-                <div key={item.id} className="p-5 rounded-3xl bg-slate-50 border border-slate-100 animate-pop">
-                    <div className="flex items-start justify-between mb-4">
-                        <div className="min-w-0 flex-1 mr-4">
-                            <p className="font-black text-slate-800 truncate text-lg">{item.name}</p>
-                            <p className="text-[10px] font-bold text-primary-600 uppercase tracking-widest">R{item.pricePerUnit} per {item.unitOfMeasure === 'unit' ? 'unit' : 'kg'}</p>
-                        </div>
-                        <button onClick={() => updateQty(item.id, 0)} className="text-slate-300 hover:text-red-500 transition-colors">
-                            <i className="fas fa-times-circle"></i>
-                        </button>
-                    </div>
-
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden h-12">
-                            <button onClick={() => updateQty(item.id, item.qty - (item.unitOfMeasure==='unit'?1:0.1))} className="w-12 h-full hover:bg-slate-50 transition-colors border-r border-slate-50"><i className="fas fa-minus text-[10px]"></i></button>
-                            <QuantityInput value={item.qty} onChange={(n:any)=>updateQty(item.id, n, false)} onBlurRemove={()=>updateQty(item.id, 0, true)} step={item.unitOfMeasure==='unit'?'1':'0.001'} />
-                            <button onClick={() => updateQty(item.id, item.qty + (item.unitOfMeasure==='unit'?1:0.1))} className="w-12 h-full hover:bg-slate-50 transition-colors border-l border-slate-50"><i className="fas fa-plus text-[10px]"></i></button>
-                        </div>
-                        <div className="text-right">
-                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Subtotal</p>
-                            <p className="font-black text-slate-900 text-lg">R{(item.pricePerUnit * item.qty).toFixed(2)}</p>
-                        </div>
-                    </div>
-                </div>
-            ))}
-        </div>
-        <div className="p-8 bg-slate-50 border-t border-slate-100 space-y-6">
-            <div className="flex justify-between items-end">
-                <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Payable Amount</span>
-                <span className="text-4xl font-black text-slate-900 tracking-tighter">R{total.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
-            </div>
-            <div className="flex p-1.5 bg-slate-200 rounded-2xl">
-                <button onClick={()=>setPaymentMethod('cash')} className={`flex-1 py-3 text-xs font-black rounded-xl transition-all ${paymentMethod==='cash'?'bg-white text-slate-900 shadow-sm':'text-slate-500'}`}>CASH</button>
-                <button onClick={()=>setPaymentMethod('card')} className={`flex-1 py-3 text-xs font-black rounded-xl transition-all ${paymentMethod==='card'?'bg-white text-slate-900 shadow-sm':'text-slate-500'}`}>CARD</button>
-            </div>
-            <button onClick={()=>setShowConfirmModal(true)} disabled={cart.length===0 || isBlocked} className="w-full bg-slate-950 text-white font-black py-5 rounded-[1.5rem] shadow-premium hover:bg-slate-900 active:scale-95 transition-all disabled:opacity-50">COMPLETE SALE</button>
-        </div>
-    </div>
-  );
 
   return (
-    <div className="h-[calc(100vh-140px)] flex gap-8">
+    <div className="h-[calc(100vh-140px)] flex gap-6 animate-slide-up">
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
       
-      <div className="flex-1 flex flex-col min-w-0">
-          <div className="mb-8 flex flex-col sm:flex-row gap-6 animate-slide-up">
-              <div className="flex-1 relative group">
-                  <i className="fas fa-search absolute left-6 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-primary-500 transition-colors"></i>
-                  <input placeholder="Search cuts, drinks or snacks..." className="w-full bg-white border-none rounded-[1.5rem] py-4 pl-14 pr-6 shadow-premium outline-none ring-1 ring-slate-100 focus:ring-2 focus:ring-primary-500 transition-all font-bold text-slate-700" value={search} onChange={e=>setSearch(e.target.value)} />
-              </div>
-          </div>
-          
-          <div className="flex-1 overflow-y-auto scrollbar-hide">
-              <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 pb-20">
-                  {inventory.filter(i=>i.name.toLowerCase().includes(search.toLowerCase())).map((item, idx) => (
-                      <button key={item.id} onClick={()=>addToCart(item)} disabled={isBlocked || item.currentStockLevel<=0} className="bg-white p-2.5 rounded-[2.5rem] shadow-premium border border-slate-50 hover:border-primary-300 transition-all group relative overflow-hidden flex flex-col animate-slide-up" style={{animationDelay:`${idx*20}ms`}}>
-                          <div className={`aspect-square rounded-[2rem] flex flex-col items-center justify-center relative mb-4 transition-transform duration-500 group-hover:scale-105 ${catalogService.getColorClasses(item.type)}`}>
-                                <i className={`fas ${catalogService.getIcon(item.type)} text-5xl mb-3 opacity-40 group-hover:opacity-100 transition-opacity`}></i>
-                                <span className="text-[10px] font-black uppercase tracking-widest opacity-30">{item.type}</span>
-                              
-                              <div className="absolute top-4 right-4 bg-white/90 backdrop-blur px-3 py-1.5 rounded-2xl shadow-sm border border-white/50">
-                                  <p className="text-[10px] font-black text-slate-900 leading-none">
-                                      {item.currentStockLevel.toFixed(1)}
-                                      <span className="text-[8px] ml-0.5 text-slate-400 uppercase">{item.unitOfMeasure === 'unit' ? 'ea' : 'kg'}</span>
-                                  </p>
-                              </div>
+      {/* LEFT: Inventory Grid */}
+      <div className="flex-1 flex flex-col min-w-0 bg-white rounded-[3.5rem] shadow-premium border border-slate-100 overflow-hidden">
+        
+        {/* Search & Categories */}
+        <div className="p-8 border-b border-slate-50 space-y-6 shrink-0">
+            <div className="relative group">
+                <i className="fas fa-search absolute left-6 top-1/2 -translate-y-1/2 text-slate-300 group-focus-within:text-primary-500 transition-colors"></i>
+                <input 
+                    placeholder="Quick search by name or tag..." 
+                    className="w-full bg-slate-50 border-none rounded-2xl py-4 pl-14 pr-6 font-bold text-slate-800 outline-none ring-2 ring-transparent focus:ring-primary-500 transition-all"
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                />
+            </div>
+            
+            <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-2">
+                {categories.map(cat => (
+                    <button 
+                        key={cat}
+                        onClick={() => setActiveCategory(cat)}
+                        className={`px-6 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest whitespace-nowrap transition-all ${activeCategory === cat ? 'bg-slate-950 text-white shadow-lg scale-105' : 'bg-slate-50 text-slate-400 hover:bg-slate-100'}`}
+                    >
+                        {cat}
+                    </button>
+                ))}
+            </div>
+        </div>
 
-                              {item.currentStockLevel <= item.minStockLevel && (
-                                  <div className="absolute bottom-4 left-4 bg-red-500 text-white text-[8px] font-black px-2 py-1 rounded-lg animate-pulse uppercase tracking-widest">Alert</div>
-                              )}
-                          </div>
-                          <div className="px-4 pb-5">
-                              <h4 className="font-black text-slate-800 text-lg leading-tight truncate group-hover:text-primary-600 transition-colors mb-2">{item.name}</h4>
-                              <div className="flex items-center justify-between mt-auto">
-                                <p className="font-black text-slate-900 text-xl">R{item.pricePerUnit.toFixed(0)}</p>
-                                <div className="w-8 h-8 rounded-full bg-slate-50 flex items-center justify-center text-slate-400 group-hover:bg-primary-600 group-hover:text-white transition-all"><i className="fas fa-plus text-[10px]"></i></div>
-                              </div>
-                          </div>
-                      </button>
-                  ))}
+        {/* Item Grid */}
+        <div className="flex-1 overflow-y-auto p-8 scrollbar-hide">
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-6">
+                {filteredInventory.map(item => (
+                    <button 
+                        key={item.id}
+                        onClick={() => handleItemClick(item)}
+                        className="group flex flex-col text-left transition-all active:scale-95"
+                    >
+                        <div className={`aspect-square rounded-[2rem] flex flex-col items-center justify-center relative mb-4 shadow-sm group-hover:shadow-xl transition-all ${catalogService.getColorClasses(item.type)}`}>
+                             <i className={`fas ${catalogService.getIcon(item.type)} text-4xl mb-2 opacity-40 group-hover:opacity-100 transition-opacity`}></i>
+                             <div className="absolute top-4 right-4 bg-white/90 px-2 py-1 rounded-xl text-[8px] font-black text-slate-900 border border-white">
+                                 {item.currentStockLevel.toFixed(1)}{item.unitOfMeasure === 'kg' ? 'kg' : 'ea'}
+                             </div>
+                        </div>
+                        <div className="px-2">
+                            <p className="font-black text-slate-800 text-sm leading-tight truncate">{item.name}</p>
+                            <p className="text-lg font-black text-primary-600 mt-1">R{item.pricePerUnit.toFixed(0)}</p>
+                        </div>
+                    </button>
+                ))}
+            </div>
+        </div>
+      </div>
+
+      {/* RIGHT: Cart Sidebar */}
+      <div className="w-[450px] shrink-0 bg-slate-900 rounded-[3.5rem] shadow-2xl flex flex-col overflow-hidden text-white relative">
+          <div className="absolute top-0 right-0 w-64 h-64 bg-primary-600/10 blur-[100px] pointer-events-none"></div>
+          
+          <div className="p-10 border-b border-white/5 shrink-0 flex justify-between items-center">
+              <div>
+                <h2 className="text-2xl font-black tracking-tight">Active Tray</h2>
+                <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mt-1">{cart.length} Asset Lines</p>
               </div>
+              <button onClick={() => setCart([])} className="w-10 h-10 rounded-2xl bg-white/5 hover:bg-red-500/20 hover:text-red-400 transition-all flex items-center justify-center">
+                  <i className="fas fa-trash-alt text-xs"></i>
+              </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-8 space-y-4 scrollbar-hide">
+              {cart.length === 0 ? (
+                  <div className="h-full flex flex-col items-center justify-center text-slate-700 opacity-50 space-y-6">
+                      <i className="fas fa-shopping-basket text-6xl"></i>
+                      <p className="font-black text-xs uppercase tracking-[0.2em] text-center">Ready for next <br/>customer input</p>
+                  </div>
+              ) : cart.map(item => (
+                  <div key={item.id} className="bg-white/5 p-5 rounded-3xl border border-white/5 group animate-pop">
+                      <div className="flex justify-between items-start mb-2">
+                        <div className="truncate pr-4">
+                            <p className="font-black text-sm truncate">{item.name}</p>
+                            <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">{item.qty.toFixed(3)}{item.unitOfMeasure} @ R{item.pricePerUnit}/unit</p>
+                        </div>
+                        <p className="font-black text-primary-500">R{(item.qty * item.pricePerUnit).toFixed(2)}</p>
+                      </div>
+                      <div className="flex justify-between items-center">
+                          <div className="flex gap-2">
+                              <button onClick={() => removeFromCart(item.id)} className="text-[8px] font-black uppercase text-red-500 hover:text-red-400">Remove</button>
+                          </div>
+                          <div className={`w-2 h-2 rounded-full ${item.qty > item.currentStockLevel ? 'bg-red-500 animate-pulse' : 'bg-green-500'}`}></div>
+                      </div>
+                  </div>
+              ))}
+          </div>
+
+          <div className="p-10 bg-black/40 border-t border-white/5 space-y-8 shrink-0">
+              <div className="flex justify-between items-end">
+                  <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-1">Total Payable</span>
+                  <span className="text-5xl font-black tracking-tighter text-white">R{total.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+              </div>
+              <button 
+                  onClick={() => setPaymentModal(true)}
+                  disabled={cart.length === 0}
+                  className="w-full bg-primary-600 text-white font-black py-6 rounded-[2rem] shadow-premium hover:bg-primary-500 hover:-translate-y-1 transition-all active:scale-95 disabled:opacity-30 uppercase tracking-[0.2em] text-xs"
+              >
+                  Checkout Terminal <i className="fas fa-chevron-right ml-2"></i>
+              </button>
           </div>
       </div>
 
-      <div className="hidden lg:block w-[450px] shrink-0 h-full">{renderCart(false)}</div>
-      
-      {/* Mobile Floating Cart Trigger */}
-      <button onClick={()=>setIsMobileCartOpen(true)} className="lg:hidden fixed bottom-10 right-10 w-20 h-20 bg-primary-600 text-white rounded-full shadow-glow-orange z-50 flex items-center justify-center text-2xl transition-transform active:scale-90">
-          <div className="relative">
-              <i className="fas fa-shopping-basket"></i>
-              {cart.length > 0 && <span className="absolute -top-3 -right-3 bg-white text-primary-600 text-[10px] font-black w-6 h-6 flex items-center justify-center rounded-full border-2 border-primary-600">{cart.length}</span>}
-          </div>
-      </button>
-
-      {isMobileCartOpen && <div className="fixed inset-0 z-[60] bg-white animate-slide-up"><div className="absolute top-8 right-8 z-[70]"><button onClick={()=>setIsMobileCartOpen(false)} className="w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-900"><i className="fas fa-times"></i></button></div>{renderCart(true)}</div>}
-
-      {/* Confirmation Modal */}
-      {showConfirmModal && (
-        <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-md z-[100] flex items-center justify-center p-6 animate-[fadeIn_0.2s]">
-          <div className="bg-white rounded-[3rem] p-12 max-sm w-full shadow-2xl animate-pop text-center">
-            <div className="w-24 h-24 bg-green-100 text-green-600 rounded-full flex items-center justify-center text-4xl mx-auto mb-8 shadow-inner"><i className="fas fa-receipt"></i></div>
-            <h3 className="text-3xl font-black mb-2 tracking-tight">Process Payment?</h3>
-            <p className="text-slate-500 font-medium mb-10">Process transaction for <span className="text-slate-950 font-black">R{total.toLocaleString()}</span> via {paymentMethod.toUpperCase()}?</p>
-            
-            {paymentMethod === 'cash' && (
-                <div className="mb-8">
-                    <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Amount Tendered</label>
-                    <input 
-                        type="number" 
-                        value={amountTendered} 
-                        onChange={e => setAmountTendered(e.target.value)} 
-                        placeholder={`R${total.toFixed(2)}`}
-                        className="w-full bg-slate-50 border-none rounded-2xl py-4 px-6 text-center text-2xl font-black text-slate-900 focus:ring-2 focus:ring-primary-500 outline-none"
-                    />
-                    {amountTendered && parseFloat(amountTendered) > total && (
-                        <p className="mt-4 text-sm font-bold text-green-600 bg-green-50 py-2 rounded-xl">Change: R{(parseFloat(amountTendered) - total).toFixed(2)}</p>
-                    )}
-                </div>
-            )}
-
-            <div className="flex gap-4">
-                <button onClick={()=>setShowConfirmModal(false)} className="flex-1 py-4 font-black text-slate-400 hover:text-slate-900 transition-colors uppercase text-xs">Cancel</button>
-                <button onClick={finalizeSale} className="flex-1 py-4 bg-slate-950 text-white rounded-2xl font-black shadow-premium hover:bg-black transition-all">CONFIRM</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Success & Receipt Modal */}
-      {showSuccessModal && lastSale && (
-          <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-xl z-[110] flex items-center justify-center p-6 animate-[fadeIn_0.3s]">
-              <div className="grid grid-cols-1 md:grid-cols-2 max-w-4xl w-full bg-white rounded-[3rem] shadow-2xl overflow-hidden animate-pop">
+      {/* MODAL: Weight Precision Entry */}
+      {weightModal && (
+          <div className="fixed inset-0 z-[120] bg-slate-950/80 backdrop-blur-xl flex items-center justify-center p-6 animate-[fadeIn_0.2s]">
+              <div className="bg-white rounded-[4rem] p-12 max-w-lg w-full shadow-2xl animate-pop text-center relative overflow-hidden">
+                  <div className={`absolute top-0 inset-x-0 h-2 ${catalogService.getColorClasses(weightModal.type)}`}></div>
+                  <h3 className="text-3xl font-black text-slate-900 mb-2">{weightModal.name}</h3>
+                  <p className="text-slate-400 font-bold text-xs uppercase tracking-widest mb-8">Scale Input Required (kg)</p>
                   
-                  {/* Left Side: Receipt Preview */}
-                  <div className="bg-slate-50 p-8 flex flex-col items-center justify-center border-r border-slate-100">
-                      <div ref={receiptRef} className="bg-white p-8 w-full max-w-[300px] shadow-lg border border-slate-200 font-mono text-[11px] leading-relaxed text-black">
-                          <div className="center">
-                              <p className="logo">GRILL LABS</p>
-                              <p className="bold">OFFICIAL RECEIPT</p>
-                          </div>
-                          <div className="divider"></div>
-                          <p>DATE: {new Date(lastSale.timestamp).toLocaleString()}</p>
-                          <p>SALE ID: #{lastSale.id.slice(-6).toUpperCase()}</p>
-                          <p>CASHIER: {lastSale.cashierName}</p>
-                          <div className="divider"></div>
-                          {lastSale.items.map((item, i) => (
-                              <div key={i} className="item-row">
-                                  <p className="bold uppercase">{item.name}</p>
-                                  <div className="flex">
-                                      <span>{item.quantity.toFixed(2)} x R{item.priceAtSale.toFixed(2)}</span>
-                                      <span className="bold">R{(item.quantity * item.priceAtSale).toFixed(2)}</span>
-                                  </div>
-                              </div>
-                          ))}
-                          <div className="divider"></div>
-                          <div className="flex bold" style={{ fontSize: '16px', margin: '4mm 0' }}>
-                              <span>TOTAL</span>
-                              <span>R{lastSale.totalAmount.toFixed(2)}</span>
-                          </div>
-                          <div className="flex">
-                              <span>PAID ({lastSale.paymentMethod.toUpperCase()})</span>
-                              <span>R{lastSale.amountTendered.toFixed(2)}</span>
-                          </div>
-                          <div className="flex">
-                              <span>CHANGE</span>
-                              <span>R{lastSale.changeGiven.toFixed(2)}</span>
-                          </div>
-                          <div className="divider"></div>
-                          <div className="center">
-                              <p className="bold">THANK YOU FOR YOUR PATRONAGE</p>
-                              <p>SYSTEM BY GRILL LABS</p>
-                          </div>
-                      </div>
+                  <div className="bg-slate-50 rounded-3xl p-8 mb-8 border border-slate-100">
+                      <input 
+                          autoFocus
+                          type="number" 
+                          step="0.001"
+                          placeholder="0.000"
+                          className="w-full bg-transparent border-none text-center text-6xl font-black text-slate-900 focus:ring-0 outline-none placeholder-slate-200"
+                          value={tempWeight}
+                          onChange={e => setTempWeight(e.target.value)}
+                          onKeyDown={e => e.key === 'Enter' && tempWeight && addToCart(weightModal, parseFloat(tempWeight))}
+                      />
+                      <p className="text-primary-600 font-black text-xl mt-4">
+                        {tempWeight ? `R${(parseFloat(tempWeight) * weightModal.pricePerUnit).toFixed(2)}` : 'R0.00'}
+                      </p>
                   </div>
 
-                  {/* Right Side: Actions */}
-                  <div className="p-12 flex flex-col">
-                      <div className="mb-10">
-                          <div className="w-16 h-16 bg-green-500 text-white rounded-2xl flex items-center justify-center text-2xl mb-6 shadow-lg shadow-green-500/30">
-                              <i className="fas fa-check-double"></i>
-                          </div>
-                          <h2 className="text-4xl font-black text-slate-900 tracking-tight mb-2">Sale Complete</h2>
-                          <p className="text-slate-500 font-medium leading-relaxed">Transaction saved successfully. What would you like to do with the receipt?</p>
-                      </div>
-
-                      <div className="space-y-4 flex-1">
-                          <button 
-                            onClick={handlePrintReceipt}
-                            className="w-full flex items-center justify-between p-5 bg-white border-2 border-slate-100 rounded-[1.5rem] hover:border-primary-500 hover:bg-primary-50 transition-all group"
-                          >
-                              <div className="flex items-center gap-4">
-                                  <div className="w-12 h-12 rounded-xl bg-slate-100 flex items-center justify-center text-slate-400 group-hover:bg-primary-600 group-hover:text-white transition-all"><i className="fas fa-print"></i></div>
-                                  <div className="text-left">
-                                      <p className="font-black text-slate-800">Print Paper Slip</p>
-                                      <p className="text-[10px] font-bold text-slate-400 uppercase">Auto-formatted for 80mm</p>
-                                  </div>
-                              </div>
-                              <i className="fas fa-chevron-right text-slate-200 group-hover:text-primary-500 transition-colors"></i>
-                          </button>
-
-                          <div className="p-5 bg-white border-2 border-slate-100 rounded-[1.5rem] focus-within:border-primary-500 transition-all">
-                              <p className="font-black text-slate-800 mb-4">Email Digital Receipt</p>
-                              <div className="flex gap-2">
-                                  <input 
-                                    type="email" 
-                                    placeholder="customer@email.com"
-                                    value={emailInput}
-                                    onChange={e => setEmailInput(e.target.value)}
-                                    className="flex-1 bg-slate-50 border-none rounded-xl px-4 py-3 outline-none text-sm font-bold"
-                                  />
-                                  <button 
-                                    onClick={handleEmailReceipt}
-                                    disabled={!emailInput || isEmailing}
-                                    className="bg-slate-950 text-white px-6 rounded-xl font-black text-xs hover:bg-primary-600 transition-all disabled:opacity-50"
-                                  >
-                                      {isEmailing ? <i className="fas fa-spinner fa-spin"></i> : 'SEND'}
-                                  </button>
-                              </div>
-                          </div>
-                      </div>
-
+                  <div className="grid grid-cols-2 gap-4">
+                      <button onClick={() => setWeightModal(null)} className="py-5 font-black text-slate-400 uppercase text-xs tracking-widest">Abort</button>
                       <button 
-                        onClick={() => setShowSuccessModal(false)}
-                        className="w-full mt-10 py-5 bg-slate-950 text-white rounded-[1.5rem] font-black shadow-premium hover:bg-slate-900 transition-all uppercase tracking-widest text-xs"
+                        onClick={() => tempWeight && addToCart(weightModal, parseFloat(tempWeight))}
+                        className="py-5 bg-slate-950 text-white rounded-2xl font-black shadow-lg hover:bg-primary-600 transition-all uppercase tracking-widest text-xs"
                       >
-                          New Transaction <i className="fas fa-arrow-right ml-2"></i>
+                        Add to Tray
                       </button>
                   </div>
               </div>
           </div>
+      )}
+
+      {/* MODAL: Payment Processing */}
+      {paymentModal && (
+          <div className="fixed inset-0 z-[130] bg-slate-950/90 backdrop-blur-2xl flex items-center justify-center p-6 animate-[fadeIn_0.3s]">
+              <div className="bg-white rounded-[4rem] p-16 max-w-4xl w-full shadow-2xl animate-pop grid grid-cols-1 md:grid-cols-2 gap-12">
+                  
+                  <div className="space-y-8">
+                      <div>
+                          <h3 className="text-4xl font-black text-slate-900 tracking-tight mb-2">Checkout</h3>
+                          <p className="text-slate-500 font-medium">Finalize order and process payment.</p>
+                      </div>
+
+                      <div className="bg-slate-50 rounded-[2.5rem] p-10 border border-slate-100">
+                          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Grand Total</p>
+                          <p className="text-6xl font-black text-slate-900 tracking-tighter">R{total.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
+                      </div>
+
+                      <div className="space-y-4">
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-2">Payment Modality</p>
+                        <div className="grid grid-cols-2 gap-4">
+                            <button onClick={() => setPaymentMethod('cash')} className={`p-6 rounded-3xl border-2 transition-all flex flex-col items-center gap-2 ${paymentMethod === 'cash' ? 'bg-primary-50 border-primary-500 text-primary-600' : 'bg-white border-slate-100 text-slate-400 hover:border-slate-200'}`}>
+                                <i className="fas fa-money-bill-wave text-2xl"></i>
+                                <span className="font-black text-xs uppercase tracking-widest">CASH</span>
+                            </button>
+                            <button onClick={() => setPaymentMethod('card')} className={`p-6 rounded-3xl border-2 transition-all flex flex-col items-center gap-2 ${paymentMethod === 'card' ? 'bg-primary-50 border-primary-500 text-primary-600' : 'bg-white border-slate-100 text-slate-400 hover:border-slate-200'}`}>
+                                <i className="fas fa-credit-card text-2xl"></i>
+                                <span className="font-black text-xs uppercase tracking-widest">CARD</span>
+                            </button>
+                        </div>
+                      </div>
+                  </div>
+
+                  <div className="flex flex-col justify-between">
+                      {paymentMethod === 'cash' ? (
+                          <div className="space-y-8">
+                             <div>
+                                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4 ml-2">Amount Tendered</label>
+                                <input 
+                                    autoFocus
+                                    className="w-full bg-slate-50 border-none rounded-2xl py-6 px-10 text-4xl font-black text-slate-900 focus:ring-2 focus:ring-primary-500 outline-none shadow-inner"
+                                    placeholder={`R${total.toFixed(0)}`}
+                                    value={amountTendered}
+                                    onChange={e => setAmountTendered(e.target.value)}
+                                />
+                             </div>
+
+                             <div className="grid grid-cols-3 gap-3">
+                                {[50, 100, 200, 500].map(amt => (
+                                    <button 
+                                        key={amt} 
+                                        onClick={() => handleQuickCash(amt)}
+                                        className="py-4 bg-white border border-slate-200 rounded-xl font-black text-slate-600 hover:bg-slate-50 transition-colors"
+                                    >
+                                        R{amt}
+                                    </button>
+                                ))}
+                                <button onClick={() => setAmountTendered(total.toString())} className="col-span-2 py-4 bg-slate-100 rounded-xl font-black text-slate-800 uppercase text-[10px] tracking-widest">Exact Amount</button>
+                             </div>
+
+                             {amountTendered && parseFloat(amountTendered) >= total && (
+                                 <div className="bg-green-500 text-white p-6 rounded-[2rem] flex justify-between items-center shadow-lg animate-pop">
+                                     <span className="text-[10px] font-black uppercase tracking-widest">Return Change:</span>
+                                     <span className="text-3xl font-black">R{(parseFloat(amountTendered) - total).toFixed(2)}</span>
+                                 </div>
+                             )}
+                          </div>
+                      ) : (
+                          <div className="flex-1 flex flex-col items-center justify-center text-center p-10 border-2 border-dashed border-slate-200 rounded-[3rem] bg-slate-50">
+                              <i className="fas fa-credit-card text-6xl text-slate-300 mb-6"></i>
+                              <p className="text-slate-500 font-bold">Please process the transaction <br/> on your physical card terminal.</p>
+                          </div>
+                      )}
+
+                      <div className="pt-10 flex gap-4">
+                          <button onClick={() => setPaymentModal(false)} className="flex-1 py-5 font-black text-slate-400 uppercase text-xs">Abort</button>
+                          <button 
+                            onClick={finalizeSale}
+                            disabled={paymentMethod === 'cash' && (!amountTendered || parseFloat(amountTendered) < total)}
+                            className="flex-[2] py-6 bg-slate-950 text-white rounded-[2rem] font-black shadow-premium hover:bg-primary-600 transition-all uppercase tracking-widest text-xs disabled:opacity-20"
+                          >
+                            COMMIT TRANSACTION
+                          </button>
+                      </div>
+                  </div>
+              </div>
+          </div>
+      )}
+
+      {/* MODAL: Success & Receipt (Same structure but refined for the new theme) */}
+      {successModal && lastSale && (
+           <div className="fixed inset-0 z-[200] bg-slate-950/95 backdrop-blur-3xl flex items-center justify-center p-6 animate-[fadeIn_0.3s]">
+               <div className="bg-white rounded-[4rem] max-w-5xl w-full shadow-2xl overflow-hidden flex flex-col md:flex-row animate-pop">
+                    <div className="bg-slate-50 p-12 flex flex-col items-center justify-center border-r border-slate-100 md:w-1/2">
+                         <div ref={receiptRef} className="bg-white p-10 w-full max-w-[320px] shadow-2xl border border-slate-200 font-mono text-[11px] text-black leading-relaxed">
+                             <div className="text-center mb-6">
+                                <h4 className="text-2xl font-black mb-1">GRILL LABS</h4>
+                                <p className="text-[8px] uppercase tracking-widest opacity-50">Precision Meat Management</p>
+                             </div>
+                             <div className="border-t border-dashed border-slate-300 my-4"></div>
+                             <p>TX: #{lastSale.id.slice(-8).toUpperCase()}</p>
+                             <p>TIME: {new Date(lastSale.timestamp).toLocaleString()}</p>
+                             <p>STAFF: {lastSale.cashierName}</p>
+                             <div className="border-t border-dashed border-slate-300 my-4"></div>
+                             {lastSale.items.map((it, idx) => (
+                                 <div key={idx} className="mb-2">
+                                     <p className="font-bold">{it.name}</p>
+                                     <div className="flex justify-between">
+                                         <span>{it.quantity.toFixed(3)} x R{it.priceAtSale.toFixed(2)}</span>
+                                         <span>R{(it.quantity * it.priceAtSale).toFixed(2)}</span>
+                                     </div>
+                                 </div>
+                             ))}
+                             <div className="border-t border-dashed border-slate-300 my-4"></div>
+                             <div className="flex justify-between font-black text-lg">
+                                 <span>TOTAL</span>
+                                 <span>R{lastSale.totalAmount.toFixed(2)}</span>
+                             </div>
+                             <p className="text-center mt-8 text-[10px] font-bold">THANK YOU FOR YOUR PATRONAGE</p>
+                         </div>
+                    </div>
+                    <div className="p-16 flex flex-col md:w-1/2">
+                        <div className="w-20 h-20 bg-green-500 text-white rounded-3xl flex items-center justify-center text-3xl mb-8 shadow-lg shadow-green-500/20">
+                            <i className="fas fa-check-double"></i>
+                        </div>
+                        <h2 className="text-4xl font-black text-slate-900 tracking-tight mb-4">Transaction Vaulted</h2>
+                        <p className="text-slate-500 font-medium mb-12">Stock levels deducted and revenue logged. Select an action to proceed.</p>
+                        
+                        <div className="space-y-4 flex-1">
+                            <button onClick={() => window.print()} className="w-full flex items-center gap-6 p-6 bg-slate-50 rounded-3xl border border-slate-100 hover:border-primary-500 hover:bg-primary-50 transition-all group">
+                                <div className="w-12 h-12 rounded-2xl bg-white shadow-sm flex items-center justify-center group-hover:bg-primary-600 group-hover:text-white transition-all"><i className="fas fa-print"></i></div>
+                                <div className="text-left">
+                                    <p className="font-black text-slate-900">Print Paper Receipt</p>
+                                    <p className="text-[10px] text-slate-400 font-bold uppercase">Standard 80mm Thermal</p>
+                                </div>
+                            </button>
+                            <div className="p-6 bg-slate-50 rounded-3xl border border-slate-100 focus-within:border-primary-500 transition-all">
+                                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">Digital Copy</p>
+                                <div className="flex gap-2">
+                                    <input placeholder="customer@email.com" className="flex-1 bg-white border border-slate-200 rounded-xl px-4 py-3 outline-none font-bold" />
+                                    <button className="bg-slate-950 text-white px-6 rounded-xl font-black text-xs uppercase tracking-widest">Send</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <button 
+                            onClick={() => setSuccessModal(false)}
+                            className="w-full mt-12 py-6 bg-slate-950 text-white rounded-[2rem] font-black shadow-premium hover:bg-slate-800 transition-all uppercase tracking-[0.3em] text-[10px]"
+                        >
+                            Next Transaction <i className="fas fa-plus ml-3"></i>
+                        </button>
+                    </div>
+               </div>
+           </div>
       )}
     </div>
   );
