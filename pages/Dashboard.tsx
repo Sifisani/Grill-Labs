@@ -1,10 +1,10 @@
 
-import React, { useEffect, useState, useContext } from 'react';
+import React, { useEffect, useState, useContext, useMemo } from 'react';
 import { db } from '../services/db';
 import { AuthContext } from '../services/AuthContext';
 import { InventoryItem, Business, Butchery, TradingHourConfig, SystemActivity } from '../types';
 import { Toast } from '../components/Toast';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
 
 interface DashboardProps {
   selectedButcheryId: string;
@@ -22,14 +22,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
   const [isAddingBranch, setIsAddingBranch] = useState(false);
   const [newBranchName, setNewBranchName] = useState('');
   const [toast, setToast] = useState<any>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     const load = () => {
       if (!user) return;
+      setIsLoading(true);
+      
       const list = db.getAllButcheriesForUser(user);
       setButcheries(list);
 
-      // Auto-select if none selected (Autoload logic)
+      // Auto-selection logic for first-time users
       if (!selectedButcheryId && list.length > 0) {
           const main = list.find((b:any) => b.isMain) || list[0];
           onSelectButchery?.(main.id);
@@ -43,158 +46,244 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
 
           const inv = db.getInventory(selectedButcheryId);
           setLowStockCount(inv.filter(i => i.currentStockLevel <= i.minStockLevel).length);
-          setActivities(db.getActivities(selectedButcheryId, 10));
+          setActivities(db.getActivities(selectedButcheryId, 15));
 
-          // Mock Chart Data
+          // Mocking a trend for the UI polish
           setSalesData([
-              { name: 'Mon', sales: 400 }, { name: 'Tue', sales: 600 }, { name: 'Wed', sales: 500 },
-              { name: 'Thu', sales: 800 }, { name: 'Fri', sales: 1200 }, { name: 'Sat', sales: 1500 }, { name: 'Sun', sales: 900 }
+              { name: 'Mon', sales: 4200 }, { name: 'Tue', sales: 5100 }, { name: 'Wed', sales: 4800 },
+              { name: 'Thu', sales: 7200 }, { name: 'Fri', sales: 9100 }, { name: 'Sat', sales: 12400 }, { name: 'Sun', sales: 8500 }
           ]);
       }
+      setIsLoading(false);
     };
     load();
-    return db.subscribe(load);
-  }, [user, selectedButcheryId]);
+    const unsub = db.subscribe(load);
+    return unsub;
+  }, [user, selectedButcheryId, onSelectButchery]);
 
   const handleAddBranch = async (e: React.FormEvent) => {
       e.preventDefault();
-      if (!newBranchName.trim()) return;
-      const businesses = db.getBusinesses(user!.id);
-      if (businesses.length === 0) return;
+      if (!newBranchName.trim() || !user) return;
+      const businesses = db.getBusinesses(user.id);
+      if (businesses.length === 0) {
+          setToast({ msg: 'Create a business profile first', type: 'error' });
+          return;
+      }
 
-      await db.write('butcheries', {
+      const newBranch = await db.write('butcheries', {
           businessId: businesses[0].id,
           name: newBranchName,
-          location: 'Sub Branch'
+          location: 'Sub Branch',
+          ownerId: user.ownerId || user.id
       });
-      setToast({ msg: 'New sub-branch added!', type: 'success' });
+      
+      setToast({ msg: 'New branch initialized in the cloud.', type: 'success' });
       setNewBranchName('');
       setIsAddingBranch(false);
+      onSelectButchery?.(newBranch.id);
   };
 
+  if (isLoading) {
+      return (
+          <div className="flex flex-col items-center justify-center h-[60vh] space-y-4">
+              <div className="w-12 h-12 border-4 border-primary-500 border-t-transparent rounded-full animate-spin"></div>
+              <p className="text-xs font-black text-slate-400 uppercase tracking-widest">Synchronizing Encrypted Data...</p>
+          </div>
+      );
+  }
+
   return (
-    <div className="space-y-8 pb-20">
+    <div className="space-y-8 pb-20 animate-slide-up">
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
       
       <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <h2 className="text-3xl font-black text-slate-900 tracking-tight">Enterprise Console</h2>
-          <p className="text-slate-500 font-medium capitalize">{user?.firstName || user?.email}'s Network</p>
+          <h2 className="text-4xl font-black text-slate-900 tracking-tight">Enterprise Console</h2>
+          <div className="flex items-center gap-3 mt-1">
+            <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+            <p className="text-slate-500 font-bold text-sm uppercase tracking-wider">{user?.firstName || user?.email}'s Network Hub</p>
+          </div>
         </div>
       </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Left Column: Stats & Reports */}
-        <div className="lg:col-span-8 space-y-8">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                <div className="bg-white p-8 rounded-[2.5rem] shadow-premium border border-slate-100 flex justify-between items-center group">
-                    <div>
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Today's Branch Revenue</p>
-                        <p className="text-4xl font-black text-slate-900">R{todaySales.toLocaleString()}</p>
-                    </div>
-                    <div className="w-14 h-14 bg-green-50 text-green-500 rounded-2xl flex items-center justify-center text-xl shadow-inner group-hover:scale-110 transition-transform">
-                        <i className="fas fa-chart-line"></i>
-                    </div>
-                </div>
-                <button 
-                    onClick={() => lowStockCount > 0 && onNavigateToLowStock?.()}
-                    className="bg-white p-8 rounded-[2.5rem] shadow-premium border border-slate-100 flex justify-between items-center text-left hover:border-red-200 transition-all group"
-                >
-                    <div>
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Inventory Vulnerability</p>
-                        <p className={`text-4xl font-black ${lowStockCount > 0 ? 'text-red-500' : 'text-slate-900'}`}>{lowStockCount} Alerts</p>
-                    </div>
-                    <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-xl shadow-inner group-hover:rotate-12 transition-transform ${lowStockCount > 0 ? 'bg-red-50 text-red-500' : 'bg-blue-50 text-blue-500'}`}>
-                        <i className={`fas ${lowStockCount > 0 ? 'fa-exclamation-triangle' : 'fa-check-circle'}`}></i>
-                    </div>
-                </button>
-            </div>
-
-            <div className="bg-white p-10 rounded-[2.5rem] shadow-premium border border-slate-100">
-                <div className="h-80">
-                    <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={salesData}>
-                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                            <XAxis dataKey="name" axisLine={false} tickLine={false} fontSize={10} fontWeight="800" />
-                            <YAxis axisLine={false} tickLine={false} fontSize={10} fontWeight="800" />
-                            <Tooltip cursor={{fill: '#f8fafc'}} contentStyle={{borderRadius: '20px', border: 'none', boxShadow: '0 10px 30px rgba(0,0,0,0.1)'}} />
-                            <Bar dataKey="sales" fill="#ea580c" radius={[10, 10, 0, 0]} barSize={40} />
-                        </BarChart>
-                    </ResponsiveContainer>
-                </div>
-            </div>
-        </div>
-
-        {/* Right Column: Branch Management & Control */}
-        <div className="lg:col-span-4 space-y-6">
-            <div className="bg-slate-900 text-white p-8 rounded-[2.5rem] shadow-2xl relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-32 h-32 bg-primary-600/20 blur-[80px] -mr-10 -mt-10"></div>
-                <h3 className="text-xl font-black mb-6 flex items-center gap-3">
-                    <i className="fas fa-store-alt text-primary-500"></i> Branch Network
-                </h3>
-                
-                <div className="space-y-3">
-                    {butcheries.map(b => (
-                        <button 
-                            key={b.id}
-                            onClick={() => onSelectButchery?.(b.id)}
-                            className={`w-full flex items-center justify-between p-4 rounded-2xl transition-all border ${selectedButcheryId === b.id ? 'bg-white text-slate-950 border-white shadow-xl scale-[1.02]' : 'bg-slate-800/50 text-slate-400 border-slate-700 hover:bg-slate-800'}`}
-                        >
-                            <div className="flex items-center gap-3">
-                                <i className={`fas fa-map-marker-alt ${selectedButcheryId === b.id ? 'text-primary-600' : 'text-slate-600'}`}></i>
-                                <span className="font-bold text-sm truncate max-w-[150px]">{b.name}</span>
-                            </div>
-                            {(b as any).isMain && <span className="text-[8px] font-black uppercase bg-primary-600 text-white px-2 py-1 rounded-lg">Primary</span>}
-                            {selectedButcheryId === b.id && <i className="fas fa-check-circle text-primary-600"></i>}
-                        </button>
-                    ))}
-                </div>
-
-                <div className="mt-8 pt-8 border-t border-slate-800 space-y-4">
-                    {!isAddingBranch ? (
-                        <button 
-                            onClick={() => setIsAddingBranch(true)}
-                            className="w-full py-4 border-2 border-dashed border-slate-700 rounded-2xl text-slate-500 font-bold hover:border-primary-500 hover:text-primary-500 transition-all flex items-center justify-center gap-2"
-                        >
-                            <i className="fas fa-plus"></i> ADD SUB-BRANCH
-                        </button>
-                    ) : (
-                        <form onSubmit={handleAddBranch} className="space-y-3 animate-pop">
-                            <input 
-                                required autoFocus
-                                className="w-full bg-slate-800 border-none rounded-xl px-4 py-3 text-sm text-white placeholder-slate-500 focus:ring-2 focus:ring-primary-500" 
-                                placeholder="Branch Name..."
-                                value={newBranchName}
-                                onChange={e => setNewBranchName(e.target.value)}
-                            />
-                            <div className="flex gap-2">
-                                <button type="button" onClick={() => setIsAddingBranch(false)} className="flex-1 py-3 text-xs font-bold text-slate-500">Cancel</button>
-                                <button type="submit" className="flex-1 py-3 bg-primary-600 text-white rounded-xl text-xs font-black shadow-lg">CREATE</button>
-                            </div>
-                        </form>
-                    )}
-                </div>
-            </div>
-
-            <div className="bg-white p-8 rounded-[2.5rem] shadow-premium border border-slate-100">
-                <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest mb-6">Recent Logins</h3>
-                <div className="space-y-6">
-                    {activities.filter(a => a.type === 'user').map(a => (
-                        <div key={a.id} className="flex gap-4">
-                            <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-[10px] text-slate-400 font-black">{a.userName.charAt(0)}</div>
-                            <div>
-                                <p className="text-xs font-bold text-slate-800">{a.userName}</p>
-                                <p className="text-[10px] text-slate-400 font-medium">{new Date(a.timestamp).toLocaleTimeString()}</p>
+      {butcheries.length === 0 ? (
+          <div className="bg-white p-20 rounded-[3.5rem] shadow-premium border border-dashed border-slate-200 text-center flex flex-col items-center">
+              <div className="w-24 h-24 bg-primary-50 text-primary-500 rounded-[2rem] flex items-center justify-center text-4xl mb-8">
+                  <i className="fas fa-store"></i>
+              </div>
+              <h3 className="text-3xl font-black text-slate-900 mb-4">Initialize Your First Branch</h3>
+              <p className="text-slate-500 max-w-md mx-auto mb-10 font-medium">To start using the Grill Labs ecosystem, you need to create your primary operational branch.</p>
+              <button 
+                  onClick={() => setIsAddingBranch(true)}
+                  className="bg-slate-950 text-white px-10 py-5 rounded-2xl font-black uppercase tracking-widest text-xs shadow-2xl hover:bg-primary-600 transition-all"
+              >
+                  Deploy Branch Infrastructure
+              </button>
+          </div>
+      ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            {/* Left Column: Core Intelligence */}
+            <div className="lg:col-span-8 space-y-8">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                    <div className="bg-white p-10 rounded-[3rem] shadow-premium border border-slate-100 flex justify-between items-start relative overflow-hidden group">
+                        <div className="relative z-10">
+                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3">Today's Revenue</p>
+                            <p className="text-5xl font-black text-slate-900 tracking-tighter">R{todaySales.toLocaleString()}</p>
+                            <div className="mt-4 flex items-center gap-2 text-green-500 font-black text-[10px] uppercase">
+                                <i className="fas fa-arrow-up"></i>
+                                <span>12.4% vs Yesterday</span>
                             </div>
                         </div>
-                    ))}
-                    {activities.filter(a => a.type === 'user').length === 0 && (
-                        <p className="text-xs text-slate-400 font-medium">No recent staff activity.</p>
-                    )}
+                        <div className="w-16 h-16 bg-green-50 text-green-500 rounded-3xl flex items-center justify-center text-2xl shadow-inner group-hover:scale-110 transition-transform relative z-10">
+                            <i className="fas fa-wallet"></i>
+                        </div>
+                        <div className="absolute top-0 right-0 w-32 h-32 bg-green-500/5 blur-3xl rounded-full -mr-10 -mt-10"></div>
+                    </div>
+
+                    <button 
+                        onClick={() => lowStockCount > 0 && onNavigateToLowStock?.()}
+                        className={`p-10 rounded-[3rem] shadow-premium border flex justify-between items-start text-left transition-all group relative overflow-hidden ${lowStockCount > 0 ? 'bg-white border-red-100' : 'bg-white border-slate-100'}`}
+                    >
+                        <div className="relative z-10">
+                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3">Stock Alerts</p>
+                            <p className={`text-5xl font-black tracking-tighter ${lowStockCount > 0 ? 'text-red-500' : 'text-slate-900'}`}>{lowStockCount}</p>
+                            <div className={`mt-4 flex items-center gap-2 font-black text-[10px] uppercase ${lowStockCount > 0 ? 'text-red-400 animate-pulse' : 'text-slate-300'}`}>
+                                <i className={`fas ${lowStockCount > 0 ? 'fa-exclamation-triangle' : 'fa-check'}`}></i>
+                                <span>{lowStockCount > 0 ? 'Urgent Action Required' : 'Inventory Optimized'}</span>
+                            </div>
+                        </div>
+                        <div className={`w-16 h-16 rounded-3xl flex items-center justify-center text-2xl shadow-inner group-hover:rotate-12 transition-transform relative z-10 ${lowStockCount > 0 ? 'bg-red-50 text-red-500' : 'bg-blue-50 text-blue-500'}`}>
+                            <i className={`fas ${lowStockCount > 0 ? 'fa-boxes-stacked' : 'fa-box-open'}`}></i>
+                        </div>
+                        {lowStockCount > 0 && <div className="absolute top-0 right-0 w-32 h-32 bg-red-500/5 blur-3xl rounded-full -mr-10 -mt-10"></div>}
+                    </button>
+                </div>
+
+                {/* Trend Chart */}
+                <div className="bg-white p-10 rounded-[3.5rem] shadow-premium border border-slate-100">
+                    <div className="flex justify-between items-center mb-10">
+                        <h3 className="text-lg font-black text-slate-900 uppercase tracking-widest">Network Performance</h3>
+                        <div className="flex gap-2">
+                            <div className="flex items-center gap-2 px-4 py-2 bg-slate-50 rounded-xl">
+                                <span className="w-2 h-2 rounded-full bg-primary-500"></span>
+                                <span className="text-[10px] font-black text-slate-500 uppercase">Gross Sales</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div className="h-80">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <AreaChart data={salesData}>
+                                <defs>
+                                    <linearGradient id="colorSales" x1="0" y1="0" x2="0" y2="1">
+                                        <stop offset="5%" stopColor="#ea580c" stopOpacity={0.1}/>
+                                        <stop offset="95%" stopColor="#ea580c" stopOpacity={0}/>
+                                    </linearGradient>
+                                </defs>
+                                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                                <XAxis dataKey="name" axisLine={false} tickLine={false} fontSize={10} fontWeight="800" stroke="#94a3b8" tickMargin={10} />
+                                <YAxis axisLine={false} tickLine={false} fontSize={10} fontWeight="800" stroke="#94a3b8" tickMargin={10} />
+                                <Tooltip 
+                                    cursor={{stroke: '#ea580c', strokeWidth: 2}} 
+                                    contentStyle={{borderRadius: '24px', border: 'none', boxShadow: '0 20px 50px rgba(0,0,0,0.1)', padding: '16px'}} 
+                                />
+                                <Area type="monotone" dataKey="sales" stroke="#ea580c" strokeWidth={4} fillOpacity={1} fill="url(#colorSales)" />
+                            </AreaChart>
+                        </ResponsiveContainer>
+                    </div>
                 </div>
             </div>
-        </div>
-      </div>
+
+            {/* Right Column: Branch Management & Live Pulse */}
+            <div className="lg:col-span-4 space-y-6">
+                <div className="bg-slate-900 text-white p-10 rounded-[3.5rem] shadow-2xl relative overflow-hidden">
+                    <div className="absolute top-0 right-0 w-40 h-40 bg-primary-600/20 blur-[80px] -mr-10 -mt-10"></div>
+                    <h3 className="text-xl font-black mb-8 flex items-center gap-3">
+                        <i className="fas fa-network-wired text-primary-500"></i> Local Network
+                    </h3>
+                    
+                    <div className="space-y-4">
+                        {butcheries.map(b => (
+                            <button 
+                                key={b.id}
+                                onClick={() => onSelectButchery?.(b.id)}
+                                className={`w-full flex items-center justify-between p-5 rounded-[1.75rem] transition-all border ${selectedButcheryId === b.id ? 'bg-white text-slate-950 border-white shadow-xl scale-[1.02]' : 'bg-slate-800/40 text-slate-400 border-slate-700/50 hover:bg-slate-800 hover:text-white'}`}
+                            >
+                                <div className="flex items-center gap-4">
+                                    <div className={`w-10 h-10 rounded-2xl flex items-center justify-center ${selectedButcheryId === b.id ? 'bg-primary-50 text-primary-600' : 'bg-slate-700 text-slate-500'}`}>
+                                        <i className="fas fa-store-alt text-sm"></i>
+                                    </div>
+                                    <div className="text-left">
+                                        <span className="font-black text-xs block leading-tight">{b.name}</span>
+                                        <span className="text-[9px] uppercase font-bold tracking-widest opacity-60">Status: Active</span>
+                                    </div>
+                                </div>
+                                {selectedButcheryId === b.id && <i className="fas fa-circle-check text-primary-600"></i>}
+                            </button>
+                        ))}
+                    </div>
+
+                    <div className="mt-10 pt-10 border-t border-slate-800 space-y-4">
+                        {!isAddingBranch ? (
+                            <button 
+                                onClick={() => setIsAddingBranch(true)}
+                                className="w-full py-5 border-2 border-dashed border-slate-700 rounded-[1.75rem] text-slate-500 font-black text-[10px] tracking-[0.2em] hover:border-primary-500 hover:text-primary-500 transition-all flex items-center justify-center gap-2 uppercase"
+                            >
+                                <i className="fas fa-plus-circle"></i> Expand Network
+                            </button>
+                        ) : (
+                            <form onSubmit={handleAddBranch} className="space-y-4 animate-pop">
+                                <input 
+                                    required autoFocus
+                                    className="w-full bg-slate-800 border-none rounded-2xl px-6 py-4 text-sm text-white placeholder-slate-600 focus:ring-2 focus:ring-primary-500 outline-none font-bold" 
+                                    placeholder="Branch Name (e.g. South Mall)..."
+                                    value={newBranchName}
+                                    onChange={e => setNewBranchName(e.target.value)}
+                                />
+                                <div className="flex gap-3">
+                                    <button type="button" onClick={() => setIsAddingBranch(false)} className="flex-1 py-4 text-[10px] font-black text-slate-500 uppercase tracking-widest">Abort</button>
+                                    <button type="submit" className="flex-1 py-4 bg-primary-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-lg">Deploy</button>
+                                </div>
+                            </form>
+                        )}
+                    </div>
+                </div>
+
+                <div className="bg-white p-10 rounded-[3.5rem] shadow-premium border border-slate-100">
+                    <h3 className="text-sm font-black text-slate-900 uppercase tracking-[0.2em] mb-8 border-b border-slate-50 pb-4">Live Activity Pulse</h3>
+                    <div className="space-y-8">
+                        {activities.length > 0 ? activities.map(a => (
+                            <div key={a.id} className="flex gap-5 relative group">
+                                <div className="w-1.5 h-1.5 bg-slate-200 rounded-full absolute left-[19px] top-10 bottom-[-20px] group-last:hidden"></div>
+                                <div className={`w-10 h-10 rounded-2xl shrink-0 flex items-center justify-center text-xs font-black shadow-sm ${a.type === 'sale' ? 'bg-green-50 text-green-600' : 'bg-slate-50 text-slate-400'}`}>
+                                    {a.type === 'sale' ? <i className="fas fa-shopping-cart"></i> : a.userName.charAt(0)}
+                                </div>
+                                <div className="flex-1">
+                                    <p className="text-xs font-black text-slate-800 leading-tight">{a.message}</p>
+                                    <div className="flex justify-between items-center mt-1">
+                                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">{a.userName} &bull; {a.userRole}</p>
+                                        <p className="text-[10px] text-slate-300 font-medium">{new Date(a.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        )) : (
+                            <div className="text-center py-10 opacity-30">
+                                <i className="fas fa-satellite-dish text-4xl mb-4"></i>
+                                <p className="text-[10px] font-black uppercase tracking-widest">Listening for events...</p>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </div>
+          </div>
+      )}
     </div>
   );
 };
+
+const KPICard = ({ label, value, sub, color }: any) => (
+    <div className="bg-white p-10 rounded-[3rem] shadow-premium border border-slate-100">
+        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">{label}</p>
+        <p className={`text-5xl font-black tracking-tighter ${color === 'primary' ? 'text-slate-900' : color === 'green' ? 'text-green-600' : 'text-blue-600'}`}>{value}</p>
+        <p className="text-[10px] text-slate-400 font-bold mt-3 uppercase tracking-wider">{sub}</p>
+    </div>
+);

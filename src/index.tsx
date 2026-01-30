@@ -20,11 +20,11 @@ interface ErrorBoundaryState {
 }
 
 // Error Boundary to catch runtime errors that cause white screens
-// Fix: Explicitly extending React.Component to resolve inheritance visibility issues for setState and props.
-class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+// Fix: Use the named Component import to ensure the TypeScript compiler correctly identifies the inheritance of state, setState, and props.
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    // Fix: Initialize state in constructor to avoid shadowing issues that might confuse the TS compiler.
+    // Fix: Explicitly initialize state in the constructor to satisfy property existence checks.
     this.state = {
       hasError: false,
       error: null,
@@ -38,12 +38,12 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error:", error, errorInfo);
-    // Fix: setState is correctly inherited from React.Component.
+    // Fix: setState is correctly inherited from Component.
     this.setState({ errorInfo });
   }
 
   render() {
-    // Fix: Using this.state which is correctly inherited from React.Component.
+    // Fix: Accessing this.state which is correctly inherited from Component.
     if (this.state.hasError) {
       return (
         <div className="min-h-screen flex items-center justify-center bg-gray-50 p-6">
@@ -69,7 +69,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
       );
     }
 
-    // Fix: props is correctly inherited from React.Component.
+    // Fix: Accessing this.props.children which is correctly inherited from Component.
     return this.props.children;
   }
 }
