@@ -20,17 +20,16 @@ interface ErrorBoundaryState {
 }
 
 // Error Boundary to catch runtime errors that cause white screens
-// Fix: Extending Component directly to ensure inherited members like setState, props, and state are correctly typed.
-class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  // Fix: Initializing state as a class property for better type recognition in some TypeScript environments.
-  public state: ErrorBoundaryState = {
-    hasError: false,
-    error: null,
-    errorInfo: null
-  };
-
+// Fix: Explicitly extending React.Component to resolve inheritance visibility issues for setState and props.
+class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
+    // Fix: Initialize state in constructor to avoid shadowing issues that might confuse the TS compiler.
+    this.state = {
+      hasError: false,
+      error: null,
+      errorInfo: null
+    };
   }
 
   static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
@@ -39,12 +38,12 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error:", error, errorInfo);
-    // Fix: Using this.setState which is inherited from Component.
+    // Fix: setState is correctly inherited from React.Component.
     this.setState({ errorInfo });
   }
 
   render() {
-    // Fix: Using this.state which is inherited from Component.
+    // Fix: Using this.state which is correctly inherited from React.Component.
     if (this.state.hasError) {
       return (
         <div className="min-h-screen flex items-center justify-center bg-gray-50 p-6">
@@ -70,7 +69,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
       );
     }
 
-    // Fix: Using this.props which is inherited from Component.
+    // Fix: props is correctly inherited from React.Component.
     return this.props.children;
   }
 }
