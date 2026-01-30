@@ -1,6 +1,6 @@
 
-// Fix: Use Component explicitly and ensure proper state initialization to satisfy TypeScript compiler.
-import React, { Component, ErrorInfo, ReactNode } from 'react';
+// Fix: Use React.Component explicitly and ensure proper state initialization to satisfy TypeScript compiler.
+import React, { ErrorInfo, ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 
@@ -20,8 +20,8 @@ interface ErrorBoundaryState {
 }
 
 // Error Boundary to catch runtime errors that cause white screens
-// Fix: Use the named Component import to ensure the TypeScript compiler correctly identifies the inheritance of state, setState, and props.
-class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+// Fix: Extend React.Component explicitly to ensure state, setState and props are correctly inherited and typed.
+class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
     // Fix: Explicitly initialize state in the constructor to satisfy property existence checks.
@@ -38,12 +38,12 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("Uncaught error:", error, errorInfo);
-    // Fix: setState is correctly inherited from Component.
+    // Fix: setState is correctly inherited from React.Component.
     this.setState({ errorInfo });
   }
 
   render() {
-    // Fix: Accessing this.state which is correctly inherited from Component.
+    // Fix: Accessing this.state which is correctly inherited from React.Component.
     if (this.state.hasError) {
       return (
         <div className="min-h-screen flex items-center justify-center bg-gray-50 p-6">
@@ -69,7 +69,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
       );
     }
 
-    // Fix: Accessing this.props.children which is correctly inherited from Component.
+    // Fix: Accessing this.props.children which is correctly inherited from React.Component.
     return this.props.children;
   }
 }

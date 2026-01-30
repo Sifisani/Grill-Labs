@@ -1,10 +1,10 @@
 
-import React, { useEffect, useState, useContext, useMemo } from 'react';
+import React, { useEffect, useState, useContext } from 'react';
 import { db } from '../services/db';
 import { AuthContext } from '../services/AuthContext';
-import { InventoryItem, Business, Butchery, TradingHourConfig, SystemActivity } from '../types';
+import { Butchery, SystemActivity } from '../types';
 import { Toast } from '../components/Toast';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 interface DashboardProps {
   selectedButcheryId: string;
@@ -32,10 +32,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
       const list = db.getAllButcheriesForUser(user);
       setButcheries(list);
 
-      // Auto-selection logic for first-time users
-      if (!selectedButcheryId && list.length > 0) {
-          const main = list.find((b:any) => b.isMain) || list[0];
-          onSelectButchery?.(main.id);
+      // Auto-selection logic for first-time users or lost selection
+      if (list.length > 0) {
+          const currentExists = list.some(b => b.id === selectedButcheryId);
+          if (!selectedButcheryId || !currentExists) {
+              const main = list.find((b: any) => b.isMain) || list[0];
+              onSelectButchery?.(main.id);
+          }
       }
 
       if (selectedButcheryId) {
@@ -64,26 +67,40 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
   const handleAddBranch = async (e: React.FormEvent) => {
       e.preventDefault();
       if (!newBranchName.trim() || !user) return;
-      const businesses = db.getBusinesses(user.id);
-      if (businesses.length === 0) {
-          setToast({ msg: 'Create a business profile first', type: 'error' });
-          return;
-      }
-
-      const newBranch = await db.write('butcheries', {
-          businessId: businesses[0].id,
-          name: newBranchName,
-          location: 'Sub Branch',
-          ownerId: user.ownerId || user.id
-      });
       
-      setToast({ msg: 'New branch initialized in the cloud.', type: 'success' });
-      setNewBranchName('');
-      setIsAddingBranch(false);
-      onSelectButchery?.(newBranch.id);
+      try {
+          let businesses = db.getBusinesses(user.id);
+          
+          // Auto-create business if missing (Crucial for smooth onboarding)
+          if (businesses.length === 0) {
+              await db.write('businesses', {
+                  name: `${user.firstName || 'My'} Meat Enterprise`,
+                  ownerId: user.id,
+                  address: 'Primary Location',
+                  contactNumber: '',
+                  isSetupComplete: true
+              });
+              businesses = db.getBusinesses(user.id);
+          }
+
+          const newBranch = await db.write('butcheries', {
+              businessId: businesses[0].id,
+              name: newBranchName,
+              location: 'Main Branch',
+              ownerId: user.ownerId || user.id
+          });
+          
+          setToast({ msg: 'New branch deployed and synced.', type: 'success' });
+          setNewBranchName('');
+          setIsAddingBranch(false);
+          // Wait a beat for the listener to fire, or just select immediately
+          onSelectButchery?.(newBranch.id);
+      } catch (err) {
+          setToast({ msg: 'Infrastructure deployment failed.', type: 'error' });
+      }
   };
 
-  if (isLoading) {
+  if (isLoading && butcheries.length === 0) {
       return (
           <div className="flex flex-col items-center justify-center h-[60vh] space-y-4">
               <div className="w-12 h-12 border-4 border-primary-500 border-t-transparent rounded-full animate-spin"></div>
@@ -107,18 +124,40 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
       </header>
 
       {butcheries.length === 0 ? (
-          <div className="bg-white p-20 rounded-[3.5rem] shadow-premium border border-dashed border-slate-200 text-center flex flex-col items-center">
-              <div className="w-24 h-24 bg-primary-50 text-primary-500 rounded-[2rem] flex items-center justify-center text-4xl mb-8">
-                  <i className="fas fa-store"></i>
-              </div>
-              <h3 className="text-3xl font-black text-slate-900 mb-4">Initialize Your First Branch</h3>
-              <p className="text-slate-500 max-w-md mx-auto mb-10 font-medium">To start using the Grill Labs ecosystem, you need to create your primary operational branch.</p>
-              <button 
-                  onClick={() => setIsAddingBranch(true)}
-                  className="bg-slate-950 text-white px-10 py-5 rounded-2xl font-black uppercase tracking-widest text-xs shadow-2xl hover:bg-primary-600 transition-all"
-              >
-                  Deploy Branch Infrastructure
-              </button>
+          <div className="bg-white p-12 md:p-20 rounded-[3.5rem] shadow-premium border border-slate-100 text-center flex flex-col items-center animate-pop">
+              {!isAddingBranch ? (
+                  <>
+                    <div className="w-24 h-24 bg-primary-50 text-primary-500 rounded-[2.5rem] flex items-center justify-center text-4xl mb-8 shadow-inner">
+                        <i className="fas fa-store"></i>
+                    </div>
+                    <h3 className="text-3xl font-black text-slate-900 mb-4">Initialize Your Network</h3>
+                    <p className="text-slate-500 max-w-md mx-auto mb-10 font-medium">To activate the Grill Labs dashboard, you must deploy your first operational branch.</p>
+                    <button 
+                        onClick={() => setIsAddingBranch(true)}
+                        className="bg-slate-950 text-white px-10 py-5 rounded-2xl font-black uppercase tracking-widest text-xs shadow-2xl hover:bg-primary-600 transition-all active:scale-95"
+                    >
+                        Deploy First Branch
+                    </button>
+                  </>
+              ) : (
+                  <form onSubmit={handleAddBranch} className="w-full max-w-md space-y-6 animate-pop">
+                      <div className="w-16 h-16 bg-slate-900 text-white rounded-2xl flex items-center justify-center text-xl mx-auto mb-4">
+                        <i className="fas fa-plus"></i>
+                      </div>
+                      <h3 className="text-2xl font-black text-slate-900">Branch Configuration</h3>
+                      <input 
+                          required autoFocus
+                          className="w-full bg-slate-50 border-none rounded-2xl px-8 py-5 text-lg text-slate-800 placeholder-slate-400 focus:ring-2 focus:ring-primary-500 outline-none font-black text-center" 
+                          placeholder="e.g. Mbabane Main..."
+                          value={newBranchName}
+                          onChange={e => setNewBranchName(e.target.value)}
+                      />
+                      <div className="flex gap-4">
+                          <button type="button" onClick={() => setIsAddingBranch(false)} className="flex-1 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest hover:text-slate-950 transition-colors">Abort</button>
+                          <button type="submit" className="flex-1 py-5 bg-primary-600 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-lg hover:bg-primary-700 transition-all">Initialize</button>
+                      </div>
+                  </form>
+              )}
           </div>
       ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -131,7 +170,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
                             <p className="text-5xl font-black text-slate-900 tracking-tighter">R{todaySales.toLocaleString()}</p>
                             <div className="mt-4 flex items-center gap-2 text-green-500 font-black text-[10px] uppercase">
                                 <i className="fas fa-arrow-up"></i>
-                                <span>12.4% vs Yesterday</span>
+                                <span>12.4% Tracking</span>
                             </div>
                         </div>
                         <div className="w-16 h-16 bg-green-50 text-green-500 rounded-3xl flex items-center justify-center text-2xl shadow-inner group-hover:scale-110 transition-transform relative z-10">
@@ -149,13 +188,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
                             <p className={`text-5xl font-black tracking-tighter ${lowStockCount > 0 ? 'text-red-500' : 'text-slate-900'}`}>{lowStockCount}</p>
                             <div className={`mt-4 flex items-center gap-2 font-black text-[10px] uppercase ${lowStockCount > 0 ? 'text-red-400 animate-pulse' : 'text-slate-300'}`}>
                                 <i className={`fas ${lowStockCount > 0 ? 'fa-exclamation-triangle' : 'fa-check'}`}></i>
-                                <span>{lowStockCount > 0 ? 'Urgent Action Required' : 'Inventory Optimized'}</span>
+                                <span>{lowStockCount > 0 ? 'Urgent Restock' : 'Stock Optimized'}</span>
                             </div>
                         </div>
                         <div className={`w-16 h-16 rounded-3xl flex items-center justify-center text-2xl shadow-inner group-hover:rotate-12 transition-transform relative z-10 ${lowStockCount > 0 ? 'bg-red-50 text-red-500' : 'bg-blue-50 text-blue-500'}`}>
                             <i className={`fas ${lowStockCount > 0 ? 'fa-boxes-stacked' : 'fa-box-open'}`}></i>
                         </div>
-                        {lowStockCount > 0 && <div className="absolute top-0 right-0 w-32 h-32 bg-red-500/5 blur-3xl rounded-full -mr-10 -mt-10"></div>}
                     </button>
                 </div>
 
@@ -163,12 +201,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
                 <div className="bg-white p-10 rounded-[3.5rem] shadow-premium border border-slate-100">
                     <div className="flex justify-between items-center mb-10">
                         <h3 className="text-lg font-black text-slate-900 uppercase tracking-widest">Network Performance</h3>
-                        <div className="flex gap-2">
-                            <div className="flex items-center gap-2 px-4 py-2 bg-slate-50 rounded-xl">
-                                <span className="w-2 h-2 rounded-full bg-primary-500"></span>
-                                <span className="text-[10px] font-black text-slate-500 uppercase">Gross Sales</span>
-                            </div>
-                        </div>
                     </div>
                     <div className="h-80">
                         <ResponsiveContainer width="100%" height="100%">
@@ -183,7 +215,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
                                 <XAxis dataKey="name" axisLine={false} tickLine={false} fontSize={10} fontWeight="800" stroke="#94a3b8" tickMargin={10} />
                                 <YAxis axisLine={false} tickLine={false} fontSize={10} fontWeight="800" stroke="#94a3b8" tickMargin={10} />
                                 <Tooltip 
-                                    cursor={{stroke: '#ea580c', strokeWidth: 2}} 
                                     contentStyle={{borderRadius: '24px', border: 'none', boxShadow: '0 20px 50px rgba(0,0,0,0.1)', padding: '16px'}} 
                                 />
                                 <Area type="monotone" dataKey="sales" stroke="#ea580c" strokeWidth={4} fillOpacity={1} fill="url(#colorSales)" />
@@ -201,7 +232,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
                         <i className="fas fa-network-wired text-primary-500"></i> Local Network
                     </h3>
                     
-                    <div className="space-y-4">
+                    <div className="space-y-4 max-h-[400px] overflow-y-auto scrollbar-hide pr-2">
                         {butcheries.map(b => (
                             <button 
                                 key={b.id}
@@ -214,10 +245,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
                                     </div>
                                     <div className="text-left">
                                         <span className="font-black text-xs block leading-tight">{b.name}</span>
-                                        <span className="text-[9px] uppercase font-bold tracking-widest opacity-60">Status: Active</span>
+                                        <span className="text-[9px] uppercase font-bold tracking-widest opacity-60">ID: {b.id.slice(-4).toUpperCase()}</span>
                                     </div>
                                 </div>
-                                {selectedButcheryId === b.id && <i className="fas fa-circle-check text-primary-600"></i>}
+                                {selectedButcheryId === b.id && <i className="fas fa-circle-check text-primary-600 animate-pop"></i>}
                             </button>
                         ))}
                     </div>
@@ -235,7 +266,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
                                 <input 
                                     required autoFocus
                                     className="w-full bg-slate-800 border-none rounded-2xl px-6 py-4 text-sm text-white placeholder-slate-600 focus:ring-2 focus:ring-primary-500 outline-none font-bold" 
-                                    placeholder="Branch Name (e.g. South Mall)..."
+                                    placeholder="Branch Name..."
                                     value={newBranchName}
                                     onChange={e => setNewBranchName(e.target.value)}
                                 />
@@ -259,10 +290,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
                                 </div>
                                 <div className="flex-1">
                                     <p className="text-xs font-black text-slate-800 leading-tight">{a.message}</p>
-                                    <div className="flex justify-between items-center mt-1">
-                                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">{a.userName} &bull; {a.userRole}</p>
-                                        <p className="text-[10px] text-slate-300 font-medium">{new Date(a.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</p>
-                                    </div>
+                                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mt-1">{a.userName} &bull; {new Date(a.timestamp).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</p>
                                 </div>
                             </div>
                         )) : (
@@ -279,11 +307,3 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
     </div>
   );
 };
-
-const KPICard = ({ label, value, sub, color }: any) => (
-    <div className="bg-white p-10 rounded-[3rem] shadow-premium border border-slate-100">
-        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">{label}</p>
-        <p className={`text-5xl font-black tracking-tighter ${color === 'primary' ? 'text-slate-900' : color === 'green' ? 'text-green-600' : 'text-blue-600'}`}>{value}</p>
-        <p className="text-[10px] text-slate-400 font-bold mt-3 uppercase tracking-wider">{sub}</p>
-    </div>
-);
