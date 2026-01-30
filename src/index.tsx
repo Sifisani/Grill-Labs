@@ -1,4 +1,3 @@
-
 // Fix: Use React.Component for proper class-based inheritance and state management visibility.
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
@@ -22,14 +21,14 @@ interface ErrorBoundaryState {
 
 /**
  * Global Error Boundary to prevent application crashes from leading to a white screen.
- * This class correctly inherits from React.Component to ensure access to state and props.
+ * This class correctly inherits from Component to ensure access to state and props.
  */
-// Fix: Explicitly extending Component from React to ensure TypeScript recognizes inherited properties like state and props
+// Fix: Extending Component directly from react import for better TypeScript recognition
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
     // Explicit state initialization for class component.
-    // Fix: Accessing state inherited from React.Component
+    // Fix: Accessing state inherited from Component
     this.state = {
       hasError: false,
       error: null,
@@ -45,12 +44,12 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     // Log the error to console for debugging purposes.
     console.error("Critical Application Failure:", error, errorInfo);
-    // Fix: Using setState inherited from React.Component
+    // Fix: Using setState inherited from Component
     this.setState({ errorInfo });
   }
 
   render() {
-    // Fix: Accessing state.hasError inherited from React.Component
+    // Fix: Accessing state.hasError inherited from Component
     if (this.state.hasError) {
       // High-fidelity fallback UI for the beta program.
       return (
@@ -64,9 +63,9 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
             
             <div className="bg-slate-900 text-red-300 p-6 rounded-2xl overflow-auto text-[10px] font-mono mb-10 text-left border border-white/5 shadow-inner">
               <p className="font-black mb-2 uppercase text-white tracking-widest opacity-50">Stack Trace Output:</p>
-              {/* Fix: Accessing state.error inherited from React.Component */}
+              {/* Fix: Accessing state.error inherited from Component */}
               <p className="font-bold mb-4">{this.state.error && this.state.error.toString()}</p>
-              {/* Fix: Accessing state.errorInfo inherited from React.Component */}
+              {/* Fix: Accessing state.errorInfo inherited from Component */}
               {this.state.errorInfo && (
                 <pre className="opacity-70 whitespace-pre-wrap">{this.state.errorInfo.componentStack}</pre>
               )}
@@ -83,7 +82,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
       );
     }
 
-    // Fix: Accessing props.children inherited from React.Component
+    // Fix: Accessing props.children inherited from Component
     return this.props.children;
   }
 }

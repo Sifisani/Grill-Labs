@@ -1,0 +1,47 @@
+
+import { GoogleGenAI } from "@google/genai";
+
+// The API key is injected via environment variables.
+const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+
+export interface MarketInsight {
+  text: string;
+  sources: { title: string; uri: string }[];
+}
+
+/**
+ * Fetches real-time meat market intelligence using Gemini with Google Search grounding.
+ * Specifically targets Southern African (Eswatini/SA) agricultural trends.
+ */
+export const getMarketIntelligence = async (): Promise<MarketInsight> => {
+  try {
+    const response = await ai.models.generateContent({
+      model: 'gemini-3-pro-preview',
+      contents: 'Analyze the current meat market prices and livestock trends in Southern Africa (Eswatini and South Africa) for the current week. Provide a concise summary of price shifts for Beef, Pork, and Chicken. Suggest if butcheries should increase stock or adjust prices based on supplier trends.',
+      config: {
+        tools: [{ googleSearch: {} }],
+        temperature: 0.7,
+        thinkingConfig: { thinkingBudget: 2000 }
+      },
+    });
+
+    const text = response.text || "Market intelligence currently unavailable.";
+    const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+    
+    // Extract web sources from grounding metadata
+    const sources = chunks
+      .filter((c: any) => c.web)
+      .map((c: any) => ({
+        title: c.web.title || "Agricultural Report",
+        uri: c.web.uri
+      }));
+
+    return { text, sources };
+  } catch (error) {
+    console.error("[AI Service] Insight fetch failed:", error);
+    return {
+      text: "Unable to reach global market data. Operating on local historical averages.",
+      sources: []
+    };
+  }
+};

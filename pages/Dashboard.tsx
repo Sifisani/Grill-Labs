@@ -5,6 +5,7 @@ import { AuthContext } from '../services/AuthContext';
 import { Butchery, SystemActivity, Sale } from '../types';
 import { Toast } from '../components/Toast';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
+import { MarketPulse } from '../components/MarketPulse';
 
 interface DashboardProps {
   selectedButcheryId: string;
@@ -70,25 +71,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
       return Object.entries(hours).map(([hour, val]) => ({ hour: `${hour}:00`, val }));
   }, [sales]);
 
-  const handleAddBranch = async (e: React.FormEvent) => {
-      e.preventDefault();
-      if (!newBranchName.trim() || !user) return;
-      try {
-          const businesses = db.getBusinesses(user.id);
-          const newBranch = await db.write('butcheries', {
-              businessId: businesses[0]?.id || 'local-biz',
-              name: newBranchName,
-              location: 'New Site',
-              ownerId: user.ownerId || user.id
-          });
-          setToast({ msg: 'Infrastructure deployed.', type: 'success' });
-          setIsAddingBranch(false);
-          onSelectButchery?.(newBranch.id);
-      } catch (err) {
-          setToast({ msg: 'Deployment failed.', type: 'error' });
-      }
-  };
-
   return (
     <div className="space-y-8 pb-20 animate-slide-up">
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
@@ -128,6 +110,9 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
                       </div>
                   </div>
               </div>
+
+              {/* Gemini Market Pulse (Stage 5 Integration) */}
+              <MarketPulse />
 
               {/* Hourly Pulse Heatmap */}
               <div className="bg-white p-10 rounded-[3.5rem] shadow-premium border border-slate-100">

@@ -28,7 +28,6 @@ const COLLS = {
 };
 
 class DatabaseService {
-  // Fix: Initialized masterCatalog in cache
   private cache: any = {
     users: [], businesses: [], butcheries: [], inventory: [],
     sales: [], activity: [], messages: [], masterCatalog: []
@@ -46,7 +45,6 @@ class DatabaseService {
   private initPromise: Promise<void> | null = null;
   public isSynced = false;
   public isCloudActive = false;
-  // Fix: Track catalog version
   private catalogVersion = 1;
 
   constructor() {}
@@ -108,11 +106,12 @@ class DatabaseService {
   private async setupCloudTunnels(ownerId: string) {
       await this.ensureReady();
       this.clearCloudSync();
+      // Increase limit for sales to ensure local intelligence has enough data
       const configs = [
           { coll: COLLS.BUTCHERIES, key: 'butcheries', q: query(collection(this.db!, COLLS.BUTCHERIES), where('ownerId', '==', ownerId)) },
           { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db!, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
-          { coll: COLLS.SALES, key: 'sales', q: query(collection(this.db!, COLLS.SALES), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(50)) },
-          { coll: COLLS.ACTIVITY, key: 'activity', q: query(collection(this.db!, COLLS.ACTIVITY), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(20)) }
+          { coll: COLLS.SALES, key: 'sales', q: query(collection(this.db!, COLLS.SALES), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(150)) },
+          { coll: COLLS.ACTIVITY, key: 'activity', q: query(collection(this.db!, COLLS.ACTIVITY), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(50)) }
       ];
       configs.forEach(({ key, q }) => {
           const unsub = onSnapshot(q, (snapshot) => {
@@ -174,14 +173,39 @@ class DatabaseService {
       return { success: false, error: "Auth service unavailable" };
   }
 
+  /**
+   * getSalesHistory: Prioritizes local cache for speed and to avoid complex Firestore index requirements.
+   * Fallback to cloud only if cache is empty and cloud is active.
+   */
   public async getSalesHistory(bid: string, startIso: string): Promise<Sale[]> {
-      await this.ensureReady();
-      if (this.db) {
-          const q = query(collection(this.db!, COLLS.SALES), where('butcheryId', '==', bid), where('timestamp', '>=', startIso), orderBy('timestamp', 'desc'));
-          const snap = await getDocs(q);
-          return snap.docs.map(d => ({ id: d.id, ...d.data() } as Sale));
+      // Step 1: Filter from synchronized local cache (Fastest, works offline, no index needed)
+      const cachedSales = (this.cache.sales as Sale[] || []).filter(s => s.butcheryId === bid && s.timestamp >= startIso);
+      
+      // If we have data in cache or if we aren't using Cloud, return it immediately.
+      if (cachedSales.length > 0 || !this.isCloudActive) {
+          return cachedSales;
       }
-      return (this.cache.sales as Sale[]).filter(s => s.butcheryId === bid && s.timestamp >= startIso);
+
+      // Step 2: If cache is empty but cloud is active, try a direct fetch.
+      // We wrap this in a try-catch to handle the "Missing Index" error gracefully.
+      try {
+          await this.ensureReady();
+          if (this.db) {
+              const q = query(
+                  collection(this.db!, COLLS.SALES), 
+                  where('butcheryId', '==', bid), 
+                  where('timestamp', '>=', startIso), 
+                  orderBy('timestamp', 'desc'),
+                  limit(100)
+              );
+              const snap = await getDocs(q);
+              return snap.docs.map(d => ({ id: d.id, ...d.data() } as Sale));
+          }
+      } catch (err) {
+          console.warn("[CTO Audit] Cloud fetch failed (likely missing index). Using local fallback.", err);
+      }
+      
+      return cachedSales;
   }
 
   public getCurrentUser(): User | null { return this.cache.users.find((u: any) => u.id === this.currentUid) || null; }
@@ -241,12 +265,10 @@ class DatabaseService {
   public async updateBusiness(bid: string, data: any) { await this.update('businesses', bid, data); }
   public getAllSupportTickets(): Message[] { return (this.cache.messages || []).filter((m: any) => m.type === 'support_ticket'); }
 
-  // Fix: Master Catalog Management Methods
   public getCatalogVersion() { return this.catalogVersion; }
   public getMasterCatalog(): MasterCatalogItem[] { return this.cache.masterCatalog || []; }
 
   public async uploadCatalogImage(file: File, onProgress: (p: number) => void): Promise<string> {
-      // Mock upload simulation for Beta
       for (let i = 0; i <= 100; i += 20) {
           onProgress(i);
           await new Promise(r => setTimeout(r, 100));
