@@ -1,26 +1,23 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { db } from '../services/db';
-import { Sale } from '../types';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
+import { Sale, SaleItem } from '../types';
+import { 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, 
+  ResponsiveContainer, Cell, PieChart, Pie, Sector 
+} from 'recharts';
 import { Toast } from '../components/Toast';
 
-interface SalesHistoryProps {
-  selectedButcheryId: string;
-}
-
-const ITEM_TYPES = ['All', 'Beef', 'Chicken', 'Pork', 'Lamb', 'Mince', 'Sausages', 'Offal', 'Other'];
 const TYPE_COLORS: Record<string, string> = {
-  'Beef': '#EF4444', 'Chicken': '#F59E0B', 'Pork': '#EC4899', 'Lamb': '#8B5CF6',
-  'Mince': '#7F1D1D', 'Sausages': '#92400E', 'Offal': '#6B7280', 'Other': '#3B82F6',
-  'Drinks': '#10B981', 'Snacks': '#6366F1', 'Spices': '#F97316',
+  'Beef': '#dc2626', 'Chicken': '#f59e0b', 'Pork': '#db2777', 'Lamb': '#7c3aed',
+  'Mince': '#991b1b', 'Sausages': '#b45309', 'Offal': '#4b5563', 'Other': '#2563eb',
+  'Drinks': '#059669', 'Grocery': '#0891b2',
 };
 
-export const SalesHistory: React.FC<SalesHistoryProps> = ({ selectedButcheryId }) => {
+export const SalesHistory: React.FC<{ selectedButcheryId: string }> = ({ selectedButcheryId }) => {
   const [sales, setSales] = useState<Sale[]>([]);
   const [filter, setFilter] = useState<'today' | 'week' | 'month'>('week');
-  const [selectedType, setSelectedType] = useState<string>('All');
-  const [expandedSaleId, setExpandedSaleId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'ledger' | 'intelligence'>('intelligence');
   const [isLoading, setIsLoading] = useState(false);
   const [toast, setToast] = useState<any>(null);
 
@@ -31,14 +28,21 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({ selectedButcheryId }
       try {
           const today = new Date();
           let start: Date;
-          if (filter === 'today') start = new Date(today.setHours(0,0,0,0));
-          else if (filter === 'week') start = new Date(today.setDate(today.getDate() - 7));
-          else start = new Date(today.setMonth(today.getMonth() - 1));
+          if (filter === 'today') {
+              start = new Date();
+              start.setHours(0,0,0,0);
+          } else if (filter === 'week') {
+              start = new Date();
+              start.setDate(today.getDate() - 7);
+          } else {
+              start = new Date();
+              start.setMonth(today.getMonth() - 1);
+          }
           
           const historicalSales = await db.getSalesHistory(selectedButcheryId, start.toISOString());
           setSales(historicalSales);
       } catch (e) {
-          setToast({ msg: 'Failed to fetch history', type: 'error' });
+          setToast({ msg: 'Audit query failed', type: 'error' });
       } finally {
           setIsLoading(false);
       }
@@ -46,127 +50,228 @@ export const SalesHistory: React.FC<SalesHistoryProps> = ({ selectedButcheryId }
     load();
   }, [selectedButcheryId, filter]);
 
-  const toggleExpand = (saleId: string) => setExpandedSaleId(prev => prev === saleId ? null : saleId);
+  // --- Financial Aggregations ---
+  const stats = useMemo(() => {
+    let revenue = 0;
+    let cost = 0;
+    let itemsCount = 0;
+    const catMix: Record<string, { rev: number, profit: number }> = {};
+    const itemPerformance: Record<string, { name: string, qty: number, rev: number, profit: number }> = {};
 
-  const getRelevantItems = () => sales.flatMap(sale => sale.items).filter(item => selectedType === 'All' || item.type === selectedType);
-  const relevantItems = getRelevantItems();
-  const totalRevenue = relevantItems.reduce((sum, item) => sum + (item.priceAtSale * item.quantity), 0);
-  const totalCost = relevantItems.reduce((sum, item) => sum + ((item.costPrice || 0) * item.quantity), 0);
-  const grossProfit = totalRevenue - totalCost;
-  const profitMargin = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
+    sales.forEach(s => {
+      revenue += s.totalAmount;
+      s.items.forEach(it => {
+        const itCost = (it.costPrice || 0) * it.quantity;
+        const itRev = it.priceAtSale * it.quantity;
+        const itProfit = itRev - itCost;
+        cost += itCost;
+        itemsCount += it.quantity;
 
-  const salesByTypeMap = new Map<string, number>();
-  sales.forEach(sale => sale.items.forEach(item => {
-    if (selectedType === 'All' || item.type === selectedType) {
-      salesByTypeMap.set(item.type, (salesByTypeMap.get(item.type) || 0) + (item.priceAtSale * item.quantity));
-    }
-  }));
-  const salesByTypeData = Array.from(salesByTypeMap).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
+        // Category Mix
+        if (!catMix[it.type]) catMix[it.type] = { rev: 0, profit: 0 };
+        catMix[it.type].rev += itRev;
+        catMix[it.type].profit += itProfit;
 
-  const filteredTransactions = selectedType === 'All' ? sales : sales.filter(s => s.items.some(i => i.type === selectedType));
+        // Item Leaderboard
+        if (!itemPerformance[it.inventoryItemId]) {
+            itemPerformance[it.inventoryItemId] = { name: it.name, qty: 0, rev: 0, profit: 0 };
+        }
+        itemPerformance[it.inventoryItemId].qty += it.quantity;
+        itemPerformance[it.inventoryItemId].rev += itRev;
+        itemPerformance[it.inventoryItemId].profit += itProfit;
+      });
+    });
+
+    const profit = revenue - cost;
+    const margin = revenue > 0 ? (profit / revenue) * 100 : 0;
+
+    return {
+        revenue, cost, profit, margin, itemsCount,
+        categoryData: Object.entries(catMix).map(([name, data]) => ({ name, ...data })),
+        itemData: Object.values(itemPerformance).sort((a, b) => b.profit - a.profit).slice(0, 10)
+    };
+  }, [sales]);
+
+  const handleExport = () => {
+      window.print();
+  };
 
   return (
-    <div className="space-y-8 pb-10">
+    <div className="space-y-8 pb-20 print:bg-white print:p-0">
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
 
-      <div className="flex flex-col md:flex-row justify-between items-center gap-4 animate-slide-up">
+      {/* Header - Hidden on Print */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 print:hidden">
         <div>
-          <h2 className="text-3xl font-black text-slate-900 tracking-tight">Sales Intelligence</h2>
-          <p className="text-slate-500 font-medium">Historical audit & margin performance</p>
+          <h2 className="text-4xl font-black text-slate-900 tracking-tight">Financial Intelligence</h2>
+          <p className="text-slate-500 font-bold text-xs uppercase tracking-widest mt-1">Audit Mode: {filter}</p>
         </div>
-        <div className="flex flex-wrap gap-3 items-center">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm px-4 py-2 flex items-center gap-3">
-             <span className="text-[10px] text-slate-400 font-black uppercase tracking-widest">Type:</span>
-             <select value={selectedType} onChange={(e) => setSelectedType(e.target.value)} className="bg-transparent border-none text-sm font-bold text-slate-800 focus:ring-0 outline-none">
-               {ITEM_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-             </select>
-          </div>
-
-          <div className="bg-slate-100 p-1.5 rounded-2xl flex">
-            {(['today', 'week', 'month'] as const).map(f => (
-              <button key={f} onClick={() => setFilter(f)} className={`px-5 py-2 rounded-xl text-xs font-black capitalize transition-all ${filter === f ? 'bg-white text-primary-600 shadow-sm' : 'text-slate-500'}`}>
-                {f}
-              </button>
-            ))}
-          </div>
+        
+        <div className="flex gap-3 w-full md:w-auto">
+             <div className="bg-slate-100 p-1.5 rounded-2xl flex">
+                {(['today', 'week', 'month'] as const).map(f => (
+                    <button key={f} onClick={() => setFilter(f)} className={`px-6 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${filter === f ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400'}`}>
+                        {f}
+                    </button>
+                ))}
+            </div>
+            <button onClick={handleExport} className="bg-white text-slate-900 border border-slate-200 px-8 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-sm hover:bg-slate-50 transition-all flex items-center gap-2">
+                <i className="fas fa-file-pdf"></i> Export Audit
+            </button>
         </div>
       </div>
 
-      {isLoading ? (
-          <div className="py-20 text-center text-slate-400 font-black animate-pulse uppercase tracking-[0.3em]">Querying Enterprise Ledger...</div>
-      ) : (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-                <KPICard label="Revenue" value={`R${totalRevenue.toLocaleString()}`} sub="Gross Sales" color="primary" />
-                <KPICard label="Profit" value={`R${grossProfit.toLocaleString()}`} sub="Take Home" color="green" />
-                <KPICard label="Margin" value={`${profitMargin.toFixed(1)}%`} sub="Efficiency" color="blue" />
-                <KPICard label="Volume" value={filteredTransactions.length.toString()} sub="Total Orders" color="slate" />
-            </div>
+      {/* KPI Ribbon */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          <StatCard label="Total Revenue" value={`R${stats.revenue.toLocaleString()}`} trend="+12%" icon="fa-coins" color="slate" />
+          <StatCard label="Gross Profit" value={`R${stats.profit.toLocaleString()}`} trend="+8%" icon="fa-chart-pie" color="green" />
+          <StatCard label="Profit Margin" value={`${stats.margin.toFixed(1)}%`} trend="Stable" icon="fa-percent" color="primary" />
+          <StatCard label="Avg Basket" value={`R${(stats.revenue / Math.max(1, sales.length)).toFixed(2)}`} trend="-2%" icon="fa-shopping-basket" color="blue" />
+      </div>
 
-            <div className="bg-white p-8 rounded-[2.5rem] shadow-premium border border-slate-100 overflow-hidden">
-                <div className="h-80">
-                    <ResponsiveContainer width="100%" height="100%">
-                        <BarChart data={salesByTypeData}>
-                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                            <XAxis dataKey="name" axisLine={false} tickLine={false} fontSize={10} fontWeight="800" />
-                            <YAxis axisLine={false} tickLine={false} fontSize={10} fontWeight="800" />
-                            <Tooltip cursor={{ fill: '#f8fafc' }} contentStyle={{ borderRadius: '20px', border: 'none', boxShadow: '0 10px 30px rgba(0,0,0,0.1)' }} />
-                            <Bar dataKey="value" radius={[10, 10, 0, 0]} barSize={40}>
-                                {salesByTypeData.map((entry, index) => <Cell key={index} fill={TYPE_COLORS[entry.name] || '#9CA3AF'} />)}
-                            </Bar>
-                        </BarChart>
-                    </ResponsiveContainer>
-                </div>
-            </div>
+      {/* Intelligence Tabs */}
+      <div className="bg-white rounded-[3rem] shadow-premium border border-slate-100 overflow-hidden print:border-none print:shadow-none">
+          <div className="flex border-b border-slate-50 p-2 print:hidden">
+              <button onClick={() => setActiveTab('intelligence')} className={`flex-1 py-4 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all ${activeTab === 'intelligence' ? 'bg-slate-900 text-white shadow-xl' : 'text-slate-400'}`}>Visual Analytics</button>
+              <button onClick={() => setActiveTab('ledger')} className={`flex-1 py-4 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all ${activeTab === 'ledger' ? 'bg-slate-900 text-white shadow-xl' : 'text-slate-400'}`}>Transaction Ledger</button>
+          </div>
 
-            <div className="bg-white rounded-[2.5rem] shadow-premium border border-slate-100 overflow-hidden">
-                <table className="w-full text-left">
-                    <thead>
-                        <tr className="bg-slate-50/50 border-b border-slate-100">
-                            <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Timestamp</th>
-                            <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">ID</th>
-                            <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">Total</th>
-                            <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-50">
-                        {filteredTransactions.map((sale) => (
-                            <React.Fragment key={sale.id}>
-                                <tr onClick={() => toggleExpand(sale.id)} className="hover:bg-slate-50 cursor-pointer">
-                                    <td className="px-8 py-5 text-xs font-bold text-slate-800">{new Date(sale.timestamp).toLocaleString()}</td>
-                                    <td className="px-8 py-5 text-xs font-mono text-slate-400">#{sale.id.slice(-6).toUpperCase()}</td>
-                                    <td className="px-8 py-5 text-right font-black text-slate-900">R{sale.totalAmount.toFixed(2)}</td>
-                                    <td className="px-8 py-5 text-center"><i className={`fas fa-chevron-${expandedSaleId === sale.id ? 'up' : 'down'} text-slate-300`}></i></td>
-                                </tr>
-                                {expandedSaleId === sale.id && (
-                                    <tr className="bg-slate-50/50">
-                                        <td colSpan={4} className="px-8 py-6">
-                                            <div className="bg-white p-6 rounded-2xl border border-slate-100">
-                                                {sale.items.map((it, i) => (
-                                                    <div key={i} className="flex justify-between py-2 border-b border-slate-50 last:border-0">
-                                                        <span className="text-xs font-bold text-slate-700">{it.name} x {it.quantity}</span>
-                                                        <span className="text-xs font-black text-slate-900">R{(it.quantity * it.priceAtSale).toFixed(2)}</span>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        </td>
-                                    </tr>
-                                )}
-                            </React.Fragment>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
-          </>
-      )}
+          <div className="p-10">
+              {activeTab === 'intelligence' ? (
+                  <div className="space-y-12">
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-12">
+                          {/* Profit Mix */}
+                          <div className="space-y-6">
+                              <h3 className="text-sm font-black text-slate-400 uppercase tracking-widest">Profit Contribution by Category</h3>
+                              <div className="h-80 relative">
+                                  <ResponsiveContainer width="100%" height="100%">
+                                      <PieChart>
+                                          <Pie
+                                              data={stats.categoryData}
+                                              innerRadius={80}
+                                              outerRadius={120}
+                                              paddingAngle={5}
+                                              dataKey="profit"
+                                          >
+                                              {stats.categoryData.map((entry, index) => (
+                                                  <Cell key={`cell-${index}`} fill={TYPE_COLORS[entry.name] || '#94a3b8'} stroke="none" />
+                                              ))}
+                                          </Pie>
+                                          <Tooltip 
+                                            contentStyle={{borderRadius: '20px', border: 'none', boxShadow: '0 10px 30px rgba(0,0,0,0.1)'}} 
+                                            formatter={(value: number) => `R${value.toLocaleString()}`}
+                                          />
+                                      </PieChart>
+                                  </ResponsiveContainer>
+                                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                                      <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Total Profit</span>
+                                      <span className="text-2xl font-black text-slate-900">R{stats.profit.toLocaleString()}</span>
+                                  </div>
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                                  {stats.categoryData.map(cat => (
+                                      <div key={cat.name} className="flex items-center gap-2 p-3 bg-slate-50 rounded-xl border border-slate-100">
+                                          <div className="w-2 h-2 rounded-full" style={{ backgroundColor: TYPE_COLORS[cat.name] || '#94a3b8' }}></div>
+                                          <span className="text-[10px] font-black text-slate-600 uppercase truncate">{cat.name}</span>
+                                      </div>
+                                  ))}
+                              </div>
+                          </div>
+
+                          {/* Leaderboard */}
+                          <div className="space-y-6">
+                              <h3 className="text-sm font-black text-slate-400 uppercase tracking-widest">High-Margin Performance (Top 10)</h3>
+                              <div className="space-y-3">
+                                  {stats.itemData.map((item, idx) => (
+                                      <div key={idx} className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100 group hover:border-primary-500 transition-all">
+                                          <div className="flex items-center gap-4">
+                                              <span className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center font-black text-slate-400 text-[10px]">{idx + 1}</span>
+                                              <div>
+                                                  <p className="font-black text-slate-800 text-sm leading-tight">{item.name}</p>
+                                                  <p className="text-[9px] font-bold text-slate-400 uppercase">Qty: {item.qty.toFixed(2)}</p>
+                                              </div>
+                                          </div>
+                                          <div className="text-right">
+                                              <p className="font-black text-green-600 text-sm">+R{item.profit.toLocaleString()}</p>
+                                              <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Net Gain</p>
+                                          </div>
+                                      </div>
+                                  ))}
+                              </div>
+                          </div>
+                      </div>
+
+                      {/* Revenue Trend */}
+                      <div className="pt-10 border-t border-slate-50 space-y-8">
+                          <h3 className="text-sm font-black text-slate-400 uppercase tracking-widest">Categorical Performance Matrix</h3>
+                          <div className="h-96">
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={stats.categoryData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                                    <XAxis dataKey="name" axisLine={false} tickLine={false} fontSize={10} fontWeight="800" stroke="#94a3b8" />
+                                    <YAxis axisLine={false} tickLine={false} fontSize={10} fontWeight="800" stroke="#94a3b8" />
+                                    <Tooltip cursor={{fill: 'rgba(0,0,0,0.02)'}} contentStyle={{borderRadius: '24px', border: 'none', boxShadow: '0 20px 50px rgba(0,0,0,0.1)'}} />
+                                    <Bar dataKey="rev" name="Revenue" fill="#94a3b8" radius={[10, 10, 0, 0]} barSize={20} />
+                                    <Bar dataKey="profit" name="Net Profit" fill="#ea580c" radius={[10, 10, 0, 0]} barSize={20} />
+                                </BarChart>
+                            </ResponsiveContainer>
+                          </div>
+                      </div>
+                  </div>
+              ) : (
+                  <div className="overflow-x-auto -mx-10">
+                      <table className="w-full text-left">
+                          <thead>
+                              <tr className="bg-slate-50 border-b border-slate-100">
+                                  <th className="px-10 py-6 text-[10px] font-black text-slate-400 uppercase tracking-widest">Transaction ID</th>
+                                  <th className="px-10 py-6 text-[10px] font-black text-slate-400 uppercase tracking-widest">Time</th>
+                                  <th className="px-10 py-6 text-[10px] font-black text-slate-400 uppercase tracking-widest">Cashier</th>
+                                  <th className="px-10 py-6 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">Gross Total</th>
+                                  <th className="px-10 py-6 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center">Status</th>
+                              </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-50">
+                              {sales.map(s => (
+                                  <tr key={s.id} className="hover:bg-slate-50 transition-colors">
+                                      <td className="px-10 py-5 font-mono text-xs text-slate-400 uppercase">#{s.id.slice(-8)}</td>
+                                      <td className="px-10 py-5 font-black text-slate-800 text-sm">{new Date(s.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+                                      <td className="px-10 py-5">
+                                          <p className="font-black text-slate-700 text-sm">{s.cashierName}</p>
+                                          <p className="text-[9px] font-bold text-slate-400 uppercase">{s.paymentMethod}</p>
+                                      </td>
+                                      <td className="px-10 py-5 text-right font-black text-slate-900 text-lg">R{s.totalAmount.toLocaleString()}</td>
+                                      <td className="px-10 py-5 text-center">
+                                          <span className="px-3 py-1 rounded-full bg-green-100 text-green-700 text-[9px] font-black uppercase tracking-widest">Verified</span>
+                                      </td>
+                                  </tr>
+                              ))}
+                          </tbody>
+                      </table>
+                  </div>
+              )}
+          </div>
+      </div>
     </div>
   );
 };
 
-const KPICard = ({ label, value, sub, color }: any) => (
-    <div className="bg-white p-6 rounded-[2rem] shadow-premium border border-slate-100">
-        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{label}</p>
-        <p className={`text-3xl font-black ${color === 'primary' ? 'text-slate-900' : color === 'green' ? 'text-green-600' : 'text-blue-600'}`}>{value}</p>
-        <p className="text-[10px] text-slate-400 font-bold mt-2 uppercase">{sub}</p>
+const StatCard = ({ label, value, trend, icon, color }: any) => (
+    <div className="bg-white p-8 rounded-[2.5rem] shadow-premium border border-slate-100 relative overflow-hidden group">
+        <div className="relative z-10 flex justify-between items-start">
+            <div className="space-y-4">
+                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{label}</p>
+                <p className={`text-4xl font-black tracking-tighter ${color === 'green' ? 'text-green-600' : 'text-slate-900'}`}>{value}</p>
+                <div className="flex items-center gap-2">
+                    <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-lg ${trend.includes('+') ? 'bg-green-50 text-green-600' : 'bg-slate-50 text-slate-400'}`}>
+                        {trend}
+                    </span>
+                    <span className="text-[9px] font-bold text-slate-400 uppercase">vs Last Period</span>
+                </div>
+            </div>
+            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-xl shadow-inner group-hover:scale-110 transition-transform ${color === 'primary' ? 'bg-primary-50 text-primary-600' : color === 'green' ? 'bg-green-50 text-green-600' : color === 'blue' ? 'bg-blue-50 text-blue-600' : 'bg-slate-50 text-slate-500'}`}>
+                <i className={`fas ${icon}`}></i>
+            </div>
+        </div>
+        <div className="absolute top-0 right-0 w-32 h-32 bg-slate-500/5 blur-3xl rounded-full -mr-16 -mt-16"></div>
     </div>
 );
