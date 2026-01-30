@@ -1,8 +1,7 @@
-
 import { GoogleGenAI } from "@google/genai";
 
-// The API key is injected via environment variables.
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+// The API key is obtained exclusively from the environment variable process.env.API_KEY.
+const ai = new GoogleGenAI({ apiKey: process.env.API_KEY || '' });
 
 export interface MarketInsight {
   text: string;
@@ -14,6 +13,13 @@ export interface MarketInsight {
  * Specifically targets Southern African (Eswatini/SA) agricultural trends.
  */
 export const getMarketIntelligence = async (): Promise<MarketInsight> => {
+  if (!process.env.API_KEY) {
+    return {
+      text: "Market intelligence system offline: API Configuration Missing.",
+      sources: []
+    };
+  }
+
   try {
     const response = await ai.models.generateContent({
       model: 'gemini-3-pro-preview',
