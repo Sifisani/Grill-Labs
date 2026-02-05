@@ -1,4 +1,3 @@
-
 import React, { createContext, useState, useEffect, ReactNode } from 'react';
 import { User, LoginResponse, TradingHourConfig, CostingMethod } from '../types';
 import { db } from './db';
@@ -46,14 +45,17 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   useEffect(() => {
     const initApp = async () => {
-      await db.init();
+      try {
+        await db.init();
+      } catch (err) {
+        console.error("[CTO Diagnostic] DB Initialization Failed. Falling back to localized session.", err);
+      }
 
       const unsubscribe = db.subscribe(() => {
         const currentUser = db.getCurrentUser();
         if (currentUser) {
           setUser(currentUser);
         } else if (!db.isSynced && user) {
-           // Handle logout trigger from DB service (e.g. stale token purge)
            setUser(null);
            setToken(null);
         }

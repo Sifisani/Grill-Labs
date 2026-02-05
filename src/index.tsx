@@ -1,6 +1,6 @@
 
 // Fix: Use React.Component for proper class-based inheritance and state management visibility.
-import React, { ErrorInfo, ReactNode } from 'react';
+import React, { Component, ErrorInfo, ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 
@@ -22,10 +22,13 @@ interface ErrorBoundaryState {
 
 /**
  * Global Error Boundary to prevent application crashes from leading to a white screen.
- * This class correctly inherits from React.Component to ensure access to state and props.
+ * This class correctly inherits from Component to ensure access to state and props.
  */
-// Fix: Extending React.Component explicitly to ensure the TypeScript compiler correctly identifies 'state', 'setState', and 'props'.
-class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+// Fix: Extending Component explicitly and declaring state to ensure the TypeScript compiler correctly identifies it.
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  // Fix: Explicitly declaring state to satisfy the compiler in this environment.
+  public state: ErrorBoundaryState;
+
   constructor(props: ErrorBoundaryProps) {
     super(props);
     // Explicit state initialization for class component.
