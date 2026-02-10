@@ -1,4 +1,3 @@
-
 // services/cloudConfig.ts
 
 // ------------------------------------------------------------------
@@ -11,20 +10,24 @@
 // ------------------------------------------------------------------
 
 // Helper to check for Environment Variables (Vite or Standard)
-const getEnv = (key: string, fallback: string) => {
+const getEnv = (keys: string[], fallback: string) => {
   try {
-    // Check for standard process.env (Create React App / Next.js / Vercel)
-    // We check typeof process first to avoid ReferenceErrors in strict browser environments
+    // Check Vite (import.meta.env)
     // @ts-ignore
-    if (typeof process !== 'undefined' && process && process.env && process.env[key]) {
-      // @ts-ignore
-      return process.env[key];
+    if (typeof import.meta !== 'undefined' && import.meta.env) {
+      for (const key of keys) {
+        // @ts-ignore
+        if (import.meta.env[key]) return import.meta.env[key];
+      }
     }
-    // Check for Vite (import.meta.env)
+    
+    // Check standard process.env (Vercel/Node)
     // @ts-ignore
-    if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env[key]) {
-      // @ts-ignore
-      return import.meta.env[key];
+    if (typeof process !== 'undefined' && process && process.env) {
+      for (const key of keys) {
+        // @ts-ignore
+        if (process.env[key]) return process.env[key];
+      }
     }
   } catch (e) {
     // Ignore errors in restricted environments
@@ -34,20 +37,19 @@ const getEnv = (key: string, fallback: string) => {
 };
 
 export const firebaseConfig = {
-  // We check for environment variables first, then fall back to hardcoded strings.
-  // In Vercel, add variables with the prefix REACT_APP_ or VITE_ depending on your build tool.
+  // We now check VITE_ first (standard for this project), then REACT_APP_ (legacy), then hardcoded fallback.
   
-  apiKey: getEnv("REACT_APP_FIREBASE_API_KEY", "AIzaSyDyohEcalbPYWUaC3fIGf-gZ_wNz9FpzLM"), 
+  apiKey: getEnv(["VITE_FIREBASE_API_KEY", "REACT_APP_FIREBASE_API_KEY"], "AIzaSyDyohEcalbPYWUaC3fIGf-gZ_wNz9FpzLM"), 
   
-  authDomain: getEnv("REACT_APP_FIREBASE_AUTH_DOMAIN", "egrogen-grill-labs.firebaseapp.com"), 
+  authDomain: getEnv(["VITE_FIREBASE_AUTH_DOMAIN", "REACT_APP_FIREBASE_AUTH_DOMAIN"], "egrogen-grill-labs.firebaseapp.com"), 
   
-  projectId: getEnv("REACT_APP_FIREBASE_PROJECT_ID", "egrogen-grill-labs"), 
+  projectId: getEnv(["VITE_FIREBASE_PROJECT_ID", "REACT_APP_FIREBASE_PROJECT_ID"], "egrogen-grill-labs"), 
   
-  storageBucket: getEnv("REACT_APP_FIREBASE_STORAGE_BUCKET", "egrogen-grill-labs.firebasestorage.app"), 
+  storageBucket: getEnv(["VITE_FIREBASE_STORAGE_BUCKET", "REACT_APP_FIREBASE_STORAGE_BUCKET"], "egrogen-grill-labs.firebasestorage.app"), 
   
-  messagingSenderId: getEnv("REACT_APP_FIREBASE_MESSAGING_SENDER_ID", "179743560020"), 
+  messagingSenderId: getEnv(["VITE_FIREBASE_MESSAGING_SENDER_ID", "REACT_APP_FIREBASE_MESSAGING_SENDER_ID"], "179743560020"), 
   
-  appId: getEnv("REACT_APP_FIREBASE_APP_ID", "1:179743560020:web:897bc22cb69339aa81f8c1") 
+  appId: getEnv(["VITE_FIREBASE_APP_ID", "REACT_APP_FIREBASE_APP_ID"], "1:179743560020:web:897bc22cb69339aa81f8c1") 
 };
 
 // This logic automatically checks if keys are present.

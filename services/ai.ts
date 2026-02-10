@@ -1,8 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
 
-// The API key is obtained exclusively from the environment variable process.env.API_KEY.
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-
 export interface MarketInsight {
   text: string;
   sources: { title: string; uri: string }[];
@@ -13,6 +10,7 @@ export interface MarketInsight {
  * Specifically targets Southern African (Eswatini/SA) agricultural trends.
  */
 export const getMarketIntelligence = async (): Promise<MarketInsight> => {
+  // The API key is obtained exclusively from the environment variable process.env.API_KEY.
   if (!process.env.API_KEY) {
     return {
       text: "Market intelligence system offline: API Configuration Missing.",
@@ -21,6 +19,9 @@ export const getMarketIntelligence = async (): Promise<MarketInsight> => {
   }
 
   try {
+    // Initialize client right before use to ensure stability if env vars load late
+    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    
     const response = await ai.models.generateContent({
       model: 'gemini-3-pro-preview',
       contents: 'Analyze the current meat market prices and livestock trends in Southern Africa (Eswatini and South Africa) for the current week. Provide a concise summary of price shifts for Beef, Pork, and Chicken. Suggest if butcheries should increase stock or adjust prices based on supplier trends.',
