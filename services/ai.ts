@@ -11,15 +11,20 @@ export interface MarketInsight {
  */
 export const getMarketIntelligence = async (): Promise<MarketInsight> => {
   // The API key is obtained exclusively from the environment variable process.env.API_KEY.
-  if (!process.env.API_KEY) {
+  // We check for it here. If missing, we fallback to DEMO mode to prevent UI crash.
+  if (!process.env.API_KEY || process.env.API_KEY.length < 5) {
+    console.warn("AI Service: API Key missing or invalid. Switching to Demo Intelligence Mode.");
     return {
-      text: "Market intelligence system offline: API Configuration Missing.",
-      sources: []
+      text: "MARKET SIMULATION: Beef prices in the Manzini region have stabilized at R85/kg. Pork supply is tight due to transport delays from SA borders; consider increasing stock of Pork Shoulders immediately. Lamb prices are trending down (-2%). (System is in Demo Mode - Configure API_KEY for live data)",
+      sources: [
+        { title: "Eswatini Ministry of Agriculture (Demo)", uri: "#" },
+        { title: "RMAA Market Report (Demo)", uri: "#" }
+      ]
     };
   }
 
   try {
-    // Initialize client right before use to ensure stability if env vars load late
+    // Initialize client right before use to ensure stability
     const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
     
     const response = await ai.models.generateContent({

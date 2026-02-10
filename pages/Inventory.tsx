@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useContext, useMemo, useRef } from 'react';
 import { db } from '../services/db';
 import { InventoryItem, LexiconItem, InventoryBatch } from '../types';
@@ -6,7 +5,13 @@ import { Toast } from '../components/Toast';
 import { AuthContext } from '../services/AuthContext';
 import { catalogService } from '../services/catalogService';
 
-export const Inventory: React.FC = () => {
+interface InventoryProps {
+  selectedButcheryId: string;
+  initialFilters?: { lowStockOnly?: boolean };
+  onFiltersClear?: () => void;
+}
+
+export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initialFilters, onFiltersClear }) => {
   const { user } = useContext(AuthContext);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null);
@@ -16,6 +21,7 @@ export const Inventory: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'meat' | 'grocery'>('meat');
   const [searchQuery, setSearchQuery] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showLowStockOnly, setShowLowStockOnly] = useState(false);
   
   // Modal Form States
   const [nameInput, setNameInput] = useState('');
@@ -28,14 +34,23 @@ export const Inventory: React.FC = () => {
   
   const suggestionRef = useRef<HTMLDivElement>(null);
 
+  // Sync props to state for filters
+  useEffect(() => {
+      if (initialFilters?.lowStockOnly) {
+          setShowLowStockOnly(true);
+      }
+  }, [initialFilters]);
+
+  // Load Inventory based on selectedButcheryId prop (Single Source of Truth)
   useEffect(() => {
     const load = () => {
-      const bid = localStorage.getItem('selectedButcheryId') || '';
-      setItems(db.getInventory(bid));
+      if (selectedButcheryId) {
+          setItems(db.getInventory(selectedButcheryId));
+      }
     };
     load();
     return db.subscribe(load);
-  }, []);
+  }, [selectedButcheryId]);
 
   const margin = useMemo(() => {
     if (!sellingPrice || !costPrice) return 0;
@@ -58,14 +73,13 @@ export const Inventory: React.FC = () => {
 
   const handleSaveItem = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const bid = localStorage.getItem('selectedButcheryId');
-    if (!user || !bid || !nameInput.trim()) return;
+    if (!user || !selectedButcheryId || !nameInput.trim()) return;
 
     setIsSubmitting(true);
     const formData = new FormData(e.currentTarget);
     
     const payload = {
-        butcheryId: bid,
+        butcheryId: selectedButcheryId,
         name: nameInput,
         type: selectedType,
         currentStockLevel: Number(formData.get('stock')),
@@ -112,13 +126,21 @@ export const Inventory: React.FC = () => {
       setIsModalOpen(true);
   };
 
+  const clearFilters = () => {
+      setShowLowStockOnly(false);
+      if (onFiltersClear) onFiltersClear();
+  };
+
   const filteredItems = useMemo(() => {
     return items.filter(item => {
       const isGrocery = item.unitOfMeasure === 'unit' || ['Drinks', 'Grocery'].includes(item.type);
       const matchesTab = activeTab === 'meat' ? !isGrocery : isGrocery;
-      return matchesTab && item.name.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesLowStock = showLowStockOnly ? item.currentStockLevel <= item.minStockLevel : true;
+      
+      return matchesTab && matchesSearch && matchesLowStock;
     });
-  }, [items, activeTab, searchQuery]);
+  }, [items, activeTab, searchQuery, showLowStockOnly]);
 
   return (
     <div className="space-y-8 pb-20 animate-slide-up">
@@ -130,7 +152,7 @@ export const Inventory: React.FC = () => {
           <div className="flex items-center gap-3 mt-1">
              <span className="text-slate-400 font-bold text-xs uppercase tracking-widest">Global Asset Ledger</span>
              <span className="w-1 h-1 rounded-full bg-slate-300"></span>
-             <span className="text-primary-600 font-black text-xs uppercase tracking-widest">{filteredItems.length} SKUs Loaded</span>
+             <span className="text-primary-600 font-black text-xs uppercase tracking-widest">{filteredItems.length} SKUs Visible</span>
           </div>
         </div>
         <div className="flex gap-3 w-full md:w-auto">
@@ -151,19 +173,29 @@ export const Inventory: React.FC = () => {
 
       {/* Control Bar */}
       <div className="bg-white p-4 rounded-[2.5rem] shadow-premium border border-slate-100 flex flex-col md:flex-row justify-between items-center gap-4">
-         <div className="flex bg-slate-100 p-1.5 rounded-2xl w-full md:w-auto">
+         <div className="flex bg-slate-100 p-1.5 rounded-2xl w-full md:w-auto overflow-x-auto">
             <button onClick={() => setActiveTab('meat')} className={`flex-1 md:flex-none px-10 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${activeTab === 'meat' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400'}`}>Meat Cuts</button>
             <button onClick={() => setActiveTab('grocery')} className={`flex-1 md:flex-none px-10 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${activeTab === 'grocery' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400'}`}>Groceries</button>
          </div>
-         <div className="relative flex-1 md:max-w-md w-full">
-            <input 
-                type="text" 
-                placeholder="Search ledger by name or tag..." 
-                value={searchQuery} 
-                onChange={(e) => setSearchQuery(e.target.value)} 
-                className="w-full pl-14 pr-6 py-4 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-primary-500 outline-none text-sm font-bold text-slate-800" 
-            />
-            <i className="fas fa-search text-slate-300 absolute left-6 top-1/2 -translate-y-1/2"></i>
+         
+         <div className="flex-1 w-full flex gap-4">
+             {showLowStockOnly && (
+                 <div className="flex items-center gap-3 bg-red-50 text-red-600 px-6 py-2 rounded-2xl border border-red-100 animate-pop">
+                     <span className="text-[10px] font-black uppercase tracking-widest">Filter: Low Stock</span>
+                     <button onClick={clearFilters} className="w-6 h-6 rounded-full bg-red-100 hover:bg-red-200 flex items-center justify-center"><i className="fas fa-times text-xs"></i></button>
+                 </div>
+             )}
+             
+             <div className="relative flex-1">
+                <input 
+                    type="text" 
+                    placeholder="Search ledger by name or tag..." 
+                    value={searchQuery} 
+                    onChange={(e) => setSearchQuery(e.target.value)} 
+                    className="w-full pl-14 pr-6 py-4 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-primary-500 outline-none text-sm font-bold text-slate-800" 
+                />
+                <i className="fas fa-search text-slate-300 absolute left-6 top-1/2 -translate-y-1/2"></i>
+             </div>
          </div>
       </div>
 
