@@ -327,6 +327,7 @@ class DatabaseService {
       await this.ensureReady();
       
       // 1. Cloud Transaction (Primary Source of Truth)
+      // Only attempt if configured. If network fails, we catch and fallback.
       if (this.useCloud && this.db) {
           try {
              return await runTransaction(this.db, async (transaction) => {
@@ -334,7 +335,7 @@ class DatabaseService {
                  for (const item of data.items) {
                      const itemRef = doc(this.db!, COLLS.INVENTORY, item.inventoryItemId);
                      const itemDoc = await transaction.get(itemRef);
-                     if (!itemDoc.exists()) throw new Error(`Item ${item.name} not found.`);
+                     if (!itemDoc.exists()) throw new Error(`Item ${item.name} not found in cloud.`);
                      
                      const currentStock = itemDoc.data().currentStockLevel;
                      if (currentStock < item.quantity) {
@@ -372,16 +373,23 @@ class DatabaseService {
              });
           } catch (e: any) {
               console.error("Transaction Failed:", e);
-              throw e; // Propagate error to UI to alert cashier
+              // CRITICAL: If failure is due to business logic (stock/missing item), DO NOT FALLBACK.
+              // We must propagate this error to stop the sale.
+              if (e.message && (e.message.includes("Insufficient stock") || e.message.includes("not found"))) {
+                 throw e; 
+              }
+              // If failure is system/network related, proceed to local fallback below.
+              console.warn("Cloud transaction failed. Falling back to local processing.", e.message);
           }
       }
 
-      // 2. Local Fallback (Only if cloud is dead)
-      // Note: This is risky for stock accuracy but necessary for offline-first.
+      // 2. Local Fallback (If cloud is dead or not configured)
+      // Note: This is risky for stock accuracy but necessary for offline-first business continuity.
       const sale = await this.write(COLLS.SALES, { ...data, timestamp: new Date().toISOString() });
       for (const item of data.items) {
           const invItem = this.cache.inventory.find((i: any) => i.id === item.inventoryItemId);
           if (invItem) {
+              // Local optimistic update
               await this.update(COLLS.INVENTORY, invItem.id, { currentStockLevel: Math.max(0, invItem.currentStockLevel - item.quantity) });
           }
       }

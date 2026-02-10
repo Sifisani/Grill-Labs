@@ -1,4 +1,3 @@
-
 import React, { useEffect, useState } from 'react';
 
 interface ToastProps {
@@ -34,7 +33,7 @@ export const Toast: React.FC<ToastProps> = ({ message, type = 'success', onClose
   const style = styles[type];
 
   return (
-    <div className={`fixed top-6 left-1/2 -translate-x-1/2 z-[100] transition-all duration-300 transform ${isVisible ? 'translate-y-0 opacity-100' : '-translate-y-4 opacity-0'}`}>
+    <div className={`fixed top-6 left-1/2 -translate-x-1/2 z-[9999] transition-all duration-300 transform ${isVisible ? 'translate-y-0 opacity-100' : '-translate-y-4 opacity-0'}`}>
         <div className={`flex items-center gap-3 px-6 py-3 rounded-full shadow-2xl backdrop-blur-md bg-white/90 border ${style.border}`}>
             <div className={`w-6 h-6 rounded-full flex items-center justify-center ${style.bg} text-white shadow-sm`}>
                 <i className={`fas ${style.icon} text-xs`}></i>
