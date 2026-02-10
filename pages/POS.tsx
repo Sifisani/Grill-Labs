@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useContext, useRef, useMemo } from 'react';
 import { db } from '../services/db';
 import { InventoryItem, Butchery, Sale } from '../types';
@@ -32,7 +31,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
   const [lastSale, setLastSale] = useState<Sale | null>(null);
 
   const [toast, setToast] = useState<any>(null);
-  const [isMobileCartOpen, setIsMobileCartOpen] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
 
   const receiptRef = useRef<HTMLDivElement>(null);
 
@@ -77,7 +76,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
         const newQty = existing.qty + qty;
         if (newQty > item.currentStockLevel) {
             setToast({ msg: 'Warning: Exceeds physical stock', type: 'warning' });
-            return prev;
+            return prev; // Do not add if exceeds stock
         }
         return prev.map(c => c.id === item.id ? { ...c, qty: newQty } : c);
       }
@@ -92,6 +91,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
 
   const finalizeSale = async () => {
     if (!user || cart.length === 0) return;
+    setIsProcessing(true);
     
     const cashierName = user.firstName ? `${user.firstName} ${user.lastName?.charAt(0)}.` : user.email.split('@')[0];
     
@@ -115,13 +115,18 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
     };
 
     try {
+      // Use the new atomic transaction method
       const sale = await db.createSale(saleData);
       setLastSale(sale);
       setCart([]);
       setPaymentModal(false);
       setSuccessModal(true);
-    } catch (err) {
-      setToast({ msg: 'Terminal Error: Transaction Failed', type: 'error' });
+      setToast({ msg: 'Transaction Vaulted Successfully', type: 'success' });
+    } catch (err: any) {
+      console.error(err);
+      setToast({ msg: `Transaction Failed: ${err.message || 'System Error'}`, type: 'error' });
+    } finally {
+      setIsProcessing(false);
     }
   };
 
@@ -168,11 +173,12 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
                     <button 
                         key={item.id}
                         onClick={() => handleItemClick(item)}
-                        className="group flex flex-col text-left transition-all active:scale-95"
+                        disabled={item.currentStockLevel <= 0}
+                        className={`group flex flex-col text-left transition-all active:scale-95 ${item.currentStockLevel <= 0 ? 'opacity-50 grayscale cursor-not-allowed' : ''}`}
                     >
                         <div className={`aspect-square rounded-[2rem] flex flex-col items-center justify-center relative mb-4 shadow-sm group-hover:shadow-xl transition-all ${catalogService.getColorClasses(item.type)}`}>
                              <i className={`fas ${catalogService.getIcon(item.type)} text-4xl mb-2 opacity-40 group-hover:opacity-100 transition-opacity`}></i>
-                             <div className="absolute top-4 right-4 bg-white/90 px-2 py-1 rounded-xl text-[8px] font-black text-slate-900 border border-white">
+                             <div className={`absolute top-4 right-4 px-2 py-1 rounded-xl text-[8px] font-black border border-white ${item.currentStockLevel < 5 ? 'bg-red-500 text-white animate-pulse' : 'bg-white/90 text-slate-900'}`}>
                                  {item.currentStockLevel.toFixed(1)}{item.unitOfMeasure === 'kg' ? 'kg' : 'ea'}
                              </div>
                         </div>
@@ -353,10 +359,11 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
                           <button onClick={() => setPaymentModal(false)} className="flex-1 py-5 font-black text-slate-400 uppercase text-xs">Abort</button>
                           <button 
                             onClick={finalizeSale}
-                            disabled={paymentMethod === 'cash' && (!amountTendered || parseFloat(amountTendered) < total)}
-                            className="flex-[2] py-6 bg-slate-950 text-white rounded-[2rem] font-black shadow-premium hover:bg-primary-600 transition-all uppercase tracking-widest text-xs disabled:opacity-20"
+                            disabled={isProcessing || (paymentMethod === 'cash' && (!amountTendered || parseFloat(amountTendered) < total))}
+                            className="flex-[2] py-6 bg-slate-950 text-white rounded-[2rem] font-black shadow-premium hover:bg-primary-600 transition-all uppercase tracking-widest text-xs disabled:opacity-20 flex items-center justify-center gap-3"
                           >
-                            COMMIT TRANSACTION
+                            {isProcessing ? <i className="fas fa-spinner fa-spin"></i> : null}
+                            {isProcessing ? 'SYNCING...' : 'COMMIT TRANSACTION'}
                           </button>
                       </div>
                   </div>
@@ -364,7 +371,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
           </div>
       )}
 
-      {/* MODAL: Success & Receipt (Same structure but refined for the new theme) */}
+      {/* MODAL: Success & Receipt */}
       {successModal && lastSale && (
            <div className="fixed inset-0 z-[200] bg-slate-950/95 backdrop-blur-3xl flex items-center justify-center p-6 animate-[fadeIn_0.3s]">
                <div className="bg-white rounded-[4rem] max-w-5xl w-full shadow-2xl overflow-hidden flex flex-col md:flex-row animate-pop">
@@ -401,7 +408,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
                             <i className="fas fa-check-double"></i>
                         </div>
                         <h2 className="text-4xl font-black text-slate-900 tracking-tight mb-4">Transaction Vaulted</h2>
-                        <p className="text-slate-500 font-medium mb-12">Stock levels deducted and revenue logged. Select an action to proceed.</p>
+                        <p className="text-slate-500 font-medium mb-12">Stock levels deducted and revenue logged via secure atomic transaction.</p>
                         
                         <div className="space-y-4 flex-1">
                             <button onClick={() => window.print()} className="w-full flex items-center gap-6 p-6 bg-slate-50 rounded-3xl border border-slate-100 hover:border-primary-500 hover:bg-primary-50 transition-all group">

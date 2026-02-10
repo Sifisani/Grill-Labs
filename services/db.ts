@@ -8,7 +8,7 @@ import { initializeApp, FirebaseApp } from 'firebase/app';
 import { 
     getFirestore, collection, addDoc, updateDoc, deleteDoc,
     doc, onSnapshot, query, where, setDoc, getDocs,
-    limit, orderBy, Firestore
+    limit, orderBy, Firestore, runTransaction, serverTimestamp
 } from 'firebase/firestore';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged, Auth } from 'firebase/auth';
 
@@ -190,9 +190,26 @@ class DatabaseService {
   }
 
   public async registerOwner(data: any): Promise<LoginResponse> {
-      const ownerId = `owner-${Date.now()}`;
+      await this.ensureReady();
+      const ownerId = this.auth?.currentUser?.uid || `owner-${Date.now()}`;
+      
+      // Attempt to create auth user if we can, otherwise assume local flow for now
+      if (this.useCloud && this.auth && data.password) {
+        try {
+            const cred = await createUserWithEmailAndPassword(this.auth, data.email, data.password);
+            // Use the real UID from auth
+            return await this.finalizeOwnerSetup(cred.user.uid, data);
+        } catch (e: any) {
+             return { success: false, error: e.message };
+        }
+      }
+
+      return await this.finalizeOwnerSetup(ownerId, data);
+  }
+
+  private async finalizeOwnerSetup(uid: string, data: any): Promise<LoginResponse> {
       const user: User = {
-          id: ownerId,
+          id: uid,
           email: data.email,
           firstName: data.firstName,
           lastName: data.lastName,
@@ -206,7 +223,7 @@ class DatabaseService {
           name: data.businessName,
           address: data.businessAddress,
           contactNumber: data.businessPhone || '',
-          ownerId: ownerId,
+          ownerId: uid,
           isSetupComplete: false
       };
 
@@ -215,15 +232,26 @@ class DatabaseService {
       
       if (this.useCloud && this.db) {
           try {
-              await setDoc(doc(this.db, COLLS.USERS, ownerId), user);
+              await setDoc(doc(this.db, COLLS.USERS, uid), user);
               await setDoc(doc(this.db, COLLS.BUSINESSES, business.id), business);
+              
+              // Create the primary branch immediately
+              const butchery: Butchery = {
+                  id: `butchery-${Date.now()}`,
+                  businessId: business.id,
+                  name: data.primaryBranchName || 'Main Branch',
+                  location: business.address,
+                  ownerId: uid
+              };
+              await setDoc(doc(this.db, COLLS.BUTCHERIES, butchery.id), butchery);
+
           } catch (e) { console.error("Cloud registration failed:", e); }
       }
 
-      this.currentUid = ownerId;
+      this.currentUid = uid;
       this.isSynced = true;
       this.notify();
-      return { success: true, token: btoa(ownerId), user };
+      return { success: true, token: btoa(uid), user };
   }
 
   public async completeBusinessSetup(bizId: string, data: any) {
@@ -232,18 +260,6 @@ class DatabaseService {
           costingMethod: data.costingMethod,
           tradingHours: data.tradingHours
       });
-
-      const biz = this.cache.businesses.find((b: any) => b.id === bizId);
-      if (biz) {
-          const butchery: Butchery = {
-              id: `butchery-${Date.now()}`,
-              businessId: bizId,
-              name: data.butcheryName,
-              location: biz.address,
-              ownerId: biz.ownerId
-          };
-          await this.write(COLLS.BUTCHERIES, butchery);
-      }
   }
 
   public getCurrentUser(): User | null { return this.cache.users.find((u: any) => u.id === this.currentUid) || null; }
@@ -302,7 +318,66 @@ class DatabaseService {
       }
   }
 
+  /**
+   * CRITICAL: Atomic Transaction for Sales
+   * Ensures stock is deducted AND sale is recorded simultaneously.
+   * If stock is insufficient during the transaction (race condition), it fails.
+   */
   public async createSale(data: any): Promise<Sale> {
+      await this.ensureReady();
+      
+      // 1. Cloud Transaction (Primary Source of Truth)
+      if (this.useCloud && this.db) {
+          try {
+             return await runTransaction(this.db, async (transaction) => {
+                 // Check stock for all items first
+                 for (const item of data.items) {
+                     const itemRef = doc(this.db!, COLLS.INVENTORY, item.inventoryItemId);
+                     const itemDoc = await transaction.get(itemRef);
+                     if (!itemDoc.exists()) throw new Error(`Item ${item.name} not found.`);
+                     
+                     const currentStock = itemDoc.data().currentStockLevel;
+                     if (currentStock < item.quantity) {
+                         throw new Error(`Insufficient stock for ${item.name}. Available: ${currentStock}`);
+                     }
+                     
+                     // Deduct stock
+                     transaction.update(itemRef, { 
+                         currentStockLevel: currentStock - item.quantity 
+                     });
+                 }
+
+                 // Create Sale Record
+                 const saleRef = doc(collection(this.db!, COLLS.SALES));
+                 const finalSale = { 
+                     ...data, 
+                     id: saleRef.id,
+                     timestamp: new Date().toISOString() 
+                     // In a real app, use serverTimestamp() for ordering, but ISO string is easier for UI
+                 };
+                 transaction.set(saleRef, finalSale);
+                 
+                 // Log Activity
+                 const actRef = doc(collection(this.db!, COLLS.ACTIVITY));
+                 transaction.set(actRef, {
+                    butcheryId: data.butcheryId,
+                    type: 'sale',
+                    message: `Sale processed: R${data.totalAmount.toFixed(2)}`,
+                    userName: data.cashierName,
+                    userRole: data.cashierRole,
+                    timestamp: new Date().toISOString()
+                 });
+
+                 return finalSale;
+             });
+          } catch (e: any) {
+              console.error("Transaction Failed:", e);
+              throw e; // Propagate error to UI to alert cashier
+          }
+      }
+
+      // 2. Local Fallback (Only if cloud is dead)
+      // Note: This is risky for stock accuracy but necessary for offline-first.
       const sale = await this.write(COLLS.SALES, { ...data, timestamp: new Date().toISOString() });
       for (const item of data.items) {
           const invItem = this.cache.inventory.find((i: any) => i.id === item.inventoryItemId);

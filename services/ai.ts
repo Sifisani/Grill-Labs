@@ -24,11 +24,11 @@ export const getMarketIntelligence = async (): Promise<MarketInsight> => {
     
     const response = await ai.models.generateContent({
       model: 'gemini-3-pro-preview',
-      contents: 'Analyze the current meat market prices and livestock trends in Southern Africa (Eswatini and South Africa) for the current week. Provide a concise summary of price shifts for Beef, Pork, and Chicken. Suggest if butcheries should increase stock or adjust prices based on supplier trends.',
+      contents: 'Act as a Chief Procurement Officer for a premium butchery in Eswatini/South Africa. Search for the latest red meat abattoir prices (A-Grade Beef, Pork, Lamb) for the current week in South Africa (RMAA reports) and Eswatini. Summarize the price trends (Up/Down in ZAR/kg). Advice on whether we should STOCK UP now or wait for prices to drop. Be extremely concise and numbers-driven.',
       config: {
         tools: [{ googleSearch: {} }],
-        temperature: 0.7,
-        thinkingConfig: { thinkingBudget: 2000 }
+        temperature: 0.5,
+        thinkingConfig: { thinkingBudget: 1024 }
       },
     });
 
