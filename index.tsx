@@ -1,4 +1,4 @@
-import React, { ErrorInfo, ReactNode } from 'react';
+import React, { Component, ErrorInfo, ReactNode } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 
@@ -11,10 +11,16 @@ interface ErrorBoundaryState {
   error: Error | null;
 }
 
-// Fix: Use React.Component to ensure types for state and props are correctly inherited
-class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
+// Fix: Declaring class with explicit named Component and state property to resolve TypeScript member existence errors
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  // Fix: Explicitly declare state for stricter TS environments
+  public state: ErrorBoundaryState;
+  // Fix: Explicitly declare props for stricter TS environments
+  public props: ErrorBoundaryProps;
+
   constructor(props: ErrorBoundaryProps) {
     super(props);
+    this.props = props;
     this.state = { hasError: false, error: null };
   }
 
@@ -23,24 +29,66 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error("Critical Failure:", error, errorInfo);
+    console.error("Grill Labs Critical Failure:", error, errorInfo);
   }
 
   render() {
     if (this.state.hasError) {
       return (
-        <div style={{ padding: '40px', textAlign: 'center', fontFamily: 'sans-serif' }}>
-          <h1 style={{ color: '#ea580c' }}>System Interrupted</h1>
-          <p>Grill Labs encountered an issue. Please restart the application.</p>
-          <button 
-            onClick={() => window.location.reload()}
-            style={{ padding: '10px 20px', background: '#0f172a', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer' }}
-          >
-            Restart
-          </button>
-          <pre style={{ marginTop: '20px', fontSize: '10px', color: '#64748b', textAlign: 'left', background: '#f1f5f9', padding: '20px' }}>
-            {this.state.error?.toString()}
-          </pre>
+        <div style={{ 
+          minHeight: '100vh', 
+          display: 'flex', 
+          alignItems: 'center', 
+          justifyContent: 'center', 
+          background: '#0f172a',
+          color: 'white',
+          fontFamily: 'sans-serif',
+          padding: '20px'
+        }}>
+          <div style={{ 
+            background: 'white', 
+            color: '#0f172a', 
+            padding: '40px', 
+            borderRadius: '24px', 
+            maxWidth: '500px', 
+            width: '100%',
+            textAlign: 'center',
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)'
+          }}>
+            <h1 style={{ color: '#ea580c', margin: '0 0 10px 0' }}>System Interrupted</h1>
+            <p style={{ color: '#64748b', marginBottom: '20px' }}>
+              Grill Labs encountered a boot error. This usually happens due to a browser cache conflict or network instability.
+            </p>
+            <button 
+              onClick={() => window.location.reload()}
+              style={{ 
+                padding: '12px 24px', 
+                background: '#ea580c', 
+                color: 'white', 
+                border: 'none', 
+                borderRadius: '12px', 
+                cursor: 'pointer',
+                fontWeight: 'bold',
+                textTransform: 'uppercase',
+                letterSpacing: '1px'
+              }}
+            >
+              Restart Network Hub
+            </button>
+            <div style={{ 
+              marginTop: '20px', 
+              fontSize: '10px', 
+              color: '#94a3b8', 
+              textAlign: 'left', 
+              background: '#f8fafc', 
+              padding: '15px',
+              borderRadius: '10px',
+              overflow: 'auto',
+              maxHeight: '150px'
+            }}>
+              <code>{this.state.error?.message}</code>
+            </div>
+          </div>
         </div>
       );
     }
@@ -58,4 +106,6 @@ if (rootElement) {
       </ErrorBoundary>
     </React.StrictMode>
   );
+} else {
+  console.error("FATAL: Root element not found in DOM.");
 }

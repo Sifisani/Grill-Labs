@@ -71,7 +71,7 @@ class DatabaseService {
                     }
                 });
             } catch (e) {
-                console.error("[CTO] Cloud Initialization Error - Falling back to local mode:", e);
+                console.error("[CTO Diagnostic] Cloud Handshake Failed. Defaulting to Local Persistence:", e);
                 this.useCloud = false;
             }
         }
@@ -83,19 +83,29 @@ class DatabaseService {
   private async ensureReady() {
       if (!this.useCloud) return;
       if (!this.initPromise) await this.init();
-      await this.initPromise;
+      try {
+        await this.initPromise;
+      } catch (e) {
+        this.useCloud = false;
+      }
   }
 
   private async syncProfileAndInfra(uid: string) {
       if (!this.db) return;
       if (this.profileUnsub) this.profileUnsub();
-      this.profileUnsub = onSnapshot(doc(this.db, COLLS.USERS, uid), (snap) => {
-          if (snap.exists()) {
-              const uData = snap.data() as User;
-              this.updateLocalCache('users', { id: uid, ...uData });
-              this.setupCloudTunnels(uData.ownerId || uid);
-          }
-      });
+      try {
+          this.profileUnsub = onSnapshot(doc(this.db, COLLS.USERS, uid), (snap) => {
+              if (snap.exists()) {
+                  const uData = snap.data() as User;
+                  this.updateLocalCache('users', { id: uid, ...uData });
+                  this.setupCloudTunnels(uData.ownerId || uid);
+              }
+          }, (err) => {
+              console.warn("Profile Sync Interrupted:", err.message);
+          });
+      } catch (e) {
+          console.error("Profile tunnel creation failed.");
+      }
   }
 
   private async setupCloudTunnels(ownerId: string) {
@@ -168,14 +178,17 @@ class DatabaseService {
       }
       await this.ensureReady();
       if (this.auth) {
-        const cred = await signInWithEmailAndPassword(this.auth, email, pass);
-        this.currentUid = cred.user.uid;
-        return { success: true, token: btoa(cred.user.uid) };
+        try {
+            const cred = await signInWithEmailAndPassword(this.auth, email, pass);
+            this.currentUid = cred.user.uid;
+            return { success: true, token: btoa(cred.user.uid) };
+        } catch (e: any) {
+            return { success: false, error: e.message };
+        }
       }
       return { success: false, error: "Authentication system offline." };
   }
 
-  // Fix: Added registerOwner for AuthContext
   public async registerOwner(data: any): Promise<LoginResponse> {
       const ownerId = `owner-${Date.now()}`;
       const user: User = {
@@ -213,7 +226,6 @@ class DatabaseService {
       return { success: true, token: btoa(ownerId), user };
   }
 
-  // Fix: Added completeBusinessSetup for AuthContext
   public async completeBusinessSetup(bizId: string, data: any) {
       await this.update(COLLS.BUSINESSES, bizId, {
           isSetupComplete: true,
@@ -228,7 +240,6 @@ class DatabaseService {
               businessId: bizId,
               name: data.butcheryName,
               location: biz.address,
-              // @ts-ignore
               ownerId: biz.ownerId
           };
           await this.write(COLLS.BUTCHERIES, butchery);
@@ -239,7 +250,6 @@ class DatabaseService {
   public getInventory(bid: string): InventoryItem[] { return (this.cache.inventory || []).filter((i: any) => i.butcheryId === bid); }
   public getSales(bid: string): Sale[] { return (this.cache.sales || []).filter((x: any) => x.butcheryId === bid); }
   
-  // Fix: Added getSalesHistory for SalesHistory page
   public async getSalesHistory(bid: string, startDate: string): Promise<Sale[]> {
       return (this.cache.sales || [])
           .filter((s: any) => s.butcheryId === bid && s.timestamp >= startDate)
@@ -250,7 +260,6 @@ class DatabaseService {
   public getBusinesses(uid: string): Business[] { return (this.cache.businesses || []).filter((b: any) => b.ownerId === uid); }
   public getUsers(ownerId?: string): User[] { return (this.cache.users || []).filter((u: any) => !ownerId || u.ownerId === ownerId || u.id === ownerId); }
 
-  // Fix: Added getActivities for Dashboard
   public getActivities(bid: string, limitCount: number = 15): SystemActivity[] {
       return (this.cache.activity || [])
           .filter((a: any) => a.butcheryId === bid)
@@ -258,7 +267,6 @@ class DatabaseService {
           .slice(0, limitCount);
   }
 
-  // Fix: Added User CRUD methods
   public async updateUser(uid: string, data: Partial<User>) {
       await this.update(COLLS.USERS, uid, data);
   }
@@ -306,7 +314,11 @@ class DatabaseService {
   }
 
   public async logout() { 
-      if (this.useCloud && this.auth) await signOut(this.auth); 
+      if (this.useCloud && this.auth) {
+          try {
+              await signOut(this.auth); 
+          } catch(e) {}
+      }
       this.currentUid = null; 
       localStorage.removeItem('token'); 
       this.notify(); 
@@ -316,12 +328,10 @@ class DatabaseService {
       await this.update(COLLS.BUSINESSES, bid, data);
   }
 
-  // Fix: Support Ticket management
   public getAllSupportTickets(): Message[] {
       return (this.cache.messages || []).filter((m: any) => m.type === 'support_ticket');
   }
 
-  // Fix: Master Catalog methods
   public getMasterCatalog(): MasterCatalogItem[] {
       return this.cache.masterCatalog || [];
   }

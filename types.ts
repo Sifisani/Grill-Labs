@@ -52,6 +52,7 @@ export interface Butchery {
   businessId: string;
   name: string;
   location: string;
+  ownerId: string; // Added ownerId to support multi-tenant isolation and matching in Firestore queries
   posLayout?: string[];
   posSettings?: {
       gridColumns: number;
