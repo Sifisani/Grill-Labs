@@ -1,8 +1,7 @@
-
 import React, { useEffect, useState, useContext, useMemo } from 'react';
 import { db } from '../services/db';
 import { AuthContext } from '../services/AuthContext';
-import { Butchery, SystemActivity, Sale } from '../types';
+import { Butchery, SystemActivity, Sale, Business } from '../types';
 import { Toast } from '../components/Toast';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
 import { MarketPulse } from '../components/MarketPulse';
@@ -16,11 +15,17 @@ interface DashboardProps {
 export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavigateToLowStock, onSelectButchery }) => {
   const { user } = useContext(AuthContext);
   const [butcheries, setButcheries] = useState<Butchery[]>([]);
+  const [parentBusiness, setParentBusiness] = useState<Business | null>(null);
   const [sales, setSales] = useState<Sale[]>([]);
   const [lowStockCount, setLowStockCount] = useState(0);
   const [activities, setActivities] = useState<SystemActivity[]>([]);
+  
+  // Branch Creation State
   const [isAddingBranch, setIsAddingBranch] = useState(false);
   const [newBranchName, setNewBranchName] = useState('');
+  const [newBranchLocation, setNewBranchLocation] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const [toast, setToast] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -31,6 +36,10 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
       
       const list = db.getAllButcheriesForUser(user);
       setButcheries(list);
+
+      // Fetch parent business for ID linking
+      const businesses = db.getBusinesses(user.id);
+      if (businesses.length > 0) setParentBusiness(businesses[0]);
 
       if (selectedButcheryId) {
           const s = db.getSales(selectedButcheryId);
@@ -70,6 +79,37 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
       });
       return Object.entries(hours).map(([hour, val]) => ({ hour: `${hour}:00`, val }));
   }, [sales]);
+
+  const handleCreateBranch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !parentBusiness || !newBranchName.trim()) return;
+
+    setIsSubmitting(true);
+    try {
+        const newBranch: Omit<Butchery, 'id'> = {
+            businessId: parentBusiness.id,
+            name: newBranchName,
+            location: newBranchLocation || 'Main Street',
+            ownerId: user.id
+        };
+
+        const result = await db.write('butcheries', newBranch);
+        
+        setToast({ msg: 'New branch deployed successfully', type: 'success' });
+        setIsAddingBranch(false);
+        setNewBranchName('');
+        setNewBranchLocation('');
+        
+        // Auto-switch to new branch
+        if (onSelectButchery && result.id) {
+            onSelectButchery(result.id);
+        }
+    } catch (err) {
+        setToast({ msg: 'Failed to deploy branch', type: 'error' });
+    } finally {
+        setIsSubmitting(false);
+    }
+  };
 
   return (
     <div className="space-y-8 pb-20 animate-slide-up">
@@ -137,24 +177,33 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
 
           {/* Right Sidebar: Operational Audit */}
           <div className="lg:col-span-4 space-y-6">
-              <div className="bg-slate-900 text-white p-10 rounded-[3.5rem] shadow-2xl relative overflow-hidden">
-                  <h3 className="text-xl font-black mb-8 flex items-center gap-3">
+              <div className="bg-slate-900 text-white p-10 rounded-[3.5rem] shadow-2xl relative overflow-hidden flex flex-col h-full max-h-[600px]">
+                  <h3 className="text-xl font-black mb-8 flex items-center gap-3 shrink-0">
                       <i className="fas fa-layer-group text-primary-500"></i> Local Network
                   </h3>
-                  <div className="space-y-4 max-h-[400px] overflow-y-auto scrollbar-hide">
+                  
+                  <div className="space-y-4 overflow-y-auto scrollbar-hide flex-1 pr-2">
                       {butcheries.map(b => (
                           <button key={b.id} onClick={() => onSelectButchery?.(b.id)} className={`w-full flex items-center justify-between p-5 rounded-[2rem] transition-all border ${selectedButcheryId === b.id ? 'bg-white text-slate-950 border-white shadow-xl scale-[1.02]' : 'bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-800 hover:text-white'}`}>
                               <div className="flex items-center gap-4">
                                   <div className={`w-10 h-10 rounded-2xl flex items-center justify-center ${selectedButcheryId === b.id ? 'bg-primary-50 text-primary-600' : 'bg-slate-700'}`}>
                                       <i className="fas fa-store-alt text-sm"></i>
                                   </div>
-                                  <span className="font-black text-xs">{b.name}</span>
+                                  <div className="text-left">
+                                      <span className="font-black text-xs block">{b.name}</span>
+                                      <span className="text-[9px] uppercase tracking-wider opacity-60 block">{b.location}</span>
+                                  </div>
                               </div>
                               {selectedButcheryId === b.id && <i className="fas fa-check-circle text-primary-600"></i>}
                           </button>
                       ))}
                   </div>
-                  <button onClick={() => setIsAddingBranch(true)} className="w-full mt-10 py-5 border-2 border-dashed border-slate-700 rounded-[2rem] text-slate-500 font-black text-[10px] tracking-widest uppercase hover:border-primary-500 hover:text-primary-500 transition-all">Expand Enterprise</button>
+
+                  <div className="mt-8 pt-6 border-t border-slate-800 shrink-0">
+                      <button onClick={() => setIsAddingBranch(true)} className="w-full py-5 border-2 border-dashed border-slate-700 rounded-[2rem] text-slate-500 font-black text-[10px] tracking-widest uppercase hover:border-primary-500 hover:text-primary-500 transition-all flex items-center justify-center gap-3">
+                          <i className="fas fa-plus"></i> Expand Enterprise
+                      </button>
+                  </div>
               </div>
 
               <div className="bg-white p-10 rounded-[3.5rem] shadow-premium border border-slate-100">
@@ -171,10 +220,64 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
                               </div>
                           </div>
                       ))}
+                      {activities.length === 0 && <p className="text-xs text-slate-400 italic">No recent activity logged.</p>}
                   </div>
               </div>
           </div>
       </div>
+
+      {/* MODAL: Add Branch */}
+      {isAddingBranch && (
+        <div className="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-2xl flex items-center justify-center p-6 animate-[fadeIn_0.3s]">
+          <div className="bg-white rounded-[3rem] p-12 max-w-lg w-full shadow-2xl animate-pop relative overflow-hidden">
+             <div className="absolute top-0 right-0 w-32 h-32 bg-primary-500/10 blur-[60px] -mr-10 -mt-10"></div>
+             
+             <div className="mb-8">
+                 <div className="w-16 h-16 bg-slate-900 rounded-3xl flex items-center justify-center text-white text-2xl mb-6 shadow-xl">
+                     <i className="fas fa-building"></i>
+                 </div>
+                 <h3 className="text-3xl font-black text-slate-900 tracking-tight">Expand Enterprise</h3>
+                 <p className="text-slate-400 font-bold text-xs uppercase tracking-widest mt-2">Deploy a new physical branch</p>
+             </div>
+
+             <form onSubmit={handleCreateBranch} className="space-y-6">
+                 <div>
+                     <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 ml-1">Branch Identity</label>
+                     <input 
+                        required 
+                        autoFocus
+                        placeholder="e.g. Manzini CBD Branch" 
+                        className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-black text-slate-800"
+                        value={newBranchName}
+                        onChange={e => setNewBranchName(e.target.value)}
+                     />
+                 </div>
+                 <div>
+                     <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 ml-1">Physical Location</label>
+                     <input 
+                        required 
+                        placeholder="City / Region" 
+                        className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold text-slate-800"
+                        value={newBranchLocation}
+                        onChange={e => setNewBranchLocation(e.target.value)}
+                     />
+                 </div>
+
+                 <div className="pt-8 flex gap-4">
+                     <button type="button" onClick={() => setIsAddingBranch(false)} className="flex-1 py-4 font-black text-slate-400 uppercase text-xs hover:text-slate-600 transition-colors">Cancel</button>
+                     <button 
+                        type="submit" 
+                        disabled={isSubmitting} 
+                        className="flex-[2] bg-slate-950 text-white rounded-2xl font-black shadow-premium hover:bg-primary-600 transition-all uppercase tracking-widest text-xs flex items-center justify-center gap-3"
+                     >
+                        {isSubmitting ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-rocket"></i>}
+                        Deploy Branch
+                     </button>
+                 </div>
+             </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

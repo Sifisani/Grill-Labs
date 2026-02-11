@@ -1,6 +1,6 @@
 import { 
   User, Business, Butchery, InventoryItem, 
-  Sale, Message, LoginResponse, MasterCatalogItem, SystemActivity
+  Sale, Message, LoginResponse, MasterCatalogItem, SystemActivity, InventoryLog
 } from '../types';
 import { firebaseConfig, isCloudConfigured } from './cloudConfig';
 
@@ -17,6 +17,7 @@ const COLLS = {
     BUSINESSES: 'businesses',
     BUTCHERIES: 'butcheries',
     INVENTORY: 'inventory',
+    INVENTORY_LOGS: 'inventory_logs',
     SALES: 'sales',
     ACTIVITY: 'activity',
     MESSAGES: 'messages',
@@ -25,7 +26,7 @@ const COLLS = {
 
 class DatabaseService {
   private cache: any = {
-    users: [], businesses: [], butcheries: [], inventory: [],
+    users: [], businesses: [], butcheries: [], inventory: [], inventoryLogs: [],
     sales: [], activity: [], messages: [], masterCatalog: [],
     catalogVersion: 1
   };
@@ -114,6 +115,7 @@ class DatabaseService {
       const configs = [
           { coll: COLLS.BUTCHERIES, key: 'butcheries', q: query(collection(this.db, COLLS.BUTCHERIES), where('ownerId', '==', ownerId)) },
           { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
+          { coll: COLLS.INVENTORY_LOGS, key: 'inventoryLogs', q: query(collection(this.db, COLLS.INVENTORY_LOGS), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(100)) },
           { coll: COLLS.SALES, key: 'sales', q: query(collection(this.db, COLLS.SALES), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(150)) }
       ];
       configs.forEach(({ key, q }) => {
@@ -146,6 +148,7 @@ class DatabaseService {
         }
       }
       const item = { id: `local-${Date.now()}`, ...data };
+      if (!this.cache[coll]) this.cache[coll] = [];
       this.cache[coll].push(item);
       this.notify();
       return item;
@@ -166,6 +169,79 @@ class DatabaseService {
           this.notify();
       }
   }
+
+  // --- Specialized Inventory Methods ---
+
+  public async addInventoryItem(data: any, user: User) { 
+      const ownerId = user.ownerId || user.id;
+      const newItem = await this.write(COLLS.INVENTORY, { ...data, ownerId });
+      
+      // Log creation
+      await this.logInventoryAction({
+          id: `log-${Date.now()}`,
+          itemId: newItem.id,
+          itemName: newItem.name,
+          action: 'create',
+          details: { initialStock: newItem.currentStockLevel, price: newItem.pricePerUnit },
+          userId: user.id,
+          userEmail: user.email,
+          userRole: user.role,
+          timestamp: new Date().toISOString(),
+          ownerId // Critical for cloud queries
+      });
+      return newItem;
+  }
+
+  public async updateInventoryWithLog(itemId: string, data: Partial<InventoryItem>, user: User, logAction: 'edit' | 'receive_stock') {
+      const currentItem = this.getInventory(data.butcheryId || '').find(i => i.id === itemId);
+      
+      // 1. Update Item
+      await this.update(COLLS.INVENTORY, itemId, {
+          ...data,
+          lastUpdatedBy: user.id,
+          lastUpdatedRole: user.role,
+          lastUpdatedAt: new Date().toISOString()
+      });
+
+      // 2. Create Log
+      const changes = Object.keys(data).reduce((acc: any, key) => {
+          if (currentItem && (currentItem as any)[key] !== (data as any)[key]) {
+              acc[key] = { from: (currentItem as any)[key], to: (data as any)[key] };
+          }
+          return acc;
+      }, {});
+
+      await this.logInventoryAction({
+          id: `log-${Date.now()}`,
+          itemId,
+          itemName: currentItem?.name || 'Unknown Item',
+          action: logAction,
+          changes,
+          userId: user.id,
+          userEmail: user.email,
+          userRole: user.role,
+          timestamp: new Date().toISOString(),
+          ownerId: user.ownerId || user.id
+      });
+  }
+
+  public async logInventoryAction(log: any) {
+      await this.write(COLLS.INVENTORY_LOGS, log);
+  }
+
+  public getInventoryLogs(butcheryId: string): InventoryLog[] {
+      // Find logs related to items in this butchery
+      // Note: In a real SQL DB, we'd query by butcheryId directly. 
+      // Here we rely on the log context or we filter by checking if the item belongs to the butchery.
+      // For simplicity in this NoSQL structure, we will filter logs where the item ID exists in the current butchery's inventory.
+      const butcheryItemIds = this.getInventory(butcheryId).map(i => i.id);
+      
+      return (this.cache.inventoryLogs || [])
+        .filter((l: any) => butcheryItemIds.includes(l.itemId))
+        .sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  }
+
+  // --- Auth & Users ---
 
   public async login(email: string, pass: string): Promise<LoginResponse> {
       if (email.endsWith('@grilllabs.com')) {
@@ -192,18 +268,14 @@ class DatabaseService {
   public async registerOwner(data: any): Promise<LoginResponse> {
       await this.ensureReady();
       const ownerId = this.auth?.currentUser?.uid || `owner-${Date.now()}`;
-      
-      // Attempt to create auth user if we can, otherwise assume local flow for now
       if (this.useCloud && this.auth && data.password) {
         try {
             const cred = await createUserWithEmailAndPassword(this.auth, data.email, data.password);
-            // Use the real UID from auth
             return await this.finalizeOwnerSetup(cred.user.uid, data);
         } catch (e: any) {
              return { success: false, error: e.message };
         }
       }
-
       return await this.finalizeOwnerSetup(ownerId, data);
   }
 
@@ -234,8 +306,6 @@ class DatabaseService {
           try {
               await setDoc(doc(this.db, COLLS.USERS, uid), user);
               await setDoc(doc(this.db, COLLS.BUSINESSES, business.id), business);
-              
-              // Create the primary branch immediately
               const butchery: Butchery = {
                   id: `butchery-${Date.now()}`,
                   businessId: business.id,
@@ -244,7 +314,6 @@ class DatabaseService {
                   ownerId: uid
               };
               await setDoc(doc(this.db, COLLS.BUTCHERIES, butchery.id), butchery);
-
           } catch (e) { console.error("Cloud registration failed:", e); }
       }
 
@@ -318,47 +387,24 @@ class DatabaseService {
       }
   }
 
-  /**
-   * CRITICAL: Atomic Transaction for Sales
-   * Ensures stock is deducted AND sale is recorded simultaneously.
-   * If stock is insufficient during the transaction (race condition), it fails.
-   */
   public async createSale(data: any): Promise<Sale> {
       await this.ensureReady();
-      
-      // 1. Cloud Transaction (Primary Source of Truth)
-      // Only attempt if configured. If network fails, we catch and fallback.
       if (this.useCloud && this.db) {
           try {
              return await runTransaction(this.db, async (transaction) => {
-                 // Check stock for all items first
                  for (const item of data.items) {
                      const itemRef = doc(this.db!, COLLS.INVENTORY, item.inventoryItemId);
                      const itemDoc = await transaction.get(itemRef);
                      if (!itemDoc.exists()) throw new Error(`Item ${item.name} not found in cloud.`);
-                     
                      const currentStock = itemDoc.data().currentStockLevel;
                      if (currentStock < item.quantity) {
                          throw new Error(`Insufficient stock for ${item.name}. Available: ${currentStock}`);
                      }
-                     
-                     // Deduct stock
-                     transaction.update(itemRef, { 
-                         currentStockLevel: currentStock - item.quantity 
-                     });
+                     transaction.update(itemRef, { currentStockLevel: currentStock - item.quantity });
                  }
-
-                 // Create Sale Record
                  const saleRef = doc(collection(this.db!, COLLS.SALES));
-                 const finalSale = { 
-                     ...data, 
-                     id: saleRef.id,
-                     timestamp: new Date().toISOString() 
-                     // In a real app, use serverTimestamp() for ordering, but ISO string is easier for UI
-                 };
+                 const finalSale = { ...data, id: saleRef.id, timestamp: new Date().toISOString() };
                  transaction.set(saleRef, finalSale);
-                 
-                 // Log Activity
                  const actRef = doc(collection(this.db!, COLLS.ACTIVITY));
                  transaction.set(actRef, {
                     butcheryId: data.butcheryId,
@@ -368,28 +414,19 @@ class DatabaseService {
                     userRole: data.cashierRole,
                     timestamp: new Date().toISOString()
                  });
-
                  return finalSale;
              });
           } catch (e: any) {
               console.error("Transaction Failed:", e);
-              // CRITICAL: If failure is due to business logic (stock/missing item), DO NOT FALLBACK.
-              // We must propagate this error to stop the sale.
-              if (e.message && (e.message.includes("Insufficient stock") || e.message.includes("not found"))) {
-                 throw e; 
-              }
-              // If failure is system/network related, proceed to local fallback below.
+              if (e.message && (e.message.includes("Insufficient stock") || e.message.includes("not found"))) { throw e; }
               console.warn("Cloud transaction failed. Falling back to local processing.", e.message);
           }
       }
 
-      // 2. Local Fallback (If cloud is dead or not configured)
-      // Note: This is risky for stock accuracy but necessary for offline-first business continuity.
       const sale = await this.write(COLLS.SALES, { ...data, timestamp: new Date().toISOString() });
       for (const item of data.items) {
           const invItem = this.cache.inventory.find((i: any) => i.id === item.inventoryItemId);
           if (invItem) {
-              // Local optimistic update
               await this.update(COLLS.INVENTORY, invItem.id, { currentStockLevel: Math.max(0, invItem.currentStockLevel - item.quantity) });
           }
       }
@@ -398,38 +435,22 @@ class DatabaseService {
 
   public async logout() { 
       if (this.useCloud && this.auth) {
-          try {
-              await signOut(this.auth); 
-          } catch(e) {}
+          try { await signOut(this.auth); } catch(e) {}
       }
       this.currentUid = null; 
       localStorage.removeItem('token'); 
       this.notify(); 
   }
 
-  public async updateBusiness(bid: string, data: Partial<Business>) {
-      await this.update(COLLS.BUSINESSES, bid, data);
-  }
-
-  public getAllSupportTickets(): Message[] {
-      return (this.cache.messages || []).filter((m: any) => m.type === 'support_ticket');
-  }
-
-  public getMasterCatalog(): MasterCatalogItem[] {
-      return this.cache.masterCatalog || [];
-  }
-
-  public getCatalogVersion(): number {
-      return this.cache.catalogVersion || 1;
-  }
+  public async updateBusiness(bid: string, data: Partial<Business>) { await this.update(COLLS.BUSINESSES, bid, data); }
+  public getAllSupportTickets(): Message[] { return (this.cache.messages || []).filter((m: any) => m.type === 'support_ticket'); }
+  public getMasterCatalog(): MasterCatalogItem[] { return this.cache.masterCatalog || []; }
+  public getCatalogVersion(): number { return this.cache.catalogVersion || 1; }
 
   public async uploadCatalogImage(file: File, onProgress: (p: number) => void): Promise<string> {
       return new Promise((resolve, reject) => {
           const reader = new FileReader();
-          reader.onload = () => {
-              onProgress(100);
-              resolve(reader.result as string);
-          };
+          reader.onload = () => { onProgress(100); resolve(reader.result as string); };
           reader.onerror = reject;
           reader.readAsDataURL(file);
       });
@@ -440,10 +461,7 @@ class DatabaseService {
       const newItem = { id, ...item };
       this.cache.masterCatalog.push(newItem);
       this.cache.catalogVersion = (this.cache.catalogVersion || 1) + 1;
-      
-      if (this.useCloud && this.db) {
-          await setDoc(doc(this.db, COLLS.MASTER_CATALOG, id), newItem);
-      }
+      if (this.useCloud && this.db) { await setDoc(doc(this.db, COLLS.MASTER_CATALOG, id), newItem); }
       this.notify();
       return newItem;
   }
@@ -453,9 +471,7 @@ class DatabaseService {
       if (idx !== -1) {
           this.cache.masterCatalog.splice(idx, 1);
           this.cache.catalogVersion = (this.cache.catalogVersion || 1) + 1;
-          if (this.useCloud && this.db) {
-              await deleteDoc(doc(this.db, COLLS.MASTER_CATALOG, id));
-          }
+          if (this.useCloud && this.db) { await deleteDoc(doc(this.db, COLLS.MASTER_CATALOG, id)); }
           this.notify();
       }
   }
@@ -466,7 +482,6 @@ class DatabaseService {
   private loadFromStorage() { const d = localStorage.getItem('grill_db'); if (d) this.cache = JSON.parse(d); }
   private clearCloudSync() { this.cloudUnsubscribers.forEach(u => u()); this.cloudUnsubscribers = []; }
   public verifyToken(t: string) { try { const uid = atob(t); return this.cache.users.find((u: any) => u.id === uid) || null; } catch { return null; } }
-  public async addInventoryItem(data: any, user: User) { return this.write(COLLS.INVENTORY, { ...data, ownerId: user.ownerId || user.id }); }
   public async sendPasswordReset(email: string) { await this.ensureReady(); if (this.auth) await sendPasswordResetEmail(this.auth, email); return { success: true }; }
   public getUserMessages(uid: string): Message[] { return (this.cache.messages || []).filter((m: any) => m.userId === uid || m.recipientGroup === 'all'); }
   public async markMessageRead(mid: string) { await this.update('messages', mid, { isRead: true }); }

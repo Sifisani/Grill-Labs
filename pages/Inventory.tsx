@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useContext, useMemo, useRef } from 'react';
 import { db } from '../services/db';
-import { InventoryItem, LexiconItem, InventoryBatch } from '../types';
+import { InventoryItem, LexiconItem, InventoryLog } from '../types';
 import { Toast } from '../components/Toast';
 import { AuthContext } from '../services/AuthContext';
 import { catalogService } from '../services/catalogService';
@@ -14,9 +14,13 @@ interface InventoryProps {
 export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initialFilters, onFiltersClear }) => {
   const { user } = useContext(AuthContext);
   const [items, setItems] = useState<InventoryItem[]>([]);
+  const [logs, setLogs] = useState<InventoryLog[]>([]);
   const [selectedItem, setSelectedItem] = useState<InventoryItem | null>(null);
+  
+  // View Modes
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isBulkMode, setIsBulkMode] = useState(false);
+  const [viewMode, setViewMode] = useState<'grid' | 'bulk' | 'audit'>('grid');
+  
   const [toast, setToast] = useState<any>(null);
   const [activeTab, setActiveTab] = useState<'meat' | 'grocery'>('meat');
   const [searchQuery, setSearchQuery] = useState('');
@@ -41,11 +45,14 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
       }
   }, [initialFilters]);
 
-  // Load Inventory based on selectedButcheryId prop (Single Source of Truth)
+  // Load Inventory & Logs
   useEffect(() => {
     const load = () => {
       if (selectedButcheryId) {
           setItems(db.getInventory(selectedButcheryId));
+          // Only fetch logs if we are in audit mode to save resources, or fetch all now?
+          // Let's fetch all now for simplicity, but in prod we might lazy load.
+          setLogs(db.getInventoryLogs(selectedButcheryId));
       }
     };
     load();
@@ -78,24 +85,29 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
     setIsSubmitting(true);
     const formData = new FormData(e.currentTarget);
     
+    // Safety check for negatives
+    const stock = Math.max(0, Number(formData.get('stock')));
+    const min = Math.max(0, Number(formData.get('min')));
+    const max = Math.max(min * 1.5, Number(formData.get('max'))); // Ensure max > min
+
     const payload = {
         butcheryId: selectedButcheryId,
         name: nameInput,
         type: selectedType,
-        currentStockLevel: Number(formData.get('stock')),
+        currentStockLevel: stock,
         pricePerUnit: sellingPrice,
         costPrice: costPrice,
-        minStockLevel: Number(formData.get('min')),
+        minStockLevel: min,
+        maxStockLevel: max,
         unitOfMeasure: selectedUom,
         supplierInfo: (formData.get('supplier') as string) || 'General',
-        lastUpdatedBy: user.id,
-        lastUpdatedAt: new Date().toISOString()
     };
 
     try {
         if (selectedItem) {
-            await db.update('inventory', selectedItem.id, payload);
-            setToast({ msg: 'SKU updated successfully', type: 'success' });
+            // Use new Logging Wrapper
+            await db.updateInventoryWithLog(selectedItem.id, payload, user, 'edit');
+            setToast({ msg: 'SKU updated & audited', type: 'success' });
         } else {
             await db.addInventoryItem(payload, user);
             setToast({ msg: 'New SKU committed to ledger', type: 'success' });
@@ -142,6 +154,96 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
     });
   }, [items, activeTab, searchQuery, showLowStockOnly]);
 
+  // --- CTO Feature: Data Export & Reporting ---
+
+  const handleExportCSV = () => {
+    if (filteredItems.length === 0) {
+        setToast({ msg: 'No data to export', type: 'error' });
+        return;
+    }
+
+    const headers = ['SKU Name', 'Category', 'Current Stock', 'UOM', 'Cost Price', 'Selling Price', 'Supplier', 'Last Updated'];
+    const rows = filteredItems.map(i => [
+        `"${i.name}"`, // Quote to handle commas in names
+        i.type,
+        i.currentStockLevel,
+        i.unitOfMeasure,
+        i.costPrice.toFixed(2),
+        i.pricePerUnit.toFixed(2),
+        `"${i.supplierInfo}"`,
+        i.lastUpdatedAt || ''
+    ]);
+
+    const csvContent = "data:text/csv;charset=utf-8," 
+        + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `GrillLabs_Inventory_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setToast({ msg: 'Data export downloaded', type: 'success' });
+  };
+
+  const handlePrintStockSheet = () => {
+    // Generate a clean, high-contrast printable window
+    const printWindow = window.open('', '', 'height=800,width=1000');
+    if (!printWindow) return;
+
+    const htmlContent = `
+        <html>
+        <head>
+            <title>Stock Take Sheet - Grill Labs</title>
+            <style>
+                body { font-family: sans-serif; padding: 40px; }
+                h1 { margin-bottom: 5px; }
+                p { color: #666; font-size: 12px; margin-bottom: 20px; }
+                table { w-full; border-collapse: collapse; width: 100%; font-size: 12px; }
+                th { text-align: left; border-bottom: 2px solid #000; padding: 8px; text-transform: uppercase; }
+                td { border-bottom: 1px solid #ddd; padding: 12px 8px; }
+                .check-box { width: 100px; height: 30px; border: 1px solid #000; display: block; }
+                .category-header { background: #f0f0f0; font-weight: bold; padding: 10px; }
+                @media print { button { display: none; } }
+            </style>
+        </head>
+        <body>
+            <h1>Physical Stock Count Sheet</h1>
+            <p>Generated: ${new Date().toLocaleString()} | User: ${user?.firstName || 'Staff'}</p>
+            <table>
+                <thead>
+                    <tr>
+                        <th>SKU Name</th>
+                        <th>Type</th>
+                        <th>Current System Stock</th>
+                        <th>UOM</th>
+                        <th>Actual Count (Write)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${filteredItems.map(i => `
+                        <tr>
+                            <td><b>${i.name}</b><br/><span style="color:#888; font-size:10px">${i.supplierInfo || ''}</span></td>
+                            <td>${i.type}</td>
+                            <td>${i.currentStockLevel}</td>
+                            <td>${i.unitOfMeasure}</td>
+                            <td><div class="check-box"></div></td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+            <script>
+                window.onload = function() { window.print(); }
+            </script>
+        </body>
+        </html>
+    `;
+
+    printWindow.document.write(htmlContent);
+    printWindow.document.close();
+  };
+
   return (
     <div className="space-y-8 pb-20 animate-slide-up">
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
@@ -155,13 +257,33 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
              <span className="text-primary-600 font-black text-xs uppercase tracking-widest">{filteredItems.length} SKUs Visible</span>
           </div>
         </div>
-        <div className="flex gap-3 w-full md:w-auto">
-            <button 
-                onClick={() => setIsBulkMode(!isBulkMode)}
-                className={`flex-1 md:flex-none px-6 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest transition-all border ${isBulkMode ? 'bg-slate-900 text-white border-slate-900 shadow-xl' : 'bg-white text-slate-500 border-slate-200 hover:border-slate-400'}`}
-            >
-                <i className={`fas ${isBulkMode ? 'fa-th-list' : 'fa-edit'} mr-2`}></i> {isBulkMode ? 'Exit Bulk Edit' : 'Bulk Stock-Take'}
-            </button>
+        <div className="flex flex-wrap gap-3 w-full md:w-auto">
+             {/* View Toggles */}
+             <div className="bg-slate-100 p-1 rounded-xl flex">
+                 <button onClick={() => setViewMode('grid')} className={`px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === 'grid' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-400'}`}><i className="fas fa-th-large mr-2"></i> Cards</button>
+                 <button onClick={() => setViewMode('bulk')} className={`px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === 'bulk' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-400'}`}><i className="fas fa-table mr-2"></i> Bulk</button>
+                 <button onClick={() => setViewMode('audit')} className={`px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${viewMode === 'audit' ? 'bg-white shadow-sm text-slate-900' : 'text-slate-400'}`}><i className="fas fa-history mr-2"></i> Audit Trail</button>
+             </div>
+
+             {/* Export & Tools Group */}
+             <div className="bg-white border border-slate-200 p-1 rounded-xl flex shadow-sm">
+                <button 
+                    onClick={handleExportCSV}
+                    title="Download Excel/CSV"
+                    className="px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-all flex items-center gap-2"
+                >
+                    <i className="fas fa-file-csv"></i> CSV
+                </button>
+                <div className="w-px bg-slate-200 my-1 mx-1"></div>
+                <button 
+                    onClick={handlePrintStockSheet}
+                    title="Print Stock Taking Sheet"
+                    className="px-4 py-2 rounded-lg text-[10px] font-black uppercase tracking-widest text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-all flex items-center gap-2"
+                >
+                    <i className="fas fa-print"></i> Stock Sheet
+                </button>
+             </div>
+
             <button 
                 onClick={() => setIsModalOpen(true)} 
                 className="flex-[2] md:flex-none bg-primary-600 text-white px-8 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-premium hover:bg-primary-700 hover:-translate-y-1 transition-all flex items-center justify-center gap-2"
@@ -171,35 +293,100 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
         </div>
       </div>
 
-      {/* Control Bar */}
-      <div className="bg-white p-4 rounded-[2.5rem] shadow-premium border border-slate-100 flex flex-col md:flex-row justify-between items-center gap-4">
-         <div className="flex bg-slate-100 p-1.5 rounded-2xl w-full md:w-auto overflow-x-auto">
-            <button onClick={() => setActiveTab('meat')} className={`flex-1 md:flex-none px-10 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${activeTab === 'meat' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400'}`}>Meat Cuts</button>
-            <button onClick={() => setActiveTab('grocery')} className={`flex-1 md:flex-none px-10 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${activeTab === 'grocery' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400'}`}>Groceries</button>
-         </div>
-         
-         <div className="flex-1 w-full flex gap-4">
-             {showLowStockOnly && (
-                 <div className="flex items-center gap-3 bg-red-50 text-red-600 px-6 py-2 rounded-2xl border border-red-100 animate-pop">
-                     <span className="text-[10px] font-black uppercase tracking-widest">Filter: Low Stock</span>
-                     <button onClick={clearFilters} className="w-6 h-6 rounded-full bg-red-100 hover:bg-red-200 flex items-center justify-center"><i className="fas fa-times text-xs"></i></button>
-                 </div>
-             )}
-             
-             <div className="relative flex-1">
-                <input 
-                    type="text" 
-                    placeholder="Search ledger by name or tag..." 
-                    value={searchQuery} 
-                    onChange={(e) => setSearchQuery(e.target.value)} 
-                    className="w-full pl-14 pr-6 py-4 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-primary-500 outline-none text-sm font-bold text-slate-800" 
-                />
-                <i className="fas fa-search text-slate-300 absolute left-6 top-1/2 -translate-y-1/2"></i>
-             </div>
-         </div>
-      </div>
+      {/* Filter Bar (Only show in Grid/Bulk modes) */}
+      {viewMode !== 'audit' && (
+        <div className="bg-white p-4 rounded-[2.5rem] shadow-premium border border-slate-100 flex flex-col md:flex-row justify-between items-center gap-4">
+            <div className="flex bg-slate-100 p-1.5 rounded-2xl w-full md:w-auto overflow-x-auto">
+                <button onClick={() => setActiveTab('meat')} className={`flex-1 md:flex-none px-10 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${activeTab === 'meat' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400'}`}>Meat Cuts</button>
+                <button onClick={() => setActiveTab('grocery')} className={`flex-1 md:flex-none px-10 py-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${activeTab === 'grocery' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-400'}`}>Groceries</button>
+            </div>
+            
+            <div className="flex-1 w-full flex gap-4">
+                {showLowStockOnly && (
+                    <div className="flex items-center gap-3 bg-red-50 text-red-600 px-6 py-2 rounded-2xl border border-red-100 animate-pop">
+                        <span className="text-[10px] font-black uppercase tracking-widest">Filter: Low Stock</span>
+                        <button onClick={clearFilters} className="w-6 h-6 rounded-full bg-red-100 hover:bg-red-200 flex items-center justify-center"><i className="fas fa-times text-xs"></i></button>
+                    </div>
+                )}
+                
+                <div className="relative flex-1">
+                    <input 
+                        type="text" 
+                        placeholder="Search ledger by name or tag..." 
+                        value={searchQuery} 
+                        onChange={(e) => setSearchQuery(e.target.value)} 
+                        className="w-full pl-14 pr-6 py-4 bg-slate-50 border-none rounded-2xl focus:ring-2 focus:ring-primary-500 outline-none text-sm font-bold text-slate-800" 
+                    />
+                    <i className="fas fa-search text-slate-300 absolute left-6 top-1/2 -translate-y-1/2"></i>
+                </div>
+            </div>
+        </div>
+      )}
 
-      {isBulkMode ? (
+      {/* --- CONDITIONAL VIEWS --- */}
+      
+      {viewMode === 'audit' && (
+          <div className="bg-white rounded-[3rem] shadow-premium border border-slate-100 overflow-hidden animate-pop">
+              <div className="p-8 border-b border-slate-50">
+                  <h3 className="text-lg font-black text-slate-900">Forensic Audit Log</h3>
+                  <p className="text-xs text-slate-400 font-medium">Tracking all inventory mutations by user and time.</p>
+              </div>
+              <table className="w-full text-left">
+                  <thead>
+                      <tr className="bg-slate-50 border-b border-slate-100">
+                          <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Timestamp</th>
+                          <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">User Identity</th>
+                          <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Action</th>
+                          <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Asset</th>
+                          <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Delta Details</th>
+                      </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-50">
+                      {logs.map(log => (
+                          <tr key={log.id} className="hover:bg-slate-50/50 transition-colors">
+                              <td className="px-8 py-4 text-xs font-mono text-slate-500">
+                                  {new Date(log.timestamp).toLocaleString()}
+                              </td>
+                              <td className="px-8 py-4">
+                                  <div className="flex items-center gap-2">
+                                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] text-white ${log.userRole === 'owner' ? 'bg-purple-600' : 'bg-slate-500'}`}>
+                                          {log.userRole?.charAt(0).toUpperCase()}
+                                      </div>
+                                      <span className="text-xs font-bold text-slate-700">{log.userEmail?.split('@')[0]}</span>
+                                  </div>
+                              </td>
+                              <td className="px-8 py-4">
+                                  <span className={`px-2 py-1 rounded text-[9px] font-black uppercase tracking-wide ${log.action === 'create' ? 'bg-green-100 text-green-700' : 'bg-blue-100 text-blue-700'}`}>
+                                      {log.action}
+                                  </span>
+                              </td>
+                              <td className="px-8 py-4 text-xs font-black text-slate-800">
+                                  {log.itemName}
+                              </td>
+                              <td className="px-8 py-4 text-[10px] text-slate-500">
+                                  {log.changes ? (
+                                      <div className="flex flex-col gap-1">
+                                          {Object.keys(log.changes).map(k => (
+                                              <span key={k} className="block">
+                                                  <span className="font-bold text-slate-700">{k}:</span> {log.changes![k].from} <i className="fas fa-arrow-right text-[8px] mx-1"></i> {log.changes![k].to}
+                                              </span>
+                                          ))}
+                                      </div>
+                                  ) : (
+                                      <span>{JSON.stringify(log.details)}</span>
+                                  )}
+                              </td>
+                          </tr>
+                      ))}
+                      {logs.length === 0 && (
+                          <tr><td colSpan={5} className="py-10 text-center text-slate-400 text-xs uppercase tracking-widest italic">No audit records found</td></tr>
+                      )}
+                  </tbody>
+              </table>
+          </div>
+      )}
+
+      {viewMode === 'bulk' && (
           <div className="bg-white rounded-[3rem] shadow-premium border border-slate-100 overflow-hidden animate-pop">
               <table className="w-full text-left">
                   <thead>
@@ -222,7 +409,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                                       <input 
                                           type="number" 
                                           defaultValue={item.currentStockLevel}
-                                          onBlur={(e) => db.update('inventory', item.id, { currentStockLevel: Number(e.target.value) })}
+                                          onBlur={(e) => user && db.updateInventoryWithLog(item.id, { currentStockLevel: Number(e.target.value) }, user, 'receive_stock')}
                                           className="w-24 bg-white border border-slate-200 rounded-xl px-3 py-2 text-center font-black text-slate-800 focus:ring-2 focus:ring-primary-500 outline-none"
                                       />
                                       <span className="text-[10px] font-black text-slate-400 uppercase">{item.unitOfMeasure}</span>
@@ -234,7 +421,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                                       <input 
                                           type="number" 
                                           defaultValue={item.pricePerUnit}
-                                          onBlur={(e) => db.update('inventory', item.id, { pricePerUnit: Number(e.target.value) })}
+                                          onBlur={(e) => user && db.updateInventoryWithLog(item.id, { pricePerUnit: Number(e.target.value) }, user, 'edit')}
                                           className="w-24 bg-transparent border-none text-right font-black focus:ring-0 p-0"
                                       />
                                   </div>
@@ -247,7 +434,9 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                   </tbody>
               </table>
           </div>
-      ) : (
+      )}
+
+      {viewMode === 'grid' && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
             {filteredItems.map((item) => (
                 <div key={item.id} onClick={() => openEdit(item)} className="bg-white rounded-[3rem] shadow-premium border border-slate-100 p-8 flex flex-col hover:shadow-2xl hover:-translate-y-2 transition-all cursor-pointer group relative overflow-hidden">
@@ -264,6 +453,20 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                     <div className="flex-1 mb-8 relative z-10">
                         <p className="text-[10px] font-black text-primary-600 uppercase tracking-widest mb-2">{item.type}</p>
                         <h3 className="text-xl font-black text-slate-900 leading-tight group-hover:text-primary-600 transition-colors">{item.name}</h3>
+                    </div>
+
+                    {/* VISUAL STOCK LEVEL BAR */}
+                    <div className="mb-6 relative z-10">
+                         <div className="flex justify-between text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1">
+                             <span>Stock Saturation</span>
+                             <span>{Math.round((item.currentStockLevel / (item.maxStockLevel || item.minStockLevel * 5 || 100)) * 100)}%</span>
+                         </div>
+                         <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                             <div 
+                                className={`h-full rounded-full transition-all duration-500 ${item.currentStockLevel <= item.minStockLevel ? 'bg-red-500' : item.currentStockLevel > (item.maxStockLevel || 100) * 0.8 ? 'bg-green-500' : 'bg-amber-500'}`}
+                                style={{ width: `${Math.min((item.currentStockLevel / (item.maxStockLevel || item.minStockLevel * 5 || 100)) * 100, 100)}%` }}
+                             ></div>
+                         </div>
                     </div>
 
                     <div className="pt-6 border-t border-slate-50 flex justify-between items-end relative z-10">
@@ -355,9 +558,11 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                               </div>
                           </div>
 
-                          <div className="grid grid-cols-2 gap-6">
-                              <div><label className="block text-[10px] font-black text-slate-400 uppercase mb-3 ml-1">Stock Level</label><input name="stock" type="number" step="0.001" required defaultValue={selectedItem?.currentStockLevel || 0} className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 font-black text-slate-800" /></div>
-                              <div><label className="block text-[10px] font-black text-slate-400 uppercase mb-3 ml-1">Min Threshold</label><input name="min" type="number" step="0.01" defaultValue={selectedItem?.minStockLevel || 5} required className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 font-black text-slate-800" /></div>
+                          {/* CTO UPDATE: Added Max Stock Level for better bar visualization */}
+                          <div className="grid grid-cols-3 gap-4">
+                              <div><label className="block text-[10px] font-black text-slate-400 uppercase mb-3 ml-1">Current</label><input name="stock" type="number" step="0.001" required defaultValue={selectedItem?.currentStockLevel || 0} className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 font-black text-slate-800" /></div>
+                              <div><label className="block text-[10px] font-black text-slate-400 uppercase mb-3 ml-1">Min Alert</label><input name="min" type="number" step="0.01" defaultValue={selectedItem?.minStockLevel || 5} required className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 font-black text-slate-800" /></div>
+                              <div><label className="block text-[10px] font-black text-slate-400 uppercase mb-3 ml-1">Max Cap</label><input name="max" type="number" step="0.01" defaultValue={selectedItem?.maxStockLevel || 100} required className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 font-black text-slate-800" /></div>
                           </div>
                       </div>
 
