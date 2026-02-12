@@ -82,6 +82,15 @@ export const Layout: React.FC<LayoutProps> = ({
                    <span className="text-[10px] font-black uppercase tracking-wider">{isCloudActive ? 'Enterprise Live' : 'Connecting...'}</span>
                 </div>
                 
+                {user?.role === 'developer' && (
+                    <button 
+                        onClick={() => setCurrentPage('admin')}
+                        className="bg-red-900/50 border border-red-500/30 text-red-400 px-4 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-red-900/80 transition-colors flex items-center gap-2"
+                    >
+                        <i className="fas fa-eye"></i> God Mode
+                    </button>
+                )}
+                
                 <div className="relative group cursor-pointer" onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}>
                    <div className="flex items-center gap-3">
                       <div className="text-right">

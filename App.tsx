@@ -14,6 +14,7 @@ import { PrivacyPolicy } from './pages/PrivacyPolicy';
 import { TermsOfService } from './pages/TermsOfService';
 import { SupportPage } from './pages/SupportPage';
 import { CatalogManagement } from './pages/CatalogManagement';
+import { AdminMonitor } from './pages/AdminMonitor';
 
 const AppContent = () => {
   const { user, isLoading: isAuthLoading } = useContext(AuthContext);
@@ -68,12 +69,28 @@ const AppContent = () => {
         return <UserManagement />;
       case 'profile':
         return <Profile />;
-      case 'catalog': // Developer Route
-        return <CatalogManagement />; 
+      case 'catalog': // Curator Route
+        return <CatalogManagement />;
+      case 'admin': // CTO Route
+        return <AdminMonitor />;
       default:
         return <Dashboard selectedButcheryId={selectedButcheryId} onSelectButchery={setSelectedButcheryId} />;
     }
   };
+
+  // If user is developer and explicitly wants to see admin, don't wrap in Standard Layout
+  if (currentPage === 'admin' && user.role === 'developer') {
+      return (
+        <>
+            <div className="fixed top-4 right-4 z-[9999]">
+                <button onClick={() => setCurrentPage('dashboard')} className="bg-gray-800 text-white px-4 py-2 rounded text-xs font-bold border border-gray-700 hover:bg-gray-700">
+                    Exit God Mode
+                </button>
+            </div>
+            <AdminMonitor />
+        </>
+      );
+  }
 
   return (
     <Layout 

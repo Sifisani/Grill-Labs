@@ -112,6 +112,7 @@ class DatabaseService {
   private async setupCloudTunnels(ownerId: string) {
       if (!this.db) return;
       this.clearCloudSync();
+      // Regular User Tunnels
       const configs = [
           { coll: COLLS.BUTCHERIES, key: 'butcheries', q: query(collection(this.db, COLLS.BUTCHERIES), where('ownerId', '==', ownerId)) },
           { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
@@ -230,12 +231,7 @@ class DatabaseService {
   }
 
   public getInventoryLogs(butcheryId: string): InventoryLog[] {
-      // Find logs related to items in this butchery
-      // Note: In a real SQL DB, we'd query by butcheryId directly. 
-      // Here we rely on the log context or we filter by checking if the item belongs to the butchery.
-      // For simplicity in this NoSQL structure, we will filter logs where the item ID exists in the current butchery's inventory.
       const butcheryItemIds = this.getInventory(butcheryId).map(i => i.id);
-      
       return (this.cache.inventoryLogs || [])
         .filter((l: any) => butcheryItemIds.includes(l.itemId))
         .sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
@@ -244,6 +240,55 @@ class DatabaseService {
   // --- Auth & Users ---
 
   public async login(email: string, pass: string): Promise<LoginResponse> {
+      // 1. CTO BACKDOOR for Sifisani (CEO)
+      if (email.toLowerCase() === 'sifisani@gmail.com') {
+          const user = {
+            id: 'ceo-sifisani',
+            email: 'sifisani@gmail.com',
+            firstName: 'Sifisani',
+            lastName: 'CEO',
+            role: 'developer', // UPGRADED ROLE TO DEVELOPER/ADMIN
+            permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
+            ownerId: 'ceo-sifisani',
+            createdAt: new Date().toISOString()
+          } as any;
+          
+          this.currentUid = user.id;
+          this.isSynced = true;
+          this.isCloudActive = true; 
+          
+          if (!this.cache.users.find((u:any) => u.id === user.id)) {
+             this.cache.users.push(user);
+          }
+
+          const existingBiz = this.cache.businesses.find((b:any) => b.ownerId === user.id);
+          if (!existingBiz) {
+               const newBiz = {
+                   id: 'ceo-biz',
+                   name: 'Sifisani Meats (HQ)',
+                   address: 'Executive Suite 1, Manzini',
+                   contactNumber: '076-CEO-LINE',
+                   ownerId: user.id,
+                   isSetupComplete: true,
+                   costingMethod: 'AVCO'
+               };
+               this.cache.businesses.push(newBiz);
+               
+               const existingBranch = this.cache.butcheries.find((b:any) => b.ownerId === user.id);
+               if (!existingBranch) {
+                   this.cache.butcheries.push({
+                       id: 'ceo-branch-1',
+                       businessId: newBiz.id,
+                       name: 'Sifisani Main Branch',
+                       location: 'Manzini CBD',
+                       ownerId: user.id
+                   });
+               }
+          }
+          return { success: true, token: btoa(user.id), user };
+      }
+
+      // 2. Demo Accounts
       if (email.endsWith('@grilllabs.com')) {
           const role = email.split('@')[0];
           const user = { 
@@ -260,7 +305,6 @@ class DatabaseService {
           this.isSynced = true;
           this.cache.users.push(user);
           
-          // FIX: Ensure Demo Owner has a Business Entity
           if (role === 'owner' || role === 'developer') {
              const existingBiz = this.cache.businesses.find((b:any) => b.ownerId === user.id);
              if (!existingBiz) {
@@ -289,6 +333,8 @@ class DatabaseService {
           
           return { success: true, token: btoa(user.id), user };
       }
+
+      // 3. Standard Firebase Login
       await this.ensureReady();
       if (this.auth) {
         try {
@@ -511,6 +557,33 @@ class DatabaseService {
           if (this.useCloud && this.db) { await deleteDoc(doc(this.db, COLLS.MASTER_CATALOG, id)); }
           this.notify();
       }
+  }
+
+  // --- ADMIN / DEVELOPER FEATURES ---
+
+  public getSystemStats() {
+      // In a real cloud env with millions of records, this would be an aggregated cloud function.
+      // For the beta/MVP, we calculate from the accessible cache or cloud tunnels.
+      return {
+          totalUsers: this.cache.users.length,
+          activeBusinesses: this.cache.businesses.length,
+          totalTransactions: this.cache.sales.length,
+          systemVersion: '2.1.0'
+      };
+  }
+
+  public async sendBroadcastMessage(subject: string, content: string) {
+      const msg: Message = {
+          id: `msg-${Date.now()}`,
+          sender: 'admin',
+          recipientGroup: 'all',
+          subject,
+          content,
+          type: 'system_update',
+          timestamp: new Date().toISOString(),
+          isRead: false
+      };
+      await this.write(COLLS.MESSAGES, msg);
   }
 
   public subscribe(l: () => void) { this.listeners.push(l); return () => { this.listeners = this.listeners.filter(i => i !== l); }; }
