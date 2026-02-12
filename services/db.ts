@@ -246,10 +246,47 @@ class DatabaseService {
   public async login(email: string, pass: string): Promise<LoginResponse> {
       if (email.endsWith('@grilllabs.com')) {
           const role = email.split('@')[0];
-          const user = { id: `demo-${role}`, email, role, firstName: 'Demo', lastName: 'User', permissions: ['inventory_view', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'] } as any;
+          const user = { 
+            id: `demo-${role}`, 
+            email, 
+            role: role === 'developer' ? 'developer' : role,
+            firstName: 'Demo', 
+            lastName: role.charAt(0).toUpperCase() + role.slice(1), 
+            permissions: ['inventory_view', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
+            ownerId: `demo-${role}` 
+          } as any;
+
           this.currentUid = user.id;
           this.isSynced = true;
           this.cache.users.push(user);
+          
+          // FIX: Ensure Demo Owner has a Business Entity
+          if (role === 'owner' || role === 'developer') {
+             const existingBiz = this.cache.businesses.find((b:any) => b.ownerId === user.id);
+             if (!existingBiz) {
+                 const newBiz = {
+                     id: `demo-biz-${role}`,
+                     name: 'Demo Butchery',
+                     address: '123 Demo Lane',
+                     contactNumber: '000-000-0000',
+                     ownerId: user.id,
+                     isSetupComplete: false
+                 };
+                 this.cache.businesses.push(newBiz);
+                 
+                 const existingBranch = this.cache.butcheries.find((b:any) => b.ownerId === user.id);
+                 if (!existingBranch) {
+                     this.cache.butcheries.push({
+                         id: `demo-butchery-${role}`,
+                         businessId: newBiz.id,
+                         name: 'Main Demo Branch',
+                         location: 'Demo City',
+                         ownerId: user.id
+                     });
+                 }
+             }
+          }
+          
           return { success: true, token: btoa(user.id), user };
       }
       await this.ensureReady();

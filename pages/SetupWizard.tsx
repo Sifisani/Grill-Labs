@@ -18,11 +18,36 @@ export const SetupWizard: React.FC<SetupWizardProps> = ({ onComplete }) => {
     setIsSubmitting(true);
 
     try {
+      const ownerId = user.ownerId || user.id;
+
       // 1. Get the user's business
-      const businesses = db.getBusinesses(user.ownerId || user.id);
-      if (businesses.length === 0) throw new Error("Business entity not found.");
-      
-      const biz = businesses[0];
+      let businesses = db.getBusinesses(ownerId);
+      let biz = businesses[0];
+
+      // CTO FIX: Auto-Heal "Zombie" Accounts (Owner exists, but Business data is missing)
+      if (!biz) {
+          console.warn("SetupWizard: No business entity found for owner. Auto-creating recovery entity.");
+          
+          const newBizPayload = {
+              name: `${user.firstName || 'My'} Butchery Enterprise`,
+              address: 'Headquarters',
+              contactNumber: user.phoneNumber || '',
+              ownerId: ownerId,
+              isSetupComplete: false
+          };
+
+          // Create Business
+          const res = await db.write('businesses', newBizPayload);
+          biz = res as Business;
+
+          // Create Default Branch to prevent Dashboard errors
+          await db.write('butcheries', {
+              businessId: biz.id,
+              name: 'Main Branch',
+              location: 'Main St',
+              ownerId: ownerId
+          });
+      }
 
       // 2. Update the business configuration
       await db.completeBusinessSetup(biz.id, {
