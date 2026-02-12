@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useContext } from 'react';
 import { Logo } from '../components/Logo';
 import { AuthContext, AuthContextType } from '../services/AuthContext';
@@ -297,9 +296,29 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
       {/* Pricing Section */}
       <section id="pricing" className="py-32 bg-slate-900">
           <div className="container mx-auto px-6 max-w-7xl">
-              <div className="text-center mb-24">
+              <div className="text-center mb-16">
                   <h2 className="text-5xl font-black text-white mb-6 tracking-tight">Flexible Scales</h2>
                   <p className="text-slate-400 max-w-2xl mx-auto text-lg font-medium">Start small or manage a national franchise. Select the plan that fits your butcheries.</p>
+              </div>
+
+              {/* Beta Awareness & Incentive Banner */}
+              <div className="max-w-4xl mx-auto mb-16">
+                  <div className="bg-gradient-to-r from-primary-600 to-orange-500 rounded-[2rem] p-8 md:p-10 text-center shadow-glow-orange relative overflow-hidden border border-white/20">
+                       <div className="absolute top-0 right-0 w-64 h-64 bg-white/10 blur-[50px] rounded-full -mr-16 -mt-16"></div>
+                       <div className="relative z-10">
+                           <h3 className="text-3xl font-black text-white uppercase tracking-tight mb-2">
+                              <i className="fas fa-bolt text-yellow-300 mr-3 animate-pulse"></i>
+                              Zero Cost During Beta
+                           </h3>
+                           <p className="text-white/90 font-medium text-lg max-w-2xl mx-auto leading-relaxed">
+                              Grill Labs is currently running a <strong>Public Beta</strong>. You can use the full Enterprise suite for <strong>FREE</strong> right now.
+                           </p>
+                           <div className="mt-6 inline-block bg-black/20 backdrop-blur-md rounded-xl px-6 py-3 border border-white/10">
+                              <p className="text-xs font-black text-yellow-300 uppercase tracking-widest mb-1">Early Bird Incentive</p>
+                              <p className="text-white text-sm font-bold">The first 100 registered butcheries get <span className="underline decoration-yellow-400 decoration-2 underline-offset-2">Lifetime Discounts</span> when we launch.</p>
+                           </div>
+                       </div>
+                  </div>
               </div>
               
               <div className="grid md:grid-cols-2 gap-8 max-w-5xl mx-auto">
@@ -307,7 +326,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                       <h3 className="text-2xl font-black text-white mb-2">Standard</h3>
                       <p className="text-slate-500 text-sm mb-8 font-medium italic">For single-branch operators</p>
                       <div className="flex items-baseline gap-2 mb-10">
-                          <span className="text-5xl font-black text-white">R450</span>
+                          <span className="text-5xl font-black text-white">R185</span>
                           <span className="text-slate-500 font-bold">/month</span>
                       </div>
                       <ul className="space-y-4 mb-12 text-slate-300 font-medium">
@@ -315,7 +334,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                           <li><i className="fas fa-check text-primary-500 mr-3"></i> Unlimited Transactions</li>
                           <li><i className="fas fa-check text-primary-500 mr-3"></i> 3 Staff Accounts</li>
                       </ul>
-                      <button onClick={() => { setShowSignupModal(true); setStep(1); }} className="w-full py-5 bg-white text-slate-950 rounded-2xl font-black hover:bg-slate-200 transition-colors">CHOOSE STANDARD</button>
+                      <button onClick={() => { setShowSignupModal(true); setStep(1); }} className="w-full py-5 bg-white text-slate-950 rounded-2xl font-black hover:bg-slate-200 transition-colors">START FOR FREE NOW</button>
                   </div>
                   
                   <div className="bg-gradient-to-br from-primary-600 to-orange-700 p-12 rounded-[3rem] relative shadow-2xl transform hover:scale-[1.02] transition-transform">
@@ -323,7 +342,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                       <h3 className="text-2xl font-black text-white mb-2">Enterprise</h3>
                       <p className="text-white/60 text-sm mb-8 font-medium italic">For meat empires & franchises</p>
                       <div className="flex items-baseline gap-2 mb-10">
-                          <span className="text-5xl font-black text-white">R1200</span>
+                          <span className="text-5xl font-black text-white">R540</span>
                           <span className="text-white/60 font-bold">/month</span>
                       </div>
                       <ul className="space-y-4 mb-12 text-white font-medium">
@@ -331,7 +350,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                           <li><i className="fas fa-check text-white mr-3"></i> Advanced AVCO/FIFO Engine</li>
                           <li><i className="fas fa-check text-white mr-3"></i> Unlimited Staff Accounts</li>
                       </ul>
-                      <button onClick={() => { setShowSignupModal(true); setStep(1); }} className="w-full py-5 bg-slate-950 text-white rounded-2xl font-black hover:bg-black transition-colors shadow-xl">ACTIVATE ENTERPRISE</button>
+                      <button onClick={() => { setShowSignupModal(true); setStep(1); }} className="w-full py-5 bg-slate-950 text-white rounded-2xl font-black hover:bg-black transition-colors shadow-xl">ACTIVATE ENTERPRISE FREE</button>
                   </div>
               </div>
           </div>
