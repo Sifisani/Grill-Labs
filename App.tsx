@@ -17,50 +17,88 @@ import { CatalogManagement } from './pages/CatalogManagement';
 import { SetupWizard } from './pages/SetupWizard';
 
 const AppContent = () => {
-  const { user, isLoading } = useContext(AuthContext);
+  const { user, isLoading: isAuthLoading } = useContext(AuthContext);
   const [currentPage, setCurrentPage] = useState<string>('dashboard');
   const [selectedButcheryId, setSelectedButcheryId] = useState<string>('');
   const [inventoryFilter, setInventoryFilter] = useState<{ lowStockOnly?: boolean }>({});
   const [authView, setAuthView] = useState<'landing' | 'login' | 'privacy' | 'terms' | 'support'>('landing');
   
-  // CTO Feature: Mandatory Setup Logic
-  const [isBusinessConfigured, setIsBusinessConfigured] = useState<boolean>(false);
-  const [checkingConfig, setCheckingConfig] = useState<boolean>(false);
+  // CTO FIX: State to track if we need to run the setup wizard
+  // We initialize as 'checking' (null) to prevent premature rendering
+  const [requiresSetup, setRequiresSetup] = useState<boolean | null>(null);
 
   // Check Business Configuration on User Load
   useEffect(() => {
-    if (user) {
-        setCheckingConfig(true);
-        // We need to fetch the business to see if costing method is set
-        const check = () => {
-            const businesses = db.getBusinesses(user.ownerId || user.id);
-            if (businesses.length > 0) {
-                // If the user is just a cashier/manager, they might not have the right to setup, 
-                // but the system should check if the OWNER has set it up. 
-                // For simplicity in MVP, we check if the business object has the field.
-                const biz = businesses[0];
-                if (biz.costingMethod) {
-                    setIsBusinessConfigured(true);
-                } else {
-                    setIsBusinessConfigured(false);
-                }
-            } else {
-                // Should technically not happen if registration worked, but safe fallback
-                setIsBusinessConfigured(false);
-            }
-            setCheckingConfig(false);
-        };
-        
-        // Initial check
-        check();
-        
-        // Subscribe to changes (in case another user updates it in real-time)
-        const unsub = db.subscribe(check);
-        return unsub;
+    // 1. If no user, reset checks
+    if (!user) {
+        setRequiresSetup(null);
+        return;
     }
+
+    let safetyTimer: any;
+
+    const performCheck = () => {
+        const rootOwnerId = user.ownerId || user.id;
+        const businesses = db.getBusinesses(rootOwnerId);
+        
+        // Scenario A: Business data found locally
+        if (businesses.length > 0) {
+            const biz = businesses[0];
+            // If costingMethod exists, setup is done. If null/undefined, setup is needed.
+            if (biz.costingMethod) {
+                setRequiresSetup(false);
+            } else {
+                setRequiresSetup(true);
+            }
+            return true; // Check complete
+        } 
+        
+        // Scenario B: No business found yet...
+        // If DB says it's fully synced or we are in local mode, then we truly have no business -> Needs Setup
+        if (db.isSynced || !db.useCloud) {
+             setRequiresSetup(true); 
+             return true;
+        }
+
+        // Scenario C: Still syncing... return false to keep waiting
+        return false;
+    };
+
+    // Initial attempt
+    if (!performCheck()) {
+        // If initial check failed (data not ready), subscribe to updates
+        const unsub = db.subscribe(() => {
+            performCheck();
+        });
+
+        // Safety Valve: If after 4 seconds we still haven't found a business configuration, 
+        // assume it doesn't exist (or network is dead) and trigger setup to be safe.
+        // This prevents infinite loading screens.
+        safetyTimer = setTimeout(() => {
+             setRequiresSetup(prev => (prev === null ? true : prev));
+        }, 4000);
+
+        return () => {
+            unsub();
+            clearTimeout(safetyTimer);
+        };
+    }
+
   }, [user]);
 
-  if (isLoading) return <div className="min-h-screen bg-gray-900 flex items-center justify-center text-white font-black animate-pulse uppercase tracking-[0.5em]">Initializing Grill Labs...</div>;
+  // Combined Loading State: Auth OR Business Logic Check
+  const isSystemInitializing = isAuthLoading || (user && requiresSetup === null);
+
+  if (isSystemInitializing) {
+      return (
+        <div className="min-h-screen bg-gray-900 flex flex-col items-center justify-center text-white space-y-6">
+            <div className="w-16 h-16 border-4 border-primary-500 border-t-transparent rounded-full animate-spin"></div>
+            <div className="font-black animate-pulse uppercase tracking-[0.3em] text-sm text-primary-500">
+                {isAuthLoading ? 'Authenticating...' : 'Syncing Financial Core...'}
+            </div>
+        </div>
+      );
+  }
 
   if (!user) {
     if (authView === 'privacy') return <PrivacyPolicy onBack={() => setAuthView('landing')} />;
@@ -72,8 +110,8 @@ const AppContent = () => {
 
   // CTO INTERCEPTION: If business logic is not defined, show Setup Wizard
   // Exception: If user is 'developer' (admin), allow bypass
-  if (!isBusinessConfigured && !checkingConfig && user.role !== 'developer') {
-      return <SetupWizard onComplete={() => setIsBusinessConfigured(true)} />;
+  if (requiresSetup && user.role !== 'developer') {
+      return <SetupWizard onComplete={() => setRequiresSetup(false)} />;
   }
 
   const navigateToInventory = (filters: { lowStockOnly?: boolean }) => {
