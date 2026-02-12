@@ -37,9 +37,17 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
       const list = db.getAllButcheriesForUser(user);
       setButcheries(list);
 
-      // Fetch parent business for ID linking
-      const businesses = db.getBusinesses(user.id);
-      if (businesses.length > 0) setParentBusiness(businesses[0]);
+      // Fix: Correctly identify the root owner ID to fetch the business context
+      // This ensures functionality works for both the Owner and their Managers
+      const rootOwnerId = user.ownerId || user.id;
+      const businesses = db.getBusinesses(rootOwnerId);
+      
+      if (businesses.length > 0) {
+          setParentBusiness(businesses[0]);
+      } else {
+          // If no business found in cache, it might be a sync delay or data issue
+          console.warn("Dashboard: No parent business found for ID:", rootOwnerId);
+      }
 
       if (selectedButcheryId) {
           const s = db.getSales(selectedButcheryId);
@@ -82,15 +90,28 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
 
   const handleCreateBranch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !parentBusiness || !newBranchName.trim()) return;
+    
+    if (!user) return;
+    
+    if (!parentBusiness) {
+        setToast({ msg: 'Error: Business Context Missing. Please refresh.', type: 'error' });
+        return;
+    }
+
+    if (!newBranchName.trim()) {
+        setToast({ msg: 'Branch name is required', type: 'warning' });
+        return;
+    }
 
     setIsSubmitting(true);
     try {
+        const rootOwnerId = user.ownerId || user.id;
+
         const newBranch: Omit<Butchery, 'id'> = {
             businessId: parentBusiness.id,
             name: newBranchName,
             location: newBranchLocation || 'Main Street',
-            ownerId: user.id
+            ownerId: rootOwnerId // Ensure branch is linked to the Business Owner
         };
 
         const result = await db.write('butcheries', newBranch);
@@ -105,7 +126,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
             onSelectButchery(result.id);
         }
     } catch (err) {
-        setToast({ msg: 'Failed to deploy branch', type: 'error' });
+        console.error("Branch creation failed:", err);
+        setToast({ msg: 'Failed to deploy branch. Try again.', type: 'error' });
     } finally {
         setIsSubmitting(false);
     }
