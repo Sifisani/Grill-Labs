@@ -10,9 +10,15 @@ interface DashboardProps {
   selectedButcheryId: string;
   onNavigateToLowStock?: () => void;
   onSelectButchery?: (id: string) => void;
+  onNavigateToSettings?: () => void;
 }
 
-export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavigateToLowStock, onSelectButchery }) => {
+export const Dashboard: React.FC<DashboardProps> = ({ 
+    selectedButcheryId, 
+    onNavigateToLowStock, 
+    onSelectButchery,
+    onNavigateToSettings 
+}) => {
   const { user } = useContext(AuthContext);
   const [butcheries, setButcheries] = useState<Butchery[]>([]);
   const [parentBusiness, setParentBusiness] = useState<Business | null>(null);
@@ -37,15 +43,12 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
       const list = db.getAllButcheriesForUser(user);
       setButcheries(list);
 
-      // Fix: Correctly identify the root owner ID to fetch the business context
-      // This ensures functionality works for both the Owner and their Managers
       const rootOwnerId = user.ownerId || user.id;
       const businesses = db.getBusinesses(rootOwnerId);
       
       if (businesses.length > 0) {
           setParentBusiness(businesses[0]);
       } else {
-          // If no business found in cache, it might be a sync delay or data issue
           console.warn("Dashboard: No parent business found for ID:", rootOwnerId);
       }
 
@@ -90,14 +93,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
 
   const handleCreateBranch = async (e: React.FormEvent) => {
     e.preventDefault();
-    
     if (!user) return;
-    
     if (!parentBusiness) {
         setToast({ msg: 'Error: Business Context Missing. Please refresh.', type: 'error' });
         return;
     }
-
     if (!newBranchName.trim()) {
         setToast({ msg: 'Branch name is required', type: 'warning' });
         return;
@@ -106,22 +106,18 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
     setIsSubmitting(true);
     try {
         const rootOwnerId = user.ownerId || user.id;
-
         const newBranch: Omit<Butchery, 'id'> = {
             businessId: parentBusiness.id,
             name: newBranchName,
             location: newBranchLocation || 'Main Street',
-            ownerId: rootOwnerId // Ensure branch is linked to the Business Owner
+            ownerId: rootOwnerId
         };
 
         const result = await db.write('butcheries', newBranch);
-        
         setToast({ msg: 'New branch deployed successfully', type: 'success' });
         setIsAddingBranch(false);
         setNewBranchName('');
         setNewBranchLocation('');
-        
-        // Auto-switch to new branch
         if (onSelectButchery && result.id) {
             onSelectButchery(result.id);
         }
@@ -146,6 +142,30 @@ export const Dashboard: React.FC<DashboardProps> = ({ selectedButcheryId, onNavi
           </div>
         </div>
       </header>
+
+      {/* CTO FEATURE: Onboarding Nudge - Financial Logic */}
+      {parentBusiness && !parentBusiness.costingMethod && (
+          <div className="bg-amber-500 text-white p-8 rounded-[2rem] shadow-glow-orange flex flex-col md:flex-row items-center justify-between gap-6 animate-pop">
+              <div className="flex items-center gap-6">
+                  <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center text-2xl shrink-0">
+                      <i className="fas fa-calculator"></i>
+                  </div>
+                  <div>
+                      <h3 className="text-xl font-black uppercase tracking-wide">Action Required: Financial Logic</h3>
+                      <p className="text-white/90 font-medium text-sm mt-1">
+                          You haven't selected a Costing Method (FIFO/AVCO) yet. 
+                          Your Gross Profit calculations will be disabled until this is configured.
+                      </p>
+                  </div>
+              </div>
+              <button 
+                  onClick={onNavigateToSettings}
+                  className="px-8 py-3 bg-white text-amber-600 rounded-xl font-black text-xs uppercase tracking-widest shadow-lg hover:bg-amber-50 transition-all whitespace-nowrap"
+              >
+                  Configure Now <i className="fas fa-arrow-right ml-2"></i>
+              </button>
+          </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           {/* Main Visual Intelligence */}
