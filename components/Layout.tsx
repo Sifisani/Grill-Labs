@@ -1,4 +1,3 @@
-
 import React, { useContext, useEffect, useState } from 'react';
 import { AuthContext } from '../services/AuthContext';
 import { db } from '../services/db';
@@ -92,8 +91,24 @@ export const Layout: React.FC<LayoutProps> = ({
                       <div className="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center border border-gray-600"><i className="fas fa-user text-gray-400"></i></div>
                    </div>
                    {isProfileMenuOpen && (
-                        <div className="absolute top-12 right-0 bg-white rounded-xl shadow-xl border border-gray-200 w-48 py-2 z-50 text-gray-800 animate-pop">
-                            <button onClick={logout} className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center gap-2"><i className="fas fa-sign-out-alt"></i> Logout</button>
+                        <div className="absolute top-12 right-0 bg-white rounded-xl shadow-xl border border-gray-200 w-56 py-2 z-50 text-gray-800 animate-pop overflow-hidden">
+                            <div className="px-4 py-3 border-b border-gray-100 bg-gray-50">
+                                <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Account Actions</p>
+                            </div>
+                            
+                            <button 
+                                onClick={() => { setCurrentPage('profile'); setIsProfileMenuOpen(false); }} 
+                                className="w-full text-left px-4 py-3 text-sm font-bold text-gray-700 hover:bg-primary-50 hover:text-primary-600 flex items-center gap-3 transition-colors"
+                            >
+                                <i className="fas fa-cog text-gray-400"></i> System Configuration
+                            </button>
+
+                            <button 
+                                onClick={logout} 
+                                className="w-full text-left px-4 py-3 text-sm font-bold text-red-600 hover:bg-red-50 flex items-center gap-3 transition-colors border-t border-gray-100"
+                            >
+                                <i className="fas fa-sign-out-alt"></i> Logout
+                            </button>
                         </div>
                    )}
                 </div>
