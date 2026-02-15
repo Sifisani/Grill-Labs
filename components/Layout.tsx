@@ -26,10 +26,11 @@ export const Layout: React.FC<LayoutProps> = ({
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isSynced, setIsSynced] = useState(false);
   const [isCloudActive, setIsCloudActive] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     if (user) {
-      const loadBranches = () => {
+      const loadData = () => {
           const list = db.getAllButcheriesForUser(user);
           setButcheries(list);
           setIsSynced(db.isSynced);
@@ -42,10 +43,15 @@ export const Layout: React.FC<LayoutProps> = ({
               setSelectedButcheryId(mainBranch.id);
             }
           }
+
+          // Calculate Unread Messages
+          const msgs = db.getUserMessages(user.id);
+          const unread = msgs.filter(m => !m.isRead).length;
+          setUnreadCount(unread);
       };
 
-      loadBranches();
-      const unsub = db.subscribe(loadBranches);
+      loadData();
+      const unsub = db.subscribe(loadData);
       return unsub;
     }
   }, [user?.id, selectedButcheryId]);
@@ -76,50 +82,92 @@ export const Layout: React.FC<LayoutProps> = ({
               <span className="font-logo text-2xl tracking-wide"><span className="text-primary-500">Grill</span> Labs</span>
             </div>
 
-            <div className="hidden md:flex items-center gap-6">
-                <div className={`flex items-center px-4 py-1.5 rounded-xl border transition-all ${isCloudActive ? 'bg-green-900/20 border-green-500/30' : 'bg-amber-900/20 border-amber-500/30'}`}>
-                   <i className={`fas fa-bolt text-[10px] mr-3 ${isCloudActive ? 'text-green-400' : 'text-amber-400 animate-pulse'}`}></i>
-                   <span className="text-[10px] font-black uppercase tracking-wider">{isCloudActive ? 'Enterprise Live' : 'Connecting...'}</span>
-                </div>
+            <div className="flex items-center gap-4">
                 
-                {user?.role === 'developer' && (
-                    <button 
-                        onClick={() => setCurrentPage('admin')}
-                        className="bg-red-900/50 border border-red-500/30 text-red-400 px-4 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-red-900/80 transition-colors flex items-center gap-2"
-                    >
-                        <i className="fas fa-eye"></i> God Mode
-                    </button>
-                )}
-                
-                <div className="relative group cursor-pointer" onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}>
-                   <div className="flex items-center gap-3">
-                      <div className="text-right">
-                        <p className="font-bold text-xs">{user?.firstName || user?.email}</p>
-                        <p className="text-[9px] text-gray-400 uppercase font-black">{user?.role}</p>
-                      </div>
-                      <div className="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center border border-gray-600"><i className="fas fa-user text-gray-400"></i></div>
-                   </div>
-                   {isProfileMenuOpen && (
-                        <div className="absolute top-12 right-0 bg-white rounded-xl shadow-xl border border-gray-200 w-56 py-2 z-50 text-gray-800 animate-pop overflow-hidden">
-                            <div className="px-4 py-3 border-b border-gray-100 bg-gray-50">
-                                <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Account Actions</p>
-                            </div>
-                            
-                            <button 
-                                onClick={() => { setCurrentPage('profile'); setIsProfileMenuOpen(false); }} 
-                                className="w-full text-left px-4 py-3 text-sm font-bold text-gray-700 hover:bg-primary-50 hover:text-primary-600 flex items-center gap-3 transition-colors"
-                            >
-                                <i className="fas fa-cog text-gray-400"></i> System Configuration
-                            </button>
+                {/* Message Notification (Visible on Mobile & Desktop) */}
+                <button 
+                  onClick={() => setIsMessagesOpen(true)}
+                  className="relative w-10 h-10 rounded-full bg-gray-800 hover:bg-gray-700 border border-gray-700 flex items-center justify-center transition-colors group"
+                >
+                  <i className={`fas fa-bell ${unreadCount > 0 ? 'text-primary-500 animate-swing' : 'text-gray-400 group-hover:text-white'}`}></i>
+                  {unreadCount > 0 && (
+                    <span className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full text-[9px] font-black flex items-center justify-center border border-gray-900 animate-pop">
+                      {unreadCount}
+                    </span>
+                  )}
+                </button>
 
-                            <button 
-                                onClick={logout} 
-                                className="w-full text-left px-4 py-3 text-sm font-bold text-red-600 hover:bg-red-50 flex items-center gap-3 transition-colors border-t border-gray-100"
-                            >
-                                <i className="fas fa-sign-out-alt"></i> Logout
-                            </button>
-                        </div>
-                   )}
+                <div className="hidden md:flex items-center gap-6">
+                    <div className={`flex items-center px-4 py-1.5 rounded-xl border transition-all ${isCloudActive ? 'bg-green-900/20 border-green-500/30' : 'bg-amber-900/20 border-amber-500/30'}`}>
+                       <i className={`fas fa-bolt text-[10px] mr-3 ${isCloudActive ? 'text-green-400' : 'text-amber-400 animate-pulse'}`}></i>
+                       <span className="text-[10px] font-black uppercase tracking-wider">{isCloudActive ? 'Enterprise Live' : 'Connecting...'}</span>
+                    </div>
+                    
+                    {user?.role === 'developer' && (
+                        <button 
+                            onClick={() => setCurrentPage('admin')}
+                            className="bg-red-900/50 border border-red-500/30 text-red-400 px-4 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-red-900/80 transition-colors flex items-center gap-2"
+                        >
+                            <i className="fas fa-eye"></i> God Mode
+                        </button>
+                    )}
+                    
+                    <div className="relative group cursor-pointer" onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}>
+                       <div className="flex items-center gap-3">
+                          <div className="text-right">
+                            <p className="font-bold text-xs">{user?.firstName || user?.email}</p>
+                            <p className="text-[9px] text-gray-400 uppercase font-black">{user?.role}</p>
+                          </div>
+                          <div className="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center border border-gray-600"><i className="fas fa-user text-gray-400"></i></div>
+                       </div>
+                       {isProfileMenuOpen && (
+                            <div className="absolute top-12 right-0 bg-white rounded-xl shadow-xl border border-gray-200 w-56 py-2 z-50 text-gray-800 animate-pop overflow-hidden">
+                                <div className="px-4 py-3 border-b border-gray-100 bg-gray-50">
+                                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Account Actions</p>
+                                </div>
+                                
+                                <button 
+                                    onClick={() => { setCurrentPage('profile'); setIsProfileMenuOpen(false); }} 
+                                    className="w-full text-left px-4 py-3 text-sm font-bold text-gray-700 hover:bg-primary-50 hover:text-primary-600 flex items-center gap-3 transition-colors"
+                                >
+                                    <i className="fas fa-cog text-gray-400"></i> System Configuration
+                                </button>
+
+                                <button 
+                                    onClick={logout} 
+                                    className="w-full text-left px-4 py-3 text-sm font-bold text-red-600 hover:bg-red-50 flex items-center gap-3 transition-colors border-t border-gray-100"
+                                >
+                                    <i className="fas fa-sign-out-alt"></i> Logout
+                                </button>
+                            </div>
+                       )}
+                    </div>
+                </div>
+
+                {/* Mobile Profile Trigger (Visible on small screens) */}
+                <div className="md:hidden relative" onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}>
+                     <div className="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center border border-gray-600"><i className="fas fa-bars text-gray-400"></i></div>
+                     {isProfileMenuOpen && (
+                            <div className="absolute top-12 right-0 bg-white rounded-xl shadow-xl border border-gray-200 w-56 py-2 z-50 text-gray-800 animate-pop overflow-hidden">
+                                <div className="px-4 py-3 border-b border-gray-100 bg-gray-50">
+                                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">{user?.firstName || 'User'}</p>
+                                </div>
+                                
+                                <button 
+                                    onClick={() => { setCurrentPage('profile'); setIsProfileMenuOpen(false); }} 
+                                    className="w-full text-left px-4 py-3 text-sm font-bold text-gray-700 hover:bg-primary-50 hover:text-primary-600 flex items-center gap-3 transition-colors"
+                                >
+                                    <i className="fas fa-cog text-gray-400"></i> Settings
+                                </button>
+
+                                <button 
+                                    onClick={logout} 
+                                    className="w-full text-left px-4 py-3 text-sm font-bold text-red-600 hover:bg-red-50 flex items-center gap-3 transition-colors border-t border-gray-100"
+                                >
+                                    <i className="fas fa-sign-out-alt"></i> Logout
+                                </button>
+                            </div>
+                       )}
                 </div>
             </div>
         </div>
@@ -137,6 +185,22 @@ export const Layout: React.FC<LayoutProps> = ({
               ))}
           </div>
         </div>
+        
+        {/* Mobile Navigation Bar (Bottom fixed or simple list?) keeping top nav for now but adding mobile overflow handling */}
+        <div className="md:hidden bg-white text-gray-600 shadow-sm border-b border-gray-200 overflow-x-auto scrollbar-hide">
+             <div className="flex gap-2 p-2 min-w-max">
+              {navItems.filter(hasPermission).map(item => (
+                <button
+                  key={item.id}
+                  onClick={() => setCurrentPage(item.id)}
+                  className={`px-4 py-2 rounded-lg font-bold text-xs whitespace-nowrap flex items-center gap-2 transition-all ${currentPage === item.id ? 'bg-primary-50 text-primary-700 border border-primary-200' : 'hover:bg-gray-50 text-gray-500'}`}
+                >
+                  <i className={`fas ${item.icon}`}></i> {item.label}
+                </button>
+              ))}
+             </div>
+        </div>
+
       </header>
 
       <main className="flex-1 container mx-auto px-4 py-6 max-w-7xl">

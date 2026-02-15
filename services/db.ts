@@ -7,7 +7,7 @@ import { firebaseConfig, isCloudConfigured } from './cloudConfig';
 import { initializeApp, FirebaseApp } from 'firebase/app';
 import { 
     getFirestore, collection, addDoc, updateDoc, deleteDoc,
-    doc, onSnapshot, query, where, setDoc, getDocs,
+    doc, onSnapshot, query, where, setDoc, getDocs, or,
     limit, orderBy, Firestore, runTransaction, serverTimestamp
 } from 'firebase/firestore';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged, Auth } from 'firebase/auth';
@@ -112,13 +112,21 @@ class DatabaseService {
   private async setupCloudTunnels(ownerId: string) {
       if (!this.db) return;
       this.clearCloudSync();
+      
       // Regular User Tunnels
       const configs = [
           { coll: COLLS.BUTCHERIES, key: 'butcheries', q: query(collection(this.db, COLLS.BUTCHERIES), where('ownerId', '==', ownerId)) },
           { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
           { coll: COLLS.INVENTORY_LOGS, key: 'inventoryLogs', q: query(collection(this.db, COLLS.INVENTORY_LOGS), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(100)) },
-          { coll: COLLS.SALES, key: 'sales', q: query(collection(this.db, COLLS.SALES), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(150)) }
+          { coll: COLLS.SALES, key: 'sales', q: query(collection(this.db, COLLS.SALES), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(150)) },
+          // CTO FIX: Added message tunnel to receive Broadcasts OR Personal Messages
+          { 
+              coll: COLLS.MESSAGES, 
+              key: 'messages', 
+              q: query(collection(this.db, COLLS.MESSAGES), or(where('userId', '==', ownerId), where('recipientGroup', '==', 'all')), orderBy('timestamp', 'desc'), limit(50)) 
+          }
       ];
+
       configs.forEach(({ key, q }) => {
           const unsub = onSnapshot(q, (snapshot) => {
               this.cache[key] = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
