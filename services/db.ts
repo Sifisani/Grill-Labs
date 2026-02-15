@@ -99,7 +99,7 @@ class DatabaseService {
               if (snap.exists()) {
                   const uData = snap.data() as User;
                   this.updateLocalCache('users', { id: uid, ...uData });
-                  this.setupCloudTunnels(uData.ownerId || uid);
+                  this.setupCloudTunnels(uData.ownerId || uid, uData.role);
               }
           }, (err) => {
               console.warn("Profile Sync Interrupted:", err.message);
@@ -109,23 +109,40 @@ class DatabaseService {
       }
   }
 
-  private async setupCloudTunnels(ownerId: string) {
+  private async setupCloudTunnels(ownerId: string, role: string) {
       if (!this.db) return;
       this.clearCloudSync();
       
-      // Regular User Tunnels
+      const isDev = role === 'developer';
+
+      // Configs tailored for role
       const configs = [
           { coll: COLLS.BUTCHERIES, key: 'butcheries', q: query(collection(this.db, COLLS.BUTCHERIES), where('ownerId', '==', ownerId)) },
           { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
           { coll: COLLS.INVENTORY_LOGS, key: 'inventoryLogs', q: query(collection(this.db, COLLS.INVENTORY_LOGS), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(100)) },
           { coll: COLLS.SALES, key: 'sales', q: query(collection(this.db, COLLS.SALES), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(150)) },
-          // CTO FIX: Added message tunnel to receive Broadcasts OR Personal Messages
-          { 
-              coll: COLLS.MESSAGES, 
-              key: 'messages', 
-              q: query(collection(this.db, COLLS.MESSAGES), or(where('userId', '==', ownerId), where('recipientGroup', '==', 'all')), orderBy('timestamp', 'desc'), limit(50)) 
-          }
       ];
+
+      // Special Message Tunnel
+      // Developers need to see ALL messages to support users.
+      // Users need to see THEIR messages + BROADCASTS.
+      let messageQuery;
+      if (isDev) {
+          messageQuery = query(collection(this.db, COLLS.MESSAGES), orderBy('timestamp', 'desc'), limit(200));
+      } else {
+          messageQuery = query(
+              collection(this.db, COLLS.MESSAGES), 
+              or(where('userId', '==', ownerId), where('recipientGroup', '==', 'all')), 
+              orderBy('timestamp', 'desc'), 
+              limit(50)
+          );
+      }
+
+      configs.push({
+          coll: COLLS.MESSAGES,
+          key: 'messages',
+          q: messageQuery
+      });
 
       configs.forEach(({ key, q }) => {
           const unsub = onSnapshot(q, (snapshot) => {
@@ -594,6 +611,22 @@ class DatabaseService {
       await this.write(COLLS.MESSAGES, msg);
   }
 
+  // Helper for sending direct messages (Chat style)
+  public async sendDirectMessage(toUserId: string, content: string, sender: 'admin' | 'user', senderEmail?: string) {
+      const msg: Message = {
+          id: `msg-${Date.now()}`,
+          sender: sender,
+          userId: toUserId, // Always the ID of the user involved in the support conversation
+          userEmail: senderEmail || 'support',
+          subject: sender === 'admin' ? 'Support Reply' : 'Support Request',
+          content: content,
+          type: 'support_ticket', // We reuse this type for the thread
+          timestamp: new Date().toISOString(),
+          isRead: false
+      };
+      await this.write(COLLS.MESSAGES, msg);
+  }
+
   public subscribe(l: () => void) { this.listeners.push(l); return () => { this.listeners = this.listeners.filter(i => i !== l); }; }
   public notify() { this.listeners.forEach(l => l()); this.saveToStorage(); }
   private saveToStorage() { localStorage.setItem('grill_db', JSON.stringify(this.cache)); }
@@ -603,5 +636,8 @@ class DatabaseService {
   public async sendPasswordReset(email: string) { await this.ensureReady(); if (this.auth) await sendPasswordResetEmail(this.auth, email); return { success: true }; }
   public getUserMessages(uid: string): Message[] { return (this.cache.messages || []).filter((m: any) => m.userId === uid || m.recipientGroup === 'all'); }
   public async markMessageRead(mid: string) { await this.update('messages', mid, { isRead: true }); }
+  
+  // For Admin to see all raw messages to build chat lists
+  public getAllMessagesRaw(): Message[] { return this.cache.messages || []; }
 }
 export const db = new DatabaseService();
