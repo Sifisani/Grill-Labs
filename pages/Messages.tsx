@@ -12,10 +12,14 @@ interface MessagesProps {
 
 export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
   const { user } = useContext(AuthContext);
-  const [activeTab, setActiveTab] = useState<'inbox' | 'support' | 'tickets' | 'broadcast' | 'analytics' | 'diagnostics'>('inbox');
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [activeTab, setActiveTab] = useState<'inbox' | 'sent' | 'support' | 'tickets' | 'broadcast' | 'analytics' | 'diagnostics'>('inbox');
+  
+  // Data Containers
+  const [inboxMessages, setInboxMessages] = useState<Message[]>([]);
+  const [sentMessages, setSentMessages] = useState<Message[]>([]);
   const [adminTickets, setAdminTickets] = useState<Message[]>([]);
   const [catalogLogs, setCatalogLogs] = useState<CatalogLog[]>([]);
+  
   const [expandedMsgId, setExpandedMsgId] = useState<string | null>(null);
   const [toast, setToast] = useState<any>(null);
   
@@ -26,9 +30,17 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
 
   const isAdmin = user?.role === 'developer';
 
+  // Switch default tab based on role when opening
+  useEffect(() => {
+      if (isOpen && user) {
+          if (isAdmin) setActiveTab('tickets');
+          else setActiveTab('inbox');
+          refreshMessages();
+      }
+  }, [isOpen, user?.role]);
+
   useEffect(() => {
     if (user && isOpen) {
-      refreshMessages();
       if (isAdmin) {
           setCatalogLogs(catalogDiagnostics.getLogs());
           const unsubDiag = catalogDiagnostics.subscribe(() => setCatalogLogs(catalogDiagnostics.getLogs()));
@@ -39,9 +51,22 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
 
   const refreshMessages = () => {
     if (user) {
-      // Users see their own messages + broadcasts. Admins see everything relevant to them.
-      const inbox = db.getUserMessages(user.id);
-      setMessages(inbox.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()));
+      const allMyMessages = db.getUserMessages(user.id);
+      
+      // 1. Inbox: Messages NOT sent by me
+      const inbox = allMyMessages.filter(m => {
+          if (isAdmin) return m.sender !== 'admin'; 
+          return m.sender !== 'user'; 
+      }).sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+      // 2. Sent: Messages sent BY me
+      const sent = allMyMessages.filter(m => {
+          if (isAdmin) return m.sender === 'admin';
+          return m.sender === 'user';
+      }).sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
+      setInboxMessages(inbox);
+      setSentMessages(sent);
       
       if (isAdmin) {
           const tickets = db.getAllSupportTickets();
@@ -52,10 +77,9 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
 
   const handleExpand = (msg: Message) => {
     setExpandedMsgId(prev => prev === msg.id ? null : msg.id);
-    if (!msg.isRead) {
+    if (!msg.isRead && activeTab === 'inbox') {
         db.markMessageRead(msg.id);
-        // Optimistic update
-        setMessages(prev => prev.map(m => m.id === msg.id ? { ...m, isRead: true } : m));
+        setInboxMessages(prev => prev.map(m => m.id === msg.id ? { ...m, isRead: true } : m));
     }
   };
 
@@ -81,7 +105,8 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
           setToast({ msg: 'Ticket submitted successfully', type: 'success' });
           setSubject('');
           setContent('');
-          setActiveTab('inbox'); // Switch back to inbox to see it (if we showed sent items there)
+          refreshMessages(); // Update lists immediately
+          setActiveTab('sent'); // Switch to sent to see the new ticket
       } catch (err) {
           setToast({ msg: 'Failed to send ticket', type: 'error' });
       } finally {
@@ -99,6 +124,7 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
           setToast({ msg: 'Broadcast sent to entire userbase', type: 'success' });
           setSubject('');
           setContent('');
+          refreshMessages();
       } catch (err) {
           setToast({ msg: 'Broadcast failed', type: 'error' });
       } finally {
@@ -124,7 +150,6 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
         <div className="flex border-b border-gray-100 bg-white overflow-x-auto scrollbar-hide">
             {isAdmin ? (
                 <>
-                    <TabButton id="inbox" label="Inbox" icon="fa-inbox" active={activeTab} onClick={setActiveTab} />
                     <TabButton id="tickets" label="Tickets" icon="fa-ticket-alt" active={activeTab} onClick={setActiveTab} />
                     <TabButton id="broadcast" label="Broadcast" icon="fa-bullhorn" active={activeTab} onClick={setActiveTab} />
                     <TabButton id="diagnostics" label="Debug" icon="fa-bug" active={activeTab} onClick={setActiveTab} />
@@ -132,6 +157,7 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
             ) : (
                 <>
                     <TabButton id="inbox" label="Inbox" icon="fa-inbox" active={activeTab} onClick={setActiveTab} />
+                    <TabButton id="sent" label="Sent" icon="fa-paper-plane" active={activeTab} onClick={setActiveTab} />
                     <TabButton id="support" label="New Ticket" icon="fa-edit" active={activeTab} onClick={setActiveTab} />
                 </>
             )}
@@ -139,34 +165,34 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
 
         <div className="flex-1 overflow-y-auto bg-gray-50 p-4">
             
-            {/* INBOX VIEW */}
+            {/* USER INBOX */}
             {activeTab === 'inbox' && (
                 <div className="space-y-3">
-                    {messages.length === 0 ? (
+                    {inboxMessages.length === 0 ? (
                         <div className="text-center py-10 opacity-50">
                             <i className="fas fa-inbox text-4xl mb-2 text-gray-300"></i>
-                            <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">No messages received</p>
+                            <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">Inbox is empty</p>
                         </div>
                     ) : (
-                        messages.map(msg => (
-                            <div key={msg.id} onClick={() => handleExpand(msg)} className={`bg-white p-4 rounded-xl shadow-sm border cursor-pointer hover:shadow-md transition-all ${!msg.isRead ? 'border-l-4 border-l-primary-500' : 'border-gray-100'}`}>
-                                <div className="flex justify-between mb-1">
-                                    <div className="flex items-center gap-2">
-                                        {msg.type === 'system_update' && <i className="fas fa-bullhorn text-[10px] text-primary-500"></i>}
-                                        {msg.type === 'support_ticket' && <i className="fas fa-ticket-alt text-[10px] text-blue-500"></i>}
-                                        <h4 className={`text-sm font-bold ${!msg.isRead ? 'text-gray-900' : 'text-gray-600'}`}>{msg.subject}</h4>
-                                    </div>
-                                    <span className="text-[9px] text-gray-400 whitespace-nowrap ml-2">{new Date(msg.timestamp).toLocaleDateString()}</span>
-                                </div>
-                                <div className={`text-xs text-gray-500 overflow-hidden transition-all duration-300 ${expandedMsgId === msg.id ? 'max-h-96 opacity-100 mt-2' : 'max-h-10 opacity-80 line-clamp-1'}`}>
-                                    {msg.content}
-                                    {expandedMsgId === msg.id && msg.sender !== 'system' && msg.userEmail && (
-                                        <div className="mt-3 pt-3 border-t border-gray-100 text-[10px] text-gray-400">
-                                            Sent by: {msg.userEmail}
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
+                        inboxMessages.map(msg => (
+                            <MessageCard key={msg.id} msg={msg} expandedId={expandedMsgId} onExpand={handleExpand} isSent={false} />
+                        ))
+                    )}
+                </div>
+            )}
+
+            {/* USER SENT */}
+            {activeTab === 'sent' && (
+                <div className="space-y-3">
+                    <div className="text-[10px] font-black uppercase text-gray-400 tracking-widest mb-2 px-1">Ticket History</div>
+                    {sentMessages.length === 0 ? (
+                        <div className="text-center py-10 opacity-50">
+                            <i className="fas fa-paper-plane text-4xl mb-2 text-gray-300"></i>
+                            <p className="text-xs font-bold text-gray-400 uppercase tracking-widest">No sent messages</p>
+                        </div>
+                    ) : (
+                        sentMessages.map(msg => (
+                            <MessageCard key={msg.id} msg={msg} expandedId={expandedMsgId} onExpand={handleExpand} isSent={true} />
                         ))
                     )}
                 </div>
@@ -211,53 +237,13 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
                 </div>
             )}
 
-            {/* ADMIN BROADCAST FORM */}
-            {activeTab === 'broadcast' && isAdmin && (
-                <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 animate-[fadeIn_0.3s]">
-                    <div className="flex items-center gap-3 mb-6 p-4 bg-blue-50 rounded-xl border border-blue-100">
-                        <i className="fas fa-bullhorn text-blue-500 text-xl"></i>
-                        <div>
-                            <h3 className="font-black text-blue-900 text-sm">Global Broadcast</h3>
-                            <p className="text-[10px] text-blue-700">This message will be sent to ALL users immediately.</p>
-                        </div>
-                    </div>
-                    
-                    <form onSubmit={handleSendBroadcast} className="space-y-4">
-                        <div>
-                            <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Announcement Title</label>
-                            <input 
-                                required
-                                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 font-bold text-sm text-gray-900 focus:outline-none focus:border-blue-500 transition-colors"
-                                placeholder="e.g. Scheduled Maintenance"
-                                value={subject}
-                                onChange={e => setSubject(e.target.value)}
-                            />
-                        </div>
-                        <div>
-                            <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Body Content</label>
-                            <textarea 
-                                required
-                                rows={6}
-                                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 font-medium text-sm text-gray-900 focus:outline-none focus:border-blue-500 transition-colors resize-none"
-                                placeholder="Write your announcement here..."
-                                value={content}
-                                onChange={e => setContent(e.target.value)}
-                            ></textarea>
-                        </div>
-                        <button 
-                            disabled={isSending}
-                            className="w-full bg-gray-900 text-white font-black py-4 rounded-xl shadow-lg hover:bg-black active:scale-95 transition-all text-xs uppercase tracking-widest flex items-center justify-center gap-2"
-                        >
-                            {isSending ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-rss"></i>}
-                            Transmit Broadcast
-                        </button>
-                    </form>
-                </div>
-            )}
-
             {/* ADMIN TICKETS VIEW */}
             {activeTab === 'tickets' && isAdmin && (
                 <div className="space-y-3">
+                    <div className="flex justify-between items-center px-1 mb-2">
+                        <span className="text-[10px] font-black uppercase text-gray-400 tracking-widest">Incoming Support</span>
+                        <span className="text-[10px] font-bold bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">{adminTickets.length} Pending</span>
+                    </div>
                     {adminTickets.length === 0 ? (
                         <div className="text-center py-10 opacity-50">
                             <i className="fas fa-clipboard-check text-4xl mb-2 text-green-300"></i>
@@ -273,16 +259,79 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
                                 <p className="text-xs text-gray-600 mb-3 leading-relaxed">{msg.content}</p>
                                 <div className="flex justify-between items-center pt-3 border-t border-gray-50">
                                     <div className="flex items-center gap-2">
-                                        <div className="w-5 h-5 rounded-full bg-gray-200 flex items-center justify-center text-[9px] font-bold text-gray-500">
-                                            {msg.userEmail?.charAt(0).toUpperCase()}
+                                        <div className="w-6 h-6 rounded-full bg-gray-200 flex items-center justify-center text-[10px] font-bold text-gray-500 uppercase border border-white shadow-sm">
+                                            {msg.userEmail?.charAt(0) || '?'}
                                         </div>
-                                        <span className="text-[10px] font-bold text-gray-400">{msg.userEmail}</span>
+                                        <div>
+                                            <span className="block text-[10px] font-bold text-gray-700 leading-none">{msg.userEmail}</span>
+                                            <span className="text-[9px] text-gray-400">User ID: {msg.userId?.slice(-6)}</span>
+                                        </div>
                                     </div>
                                     <span className="text-[9px] text-gray-300">{new Date(msg.timestamp).toLocaleString()}</span>
                                 </div>
                             </div>
                         ))
                     )}
+                </div>
+            )}
+
+            {/* ADMIN BROADCAST FORM + HISTORY */}
+            {activeTab === 'broadcast' && isAdmin && (
+                <div className="space-y-8">
+                    <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 animate-[fadeIn_0.3s]">
+                        <div className="flex items-center gap-3 mb-6 p-4 bg-blue-50 rounded-xl border border-blue-100">
+                            <i className="fas fa-bullhorn text-blue-500 text-xl"></i>
+                            <div>
+                                <h3 className="font-black text-blue-900 text-sm">Global Broadcast</h3>
+                                <p className="text-[10px] text-blue-700">This message will be sent to ALL users immediately.</p>
+                            </div>
+                        </div>
+                        
+                        <form onSubmit={handleSendBroadcast} className="space-y-4">
+                            <div>
+                                <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Announcement Title</label>
+                                <input 
+                                    required
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 font-bold text-sm text-gray-900 focus:outline-none focus:border-blue-500 transition-colors"
+                                    placeholder="e.g. Scheduled Maintenance"
+                                    value={subject}
+                                    onChange={e => setSubject(e.target.value)}
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Body Content</label>
+                                <textarea 
+                                    required
+                                    rows={4}
+                                    className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-3 font-medium text-sm text-gray-900 focus:outline-none focus:border-blue-500 transition-colors resize-none"
+                                    placeholder="Write your announcement here..."
+                                    value={content}
+                                    onChange={e => setContent(e.target.value)}
+                                ></textarea>
+                            </div>
+                            <button 
+                                disabled={isSending}
+                                className="w-full bg-gray-900 text-white font-black py-4 rounded-xl shadow-lg hover:bg-black active:scale-95 transition-all text-xs uppercase tracking-widest flex items-center justify-center gap-2"
+                            >
+                                {isSending ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-rss"></i>}
+                                Transmit Broadcast
+                            </button>
+                        </form>
+                    </div>
+
+                    <div className="space-y-3">
+                        <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest px-1">Recent Broadcasts</h4>
+                        {sentMessages.length === 0 && <p className="text-center text-xs text-gray-300 py-4">No broadcast history</p>}
+                        {sentMessages.map(msg => (
+                            <div key={msg.id} className="bg-gray-50 p-4 rounded-xl border border-gray-200 opacity-75">
+                                <div className="flex justify-between items-center mb-1">
+                                    <span className="font-bold text-xs text-gray-700">{msg.subject}</span>
+                                    <span className="text-[9px] text-gray-400">{new Date(msg.timestamp).toLocaleDateString()}</span>
+                                </div>
+                                <p className="text-[10px] text-gray-500 line-clamp-2">{msg.content}</p>
+                            </div>
+                        ))}
+                    </div>
                 </div>
             )}
 
@@ -325,6 +374,35 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
       </div>
     </div>
   );
+};
+
+// Sub-component for individual messages
+const MessageCard = ({ msg, expandedId, onExpand, isSent }: any) => {
+    return (
+        <div onClick={() => onExpand(msg)} className={`bg-white p-4 rounded-xl shadow-sm border cursor-pointer hover:shadow-md transition-all ${!isSent && !msg.isRead ? 'border-l-4 border-l-primary-500' : 'border-gray-100'}`}>
+            <div className="flex justify-between mb-1">
+                <div className="flex items-center gap-2">
+                    {msg.type === 'system_update' && <i className="fas fa-bullhorn text-[10px] text-primary-500"></i>}
+                    {msg.type === 'support_ticket' && <i className="fas fa-ticket-alt text-[10px] text-blue-500"></i>}
+                    <h4 className={`text-sm font-bold ${!isSent && !msg.isRead ? 'text-gray-900' : 'text-gray-600'}`}>{msg.subject}</h4>
+                </div>
+                <span className="text-[9px] text-gray-400 whitespace-nowrap ml-2">{new Date(msg.timestamp).toLocaleDateString()}</span>
+            </div>
+            <div className={`text-xs text-gray-500 overflow-hidden transition-all duration-300 ${expandedId === msg.id ? 'max-h-96 opacity-100 mt-2' : 'max-h-10 opacity-80 line-clamp-1'}`}>
+                {msg.content}
+                {expandedId === msg.id && msg.sender !== 'system' && msg.userEmail && !isSent && (
+                    <div className="mt-3 pt-3 border-t border-gray-100 text-[10px] text-gray-400">
+                        Sender: {msg.userEmail}
+                    </div>
+                )}
+                {isSent && expandedId === msg.id && (
+                    <div className="mt-3 pt-3 border-t border-gray-100 text-[9px] text-gray-400 font-bold uppercase flex items-center gap-2">
+                        <i className="fas fa-check-double text-blue-400"></i> Delivered to Support
+                    </div>
+                )}
+            </div>
+        </div>
+    );
 };
 
 const TabButton = ({ id, label, icon, active, onClick }: any) => (
