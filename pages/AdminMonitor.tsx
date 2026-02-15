@@ -1,18 +1,32 @@
-import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useContext, useRef } from 'react';
 import { db } from '../services/db';
 import { AuthContext } from '../services/AuthContext';
 import { Toast } from '../components/Toast';
-import { Messages } from './Messages'; // Utilizing existing message component for consistency
+import { Messages } from './Messages'; 
+import { marketingService } from '../services/marketing';
 
 export const AdminMonitor: React.FC = () => {
   const { user } = useContext(AuthContext);
   const [stats, setStats] = useState<any>({ totalUsers: 0, activeBusinesses: 0, totalTransactions: 0, systemVersion: '0.0' });
   const [serverLoad, setServerLoad] = useState(0);
+  
+  // Broadcast State
   const [broadcastSubject, setBroadcastSubject] = useState('');
   const [broadcastBody, setBroadcastBody] = useState('');
+  
+  // Marketing Studio State
+  const [adPrompt, setAdPrompt] = useState('A futuristic, glowing holographic interface of a meat inventory system. Data charts rising, stock levels updating in real-time. Clean, high-tech, professional butchery background. 4k resolution, cinematic lighting.');
+  const [adScript, setAdScript] = useState('Transform your butchery today with Grill Labs. Track every gram of stock, manage sales instantly, and watch your profits grow. Proudly engineered by Egrogen Studios to power the next generation of meat businesses. Sign up for the beta now.');
+  const [adAspectRatio, setAdAspectRatio] = useState<'9:16' | '16:9'>('9:16');
+  const [generatedVideo, setGeneratedVideo] = useState<string | null>(null);
+  const [generatedAudio, setGeneratedAudio] = useState<string | null>(null);
+  const [isGeneratingAd, setIsGeneratingAd] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
+
   const [isSending, setIsSending] = useState(false);
   const [toast, setToast] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState<'health' | 'comms' | 'logs'>('health');
+  const [activeTab, setActiveTab] = useState<'health' | 'comms' | 'ads' | 'logs'>('health');
   const [isMessagesOpen, setIsMessagesOpen] = useState(false);
 
   useEffect(() => {
@@ -47,6 +61,43 @@ export const AdminMonitor: React.FC = () => {
           setToast({ msg: 'Broadcast Failed', type: 'error' });
       } finally {
           setIsSending(false);
+      }
+  };
+
+  const handleGenerateAd = async () => {
+      if (!adPrompt || !adScript) {
+          setToast({ msg: 'Please provide both Visual Prompt and Narration Script', type: 'error' });
+          return;
+      }
+
+      setIsGeneratingAd(true);
+      setGeneratedVideo(null);
+      setGeneratedAudio(null);
+
+      try {
+          // Run both generations in parallel for speed
+          const [videoUrl, audioUrl] = await Promise.all([
+              marketingService.generateVideo(adPrompt, adAspectRatio),
+              marketingService.generateNarration(adScript)
+          ]);
+
+          setGeneratedVideo(videoUrl);
+          setGeneratedAudio(audioUrl);
+          setToast({ msg: 'Campaign Assets Generated Successfully', type: 'success' });
+      } catch (err: any) {
+          console.error(err);
+          setToast({ msg: 'Generation Failed: ' + err.message, type: 'error' });
+      } finally {
+          setIsGeneratingAd(false);
+      }
+  };
+
+  const handlePlayPreview = () => {
+      if (videoRef.current && audioRef.current) {
+          videoRef.current.currentTime = 0;
+          audioRef.current.currentTime = 0;
+          videoRef.current.play();
+          audioRef.current.play();
       }
   };
 
@@ -89,10 +140,11 @@ export const AdminMonitor: React.FC = () => {
         </div>
 
         {/* Nav */}
-        <div className="flex gap-4 mb-10">
-            <button onClick={() => setActiveTab('health')} className={`px-6 py-3 rounded border font-bold text-xs uppercase tracking-widest transition-all ${activeTab === 'health' ? 'bg-green-500 text-black border-green-500' : 'bg-gray-900 text-gray-500 border-gray-800 hover:border-gray-600'}`}>System Health</button>
-            <button onClick={() => setActiveTab('comms')} className={`px-6 py-3 rounded border font-bold text-xs uppercase tracking-widest transition-all ${activeTab === 'comms' ? 'bg-blue-500 text-black border-blue-500' : 'bg-gray-900 text-gray-500 border-gray-800 hover:border-gray-600'}`}>Comms Array</button>
-            <button onClick={() => setActiveTab('logs')} className={`px-6 py-3 rounded border font-bold text-xs uppercase tracking-widest transition-all ${activeTab === 'logs' ? 'bg-orange-500 text-black border-orange-500' : 'bg-gray-900 text-gray-500 border-gray-800 hover:border-gray-600'}`}>Crash Logs</button>
+        <div className="flex gap-4 mb-10 overflow-x-auto">
+            <button onClick={() => setActiveTab('health')} className={`px-6 py-3 rounded border font-bold text-xs uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'health' ? 'bg-green-500 text-black border-green-500' : 'bg-gray-900 text-gray-500 border-gray-800 hover:border-gray-600'}`}>System Health</button>
+            <button onClick={() => setActiveTab('comms')} className={`px-6 py-3 rounded border font-bold text-xs uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'comms' ? 'bg-blue-500 text-black border-blue-500' : 'bg-gray-900 text-gray-500 border-gray-800 hover:border-gray-600'}`}>Comms Array</button>
+            <button onClick={() => setActiveTab('ads')} className={`px-6 py-3 rounded border font-bold text-xs uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'ads' ? 'bg-purple-500 text-white border-purple-500' : 'bg-gray-900 text-gray-500 border-gray-800 hover:border-gray-600'}`}>Ad Studio (Veo)</button>
+            <button onClick={() => setActiveTab('logs')} className={`px-6 py-3 rounded border font-bold text-xs uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'logs' ? 'bg-orange-500 text-black border-orange-500' : 'bg-gray-900 text-gray-500 border-gray-800 hover:border-gray-600'}`}>Crash Logs</button>
         </div>
 
         {/* HEALTH TAB */}
@@ -190,6 +242,106 @@ export const AdminMonitor: React.FC = () => {
                     >
                         Open Ticket Console
                     </button>
+                </div>
+            </div>
+        )}
+
+        {/* ADS TAB (NEW) */}
+        {activeTab === 'ads' && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 animate-slide-up">
+                <div className="bg-gray-900 border border-gray-800 p-8 rounded-2xl">
+                    <h3 className="text-purple-500 text-sm font-black uppercase tracking-widest mb-6 flex items-center gap-2">
+                        <i className="fas fa-video"></i>
+                        Campaign Generator
+                        <span className="bg-purple-900 text-purple-300 text-[9px] px-2 py-0.5 rounded">Google Veo + Gemini TTS</span>
+                    </h3>
+                    
+                    <div className="space-y-6">
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 mb-2 uppercase">Visual Directive (Veo Prompt)</label>
+                            <textarea 
+                                value={adPrompt}
+                                onChange={e => setAdPrompt(e.target.value)}
+                                className="w-full bg-black border border-gray-800 p-4 rounded text-white focus:border-purple-500 outline-none h-32 text-sm" 
+                                placeholder="Describe the scene..."
+                            ></textarea>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 mb-2 uppercase">Voiceover Script (Egrogen Focus)</label>
+                            <textarea 
+                                value={adScript}
+                                onChange={e => setAdScript(e.target.value)}
+                                className="w-full bg-black border border-gray-800 p-4 rounded text-white focus:border-purple-500 outline-none h-32 text-sm" 
+                                placeholder="Write the script..."
+                            ></textarea>
+                        </div>
+                        
+                        <div className="flex gap-4">
+                            <button onClick={() => setAdAspectRatio('9:16')} className={`flex-1 py-3 border rounded text-xs font-bold uppercase transition-all ${adAspectRatio === '9:16' ? 'bg-purple-900/50 border-purple-500 text-white' : 'bg-black border-gray-800 text-gray-500'}`}>
+                                <i className="fas fa-mobile-alt mr-2"></i> TikTok (9:16)
+                            </button>
+                            <button onClick={() => setAdAspectRatio('16:9')} className={`flex-1 py-3 border rounded text-xs font-bold uppercase transition-all ${adAspectRatio === '16:9' ? 'bg-purple-900/50 border-purple-500 text-white' : 'bg-black border-gray-800 text-gray-500'}`}>
+                                <i className="fas fa-desktop mr-2"></i> Desktop (16:9)
+                            </button>
+                        </div>
+
+                        <button 
+                            onClick={handleGenerateAd}
+                            disabled={isGeneratingAd}
+                            className="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-4 rounded uppercase tracking-widest text-xs transition-colors shadow-lg shadow-purple-900/50 flex items-center justify-center gap-2"
+                        >
+                            {isGeneratingAd ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-magic"></i>}
+                            {isGeneratingAd ? 'Synthesizing Assets...' : 'Generate Campaign Asset'}
+                        </button>
+                    </div>
+                </div>
+
+                <div className="bg-gray-900 border border-gray-800 p-8 rounded-2xl flex flex-col relative overflow-hidden">
+                    <h3 className="text-gray-500 text-sm font-black uppercase tracking-widest mb-6">Asset Preview</h3>
+                    
+                    {generatedVideo ? (
+                        <div className="flex-1 flex flex-col items-center justify-center space-y-6">
+                            <div className={`relative rounded-xl overflow-hidden border-2 border-gray-700 shadow-2xl ${adAspectRatio === '9:16' ? 'w-[200px] aspect-[9/16]' : 'w-full aspect-video'}`}>
+                                <video ref={videoRef} src={generatedVideo} className="w-full h-full object-cover" loop playsInline />
+                                <audio ref={audioRef} src={generatedAudio || ''} />
+                                
+                                <button 
+                                    onClick={handlePlayPreview}
+                                    className="absolute inset-0 flex items-center justify-center bg-black/50 hover:bg-transparent transition-all group"
+                                >
+                                    <div className="w-16 h-16 rounded-full bg-white/20 backdrop-blur flex items-center justify-center group-hover:scale-110 transition-transform">
+                                        <i className="fas fa-play text-white text-2xl ml-1"></i>
+                                    </div>
+                                </button>
+                            </div>
+
+                            <div className="w-full grid grid-cols-2 gap-4">
+                                <a href={generatedVideo} download="grill_labs_ad.mp4" className="bg-gray-800 text-white py-3 rounded text-center text-xs font-bold uppercase hover:bg-gray-700 transition-colors">
+                                    <i className="fas fa-video mr-2"></i> Download Video
+                                </a>
+                                <a href={generatedAudio || '#'} download="grill_labs_narration.wav" className="bg-gray-800 text-white py-3 rounded text-center text-xs font-bold uppercase hover:bg-gray-700 transition-colors">
+                                    <i className="fas fa-microphone mr-2"></i> Download Audio
+                                </a>
+                            </div>
+                            <p className="text-[10px] text-gray-500 text-center max-w-xs">
+                                Tip: Download both files and combine them in CapCut or Premiere Pro for the final broadcast.
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="flex-1 flex flex-col items-center justify-center text-center opacity-30 border-2 border-dashed border-gray-800 rounded-xl m-4">
+                            {isGeneratingAd ? (
+                                <div className="space-y-4">
+                                    <i className="fas fa-atom fa-spin text-6xl text-purple-500"></i>
+                                    <p className="font-bold text-sm uppercase tracking-widest">Rendering...</p>
+                                </div>
+                            ) : (
+                                <div className="space-y-4">
+                                    <i className="fas fa-film text-6xl"></i>
+                                    <p className="font-bold text-sm uppercase tracking-widest">No assets generated</p>
+                                </div>
+                            )}
+                        </div>
+                    )}
                 </div>
             </div>
         )}
