@@ -321,36 +321,59 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                   </div>
               </div>
               
-              <div className="grid md:grid-cols-2 gap-8 max-w-5xl mx-auto">
-                  <div className="bg-slate-800/30 p-12 rounded-[3rem] border border-white/5 relative group">
+              <div className="grid md:grid-cols-3 gap-6 max-w-7xl mx-auto">
+                  {/* Standard Tier */}
+                  <div className="bg-slate-800/30 p-10 rounded-[3rem] border border-white/5 relative group hover:border-slate-700 transition-all flex flex-col">
                       <h3 className="text-2xl font-black text-white mb-2">Standard</h3>
-                      <p className="text-slate-500 text-sm mb-8 font-medium italic">For single-branch operators</p>
+                      <p className="text-slate-500 text-xs mb-8 font-medium italic">For single-branch operators</p>
                       <div className="flex items-baseline gap-2 mb-10">
                           <span className="text-5xl font-black text-white">R185</span>
                           <span className="text-slate-500 font-bold">/month</span>
                       </div>
-                      <ul className="space-y-4 mb-12 text-slate-300 font-medium">
+                      <ul className="space-y-4 mb-12 text-slate-300 font-medium text-sm flex-1">
                           <li><i className="fas fa-check text-primary-500 mr-3"></i> Single Branch Setup</li>
                           <li><i className="fas fa-check text-primary-500 mr-3"></i> Unlimited Transactions</li>
                           <li><i className="fas fa-check text-primary-500 mr-3"></i> 3 Staff Accounts</li>
                       </ul>
-                      <button onClick={() => { setShowSignupModal(true); setStep(1); }} className="w-full py-5 bg-white text-slate-950 rounded-2xl font-black hover:bg-slate-200 transition-colors">START FOR FREE NOW</button>
+                      <button onClick={() => { setShowSignupModal(true); setStep(1); }} className="w-full py-5 bg-white text-slate-950 rounded-2xl font-black hover:bg-slate-200 transition-colors text-xs uppercase tracking-widest">START FOR FREE</button>
+                  </div>
+
+                  {/* Growth Tier (New Bridge) */}
+                  <div className="bg-slate-800/80 p-10 rounded-[3rem] border border-blue-500/30 relative group shadow-2xl transform md:-translate-y-4 z-10 flex flex-col">
+                      <div className="absolute top-0 inset-x-0 h-1.5 bg-blue-500"></div>
+                      <div className="absolute top-6 right-6 bg-blue-500/20 text-blue-400 px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest">Popular</div>
+                      
+                      <h3 className="text-2xl font-black text-white mb-2">Growth</h3>
+                      <p className="text-blue-400 text-xs mb-8 font-medium italic">For expanding businesses</p>
+                      <div className="flex items-baseline gap-2 mb-10">
+                          <span className="text-5xl font-black text-white">R255</span>
+                          <span className="text-slate-400 font-bold">/month</span>
+                      </div>
+                      <ul className="space-y-4 mb-12 text-white font-medium text-sm flex-1">
+                          <li><i className="fas fa-check text-blue-500 mr-3"></i> <span className="font-bold text-blue-400">Up to 3 Branches</span></li>
+                          <li><i className="fas fa-check text-blue-500 mr-3"></i> Advanced Reporting</li>
+                          <li><i className="fas fa-check text-blue-500 mr-3"></i> 10 Staff Accounts</li>
+                          <li><i className="fas fa-check text-blue-500 mr-3"></i> Priority Support</li>
+                      </ul>
+                      <button onClick={() => { setShowSignupModal(true); setStep(1); }} className="w-full py-5 bg-blue-600 text-white rounded-2xl font-black hover:bg-blue-500 transition-colors text-xs uppercase tracking-widest shadow-lg shadow-blue-900/50">UPGRADE TO GROWTH</button>
                   </div>
                   
-                  <div className="bg-gradient-to-br from-primary-600 to-orange-700 p-12 rounded-[3rem] relative shadow-2xl transform hover:scale-[1.02] transition-transform">
-                      <div className="absolute top-8 right-8 bg-white/20 px-4 py-1 rounded-full text-[10px] font-black text-white uppercase tracking-widest">Recommended</div>
+                  {/* Enterprise Tier */}
+                  <div className="bg-gradient-to-br from-primary-600 to-orange-700 p-10 rounded-[3rem] relative shadow-2xl transform hover:scale-[1.02] transition-transform flex flex-col">
+                      <div className="absolute top-6 right-6 bg-white/20 px-3 py-1 rounded-full text-[9px] font-black text-white uppercase tracking-widest">Ultimate</div>
                       <h3 className="text-2xl font-black text-white mb-2">Enterprise</h3>
-                      <p className="text-white/60 text-sm mb-8 font-medium italic">For meat empires & franchises</p>
+                      <p className="text-white/60 text-xs mb-8 font-medium italic">For meat empires & franchises</p>
                       <div className="flex items-baseline gap-2 mb-10">
                           <span className="text-5xl font-black text-white">R540</span>
                           <span className="text-white/60 font-bold">/month</span>
                       </div>
-                      <ul className="space-y-4 mb-12 text-white font-medium">
+                      <ul className="space-y-4 mb-12 text-white font-medium text-sm flex-1">
                           <li><i className="fas fa-check text-white mr-3"></i> Unlimited Branches</li>
                           <li><i className="fas fa-check text-white mr-3"></i> Advanced AVCO/FIFO Engine</li>
                           <li><i className="fas fa-check text-white mr-3"></i> Unlimited Staff Accounts</li>
+                          <li><i className="fas fa-check text-white mr-3"></i> API Access</li>
                       </ul>
-                      <button onClick={() => { setShowSignupModal(true); setStep(1); }} className="w-full py-5 bg-slate-950 text-white rounded-2xl font-black hover:bg-black transition-colors shadow-xl">ACTIVATE ENTERPRISE FREE</button>
+                      <button onClick={() => { setShowSignupModal(true); setStep(1); }} className="w-full py-5 bg-slate-950 text-white rounded-2xl font-black hover:bg-black transition-colors shadow-xl text-xs uppercase tracking-widest">GO UNLIMITED</button>
                   </div>
               </div>
           </div>
