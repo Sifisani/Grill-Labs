@@ -2,11 +2,15 @@ import { GoogleGenAI } from "@google/genai";
 
 // We use a dedicated class for Marketing AI to keep the main DB logic clean
 class MarketingService {
-    private ai: GoogleGenAI;
+    // We do not instantiate in constructor to prevent startup crashes if key is missing.
+    // Initialization happens just-in-time.
 
-    constructor() {
-        // Initialize with the environment API Key
-        this.ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    private getClient(): GoogleGenAI {
+        const key = process.env.API_KEY;
+        if (!key || key.length < 5) {
+            throw new Error("API Configuration Missing: Please set process.env.API_KEY");
+        }
+        return new GoogleGenAI({ apiKey: key });
     }
 
     /**
@@ -15,9 +19,10 @@ class MarketingService {
     public async generateVideo(prompt: string, aspectRatio: '9:16' | '16:9' = '9:16'): Promise<string> {
         try {
             console.log("Starting Veo Generation...");
+            const ai = this.getClient();
             
             // 1. Initiate the generation operation
-            let operation = await this.ai.models.generateVideos({
+            let operation = await ai.models.generateVideos({
                 model: 'veo-3.1-fast-generate-preview',
                 prompt: prompt,
                 config: {
@@ -31,7 +36,7 @@ class MarketingService {
             console.log("Polling for video completion...");
             while (!operation.done) {
                 await new Promise(resolve => setTimeout(resolve, 5000)); // Wait 5 seconds
-                operation = await this.ai.operations.getVideosOperation({ operation: operation });
+                operation = await ai.operations.getVideosOperation({ operation: operation });
                 console.log("Status:", operation.metadata?.state);
             }
 
@@ -53,7 +58,9 @@ class MarketingService {
      */
     public async generateNarration(script: string): Promise<string> {
         try {
-            const response = await this.ai.models.generateContent({
+            const ai = this.getClient();
+            
+            const response = await ai.models.generateContent({
                 model: "gemini-2.5-flash-preview-tts",
                 contents: [{ parts: [{ text: script }] }],
                 config: {
