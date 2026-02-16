@@ -44,6 +44,21 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
+    // 1. Subscribe to DB changes first to ensure we catch updates
+    const unsubscribe = db.subscribe(() => {
+      const currentUser = db.getCurrentUser();
+      if (currentUser) {
+        setUser(currentUser);
+      } else if (!db.isSynced && user) {
+         // If sync is lost and user was logged in, verify if we should logout
+         // NOTE: db.isSynced might be false for local demo users, so we check token existence
+         if (!localStorage.getItem('token')) {
+            setUser(null);
+            setToken(null);
+         }
+      }
+    });
+
     const initApp = async () => {
       try {
         await db.init();
@@ -51,32 +66,30 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         console.error("[CTO Diagnostic] DB Initialization Failed. Falling back to localized session.", err);
       }
 
-      const unsubscribe = db.subscribe(() => {
-        const currentUser = db.getCurrentUser();
-        if (currentUser) {
-          setUser(currentUser);
-        } else if (!db.isSynced && user) {
-           setUser(null);
-           setToken(null);
-        }
-      });
-
-      const storedToken = localStorage.getItem('token');
-      if (storedToken) {
-        const verifiedUser = db.verifyToken(storedToken);
-        if (verifiedUser) {
-          setToken(storedToken);
-          setUser(verifiedUser);
-        } else {
-          setToken(storedToken);
-        }
+      // Check for existing token only if user isn't already set
+      if (!user) {
+          const storedToken = localStorage.getItem('token');
+          if (storedToken) {
+            const verifiedUser = db.verifyToken(storedToken);
+            if (verifiedUser) {
+              setToken(storedToken);
+              setUser(verifiedUser);
+            } else {
+              // Invalid token found, clear it
+              setToken(null);
+              localStorage.removeItem('token');
+            }
+          }
       }
       
       setIsLoading(false);
-      return unsubscribe;
     };
 
     initApp();
+
+    return () => {
+        unsubscribe();
+    };
   }, [user]);
 
   const login = async (email: string, pass: string) => {
@@ -107,8 +120,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
      await db.completeBusinessSetup(bizId, data);
   };
 
-  const logout = () => {
-    db.logout();
+  const logout = async () => {
+    await db.logout(); // Ensure DB cleanup (and local storage removal) happens first
     setToken(null);
     setUser(null);
   };

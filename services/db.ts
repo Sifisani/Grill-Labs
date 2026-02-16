@@ -542,11 +542,16 @@ class DatabaseService {
   }
 
   public async logout() { 
+      // 1. Clear Local Persistence immediately
+      localStorage.removeItem('token'); 
+      this.currentUid = null; 
+
+      // 2. Attempt Cloud Signout
       if (this.useCloud && this.auth) {
           try { await signOut(this.auth); } catch(e) {}
       }
-      this.currentUid = null; 
-      localStorage.removeItem('token'); 
+      
+      // 3. Notify app
       this.notify(); 
   }
 
