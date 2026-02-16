@@ -13,9 +13,14 @@ export const AdminMonitor: React.FC = () => {
   const [broadcastSubject, setBroadcastSubject] = useState('');
   const [broadcastBody, setBroadcastBody] = useState('');
   
+  // Campaign Generator State
+  const [campaignFeature, setCampaignFeature] = useState('pos');
+  const [campaignTone, setCampaignTone] = useState('professional');
+  const [generatedCampaign, setGeneratedCampaign] = useState<any>(null);
+
   const [isSending, setIsSending] = useState(false);
   const [toast, setToast] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState<'health' | 'comms' | 'logs'>('health');
+  const [activeTab, setActiveTab] = useState<'health' | 'comms' | 'campaigns' | 'logs'>('health');
   const [isMessagesOpen, setIsMessagesOpen] = useState(false);
 
   useEffect(() => {
@@ -51,6 +56,49 @@ export const AdminMonitor: React.FC = () => {
       } finally {
           setIsSending(false);
       }
+  };
+
+  const generateCampaign = () => {
+      const featureMap: any = {
+          pos: {
+              name: 'Speed Point of Sale',
+              action: 'processing a transaction with the weight scale modal',
+              benefit: 'Process sales in seconds, not minutes.'
+          },
+          inventory: {
+              name: 'Live Inventory Tracking',
+              action: 'updating stock levels and seeing the bar charts animate',
+              benefit: 'Never run out of T-Bone steaks again.'
+          },
+          analytics: {
+              name: 'Profit Intelligence',
+              action: 'viewing the Sales History pie charts and graphs',
+              benefit: 'Know your exact profit margin on every cut.'
+          }
+      };
+
+      const selected = featureMap[campaignFeature];
+
+      const script = `(0:00) [Intro] "Stop guessing. Start growing."
+(0:05) [Screen Record] "This is Grill Labs by Egrogen Studios. Watch how fast we handle ${selected.name}."
+(0:10) [Screen Record] "Here we are ${selected.action}. One click, done."
+(0:15) [Screen Record] "${selected.benefit} Built specifically for Eswatini butcheries."
+(0:20) [Outro] "Grill Labs. The operating system for modern meat. Sign up today."`;
+
+      const veoPrompt = `Cinematic, high-tech commercial shot. 
+Subject: A futuristic, glowing holographic interface of a meat inventory system (${selected.name}) floating in a clean, modern high-end butchery.
+Lighting: Cyberpunk orange and blue neon accents. 
+Style: Photorealistic 8k, Unreal Engine 5 render.
+Motion: Slow camera pan around the floating data charts.
+Brand overlay: "Egrogen Studios" text glowing in the corner.`;
+
+      const shotList = `1. [APP] Open ${campaignFeature.toUpperCase()} page.
+2. [APP] Perform: ${selected.action}.
+3. [APP] Ensure mouse movements are smooth.
+4. [APP] Pause for 2 seconds on the "Success" or "Result" screen.`;
+
+      setGeneratedCampaign({ script, veoPrompt, shotList });
+      setToast({ msg: 'Campaign Assets Generated', type: 'success' });
   };
 
   if (user?.role !== 'developer') {
@@ -95,6 +143,7 @@ export const AdminMonitor: React.FC = () => {
         <div className="flex gap-4 mb-10 overflow-x-auto">
             <button onClick={() => setActiveTab('health')} className={`px-6 py-3 rounded border font-bold text-xs uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'health' ? 'bg-green-500 text-black border-green-500' : 'bg-gray-900 text-gray-500 border-gray-800 hover:border-gray-600'}`}>System Health</button>
             <button onClick={() => setActiveTab('comms')} className={`px-6 py-3 rounded border font-bold text-xs uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'comms' ? 'bg-blue-500 text-black border-blue-500' : 'bg-gray-900 text-gray-500 border-gray-800 hover:border-gray-600'}`}>Comms Array</button>
+            <button onClick={() => setActiveTab('campaigns')} className={`px-6 py-3 rounded border font-bold text-xs uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'campaigns' ? 'bg-purple-500 text-white border-purple-500' : 'bg-gray-900 text-gray-500 border-gray-800 hover:border-gray-600'}`}>Campaign Gen</button>
             <button onClick={() => setActiveTab('logs')} className={`px-6 py-3 rounded border font-bold text-xs uppercase tracking-widest transition-all whitespace-nowrap ${activeTab === 'logs' ? 'bg-orange-500 text-black border-orange-500' : 'bg-gray-900 text-gray-500 border-gray-800 hover:border-gray-600'}`}>Crash Logs</button>
         </div>
 
@@ -194,6 +243,81 @@ export const AdminMonitor: React.FC = () => {
                         Open Ticket Console
                     </button>
                 </div>
+            </div>
+        )}
+
+        {/* CAMPAIGNS TAB (NEW - FREE MODE) */}
+        {activeTab === 'campaigns' && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 animate-slide-up">
+                <div className="bg-gray-900 border border-gray-800 p-8 rounded-2xl">
+                    <h3 className="text-purple-500 text-sm font-black uppercase tracking-widest mb-6"><i className="fas fa-pen-nib mr-2"></i>Prompt Engineer</h3>
+                    <div className="space-y-6">
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 mb-2 uppercase">Feature to Highlight</label>
+                            <select 
+                                value={campaignFeature} 
+                                onChange={e => setCampaignFeature(e.target.value)}
+                                className="w-full bg-black border border-gray-800 p-4 rounded text-white focus:border-purple-500 outline-none"
+                            >
+                                <option value="pos">Point of Sale (Speed)</option>
+                                <option value="inventory">Inventory Management (Accuracy)</option>
+                                <option value="analytics">Analytics (Profit)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-500 mb-2 uppercase">Ad Tone</label>
+                            <select 
+                                value={campaignTone} 
+                                onChange={e => setCampaignTone(e.target.value)}
+                                className="w-full bg-black border border-gray-800 p-4 rounded text-white focus:border-purple-500 outline-none"
+                            >
+                                <option value="professional">Professional & Clean</option>
+                                <option value="hype">High Energy / Hype</option>
+                                <option value="tech">Futuristic / High Tech</option>
+                            </select>
+                        </div>
+                        <button 
+                            onClick={generateCampaign}
+                            className="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold py-4 rounded uppercase tracking-widest text-xs transition-colors shadow-lg shadow-purple-900/50"
+                        >
+                            Generate Campaign Assets
+                        </button>
+                    </div>
+                </div>
+
+                {generatedCampaign ? (
+                    <div className="bg-gray-900 border border-gray-800 p-8 rounded-2xl space-y-6 overflow-y-auto max-h-[600px]">
+                        <div>
+                            <h4 className="text-white font-bold text-sm mb-2 border-b border-gray-800 pb-2">1. AI Video Prompt (Intro/Outro)</h4>
+                            <p className="text-xs text-purple-300 font-mono bg-black p-4 rounded border border-purple-500/30 whitespace-pre-wrap">
+                                {generatedCampaign.veoPrompt}
+                            </p>
+                            <p className="text-[10px] text-gray-500 mt-1">Copy into: Google Veo, RunwayML, or Midjourney.</p>
+                        </div>
+
+                        <div>
+                            <h4 className="text-white font-bold text-sm mb-2 border-b border-gray-800 pb-2">2. Voiceover Script (Synced)</h4>
+                            <p className="text-xs text-green-300 font-mono bg-black p-4 rounded border border-green-500/30 whitespace-pre-wrap">
+                                {generatedCampaign.script}
+                            </p>
+                            <p className="text-[10px] text-gray-500 mt-1">Record this yourself or use ElevenLabs.</p>
+                        </div>
+
+                        <div>
+                            <h4 className="text-white font-bold text-sm mb-2 border-b border-gray-800 pb-2">3. Screen Recording Shot List</h4>
+                            <p className="text-xs text-blue-300 font-mono bg-black p-4 rounded border border-blue-500/30 whitespace-pre-wrap">
+                                {generatedCampaign.shotList}
+                            </p>
+                            <p className="text-[10px] text-gray-500 mt-1">Use OBS Studio to record these exact steps.</p>
+                        </div>
+                    </div>
+                ) : (
+                    <div className="bg-gray-900 border border-gray-800 p-8 rounded-2xl flex flex-col items-center justify-center text-center opacity-50">
+                        <i className="fas fa-magic text-4xl mb-4"></i>
+                        <p className="font-bold text-sm">Assets Pending</p>
+                        <p className="text-xs">Configure and generate to see your marketing plan.</p>
+                    </div>
+                )}
             </div>
         )}
         
