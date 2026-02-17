@@ -96,14 +96,13 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   }
 }
 
-// PWA Service Worker Registration
+// ROLLBACK PWA: Unregister existing service workers to clear cache
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').then(registration => {
-      console.log('Grill Labs PWA registered:', registration.scope);
-    }, err => {
-      console.log('PWA registration failed:', err);
-    });
+  navigator.serviceWorker.getRegistrations().then(function(registrations) {
+    for(let registration of registrations) {
+      registration.unregister();
+      console.log('PWA Service Worker unregistered to fix cache issues.');
+    }
   });
 }
 
