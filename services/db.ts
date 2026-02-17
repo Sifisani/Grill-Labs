@@ -635,7 +635,21 @@ class DatabaseService {
   public subscribe(l: () => void) { this.listeners.push(l); return () => { this.listeners = this.listeners.filter(i => i !== l); }; }
   public notify() { this.listeners.forEach(l => l()); this.saveToStorage(); }
   private saveToStorage() { localStorage.setItem('grill_db', JSON.stringify(this.cache)); }
-  private loadFromStorage() { const d = localStorage.getItem('grill_db'); if (d) this.cache = JSON.parse(d); }
+  
+  // FIX: Added try-catch to prevent app crash if localStorage is corrupted
+  private loadFromStorage() { 
+      const d = localStorage.getItem('grill_db'); 
+      if (d) {
+          try {
+             this.cache = JSON.parse(d); 
+          } catch (e) {
+             console.error("Local Storage corrupted. Resetting cache.", e);
+             this.cache = { users: [], businesses: [], butcheries: [], inventory: [], inventoryLogs: [], sales: [], activity: [], messages: [], masterCatalog: [], catalogVersion: 1 };
+             localStorage.removeItem('grill_db');
+          }
+      }
+  }
+
   private clearCloudSync() { this.cloudUnsubscribers.forEach(u => u()); this.cloudUnsubscribers = []; }
   public verifyToken(t: string) { try { const uid = atob(t); return this.cache.users.find((u: any) => u.id === uid) || null; } catch { return null; } }
   public async sendPasswordReset(email: string) { await this.ensureReady(); if (this.auth) await sendPasswordResetEmail(this.auth, email); return { success: true }; }
