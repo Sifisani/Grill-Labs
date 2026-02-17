@@ -12,7 +12,7 @@
 // Helper to check for Environment Variables (Vite or Standard)
 const getEnv = (keys: string[], fallback: string) => {
   try {
-    // Check Vite (import.meta.env)
+    // 1. Check Vite (import.meta.env) - This is the standard for Vite apps
     // @ts-ignore
     if (typeof import.meta !== 'undefined' && import.meta.env) {
       for (const key of keys) {
@@ -21,7 +21,8 @@ const getEnv = (keys: string[], fallback: string) => {
       }
     }
     
-    // Check standard process.env (Vercel/Node)
+    // 2. Check standard process.env (Vercel/Node)
+    // We strictly check typeof process to avoid "ReferenceError: process is not defined" in browsers
     // @ts-ignore
     if (typeof process !== 'undefined' && process && process.env) {
       for (const key of keys) {
