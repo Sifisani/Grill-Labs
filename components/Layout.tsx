@@ -27,8 +27,18 @@ export const Layout: React.FC<LayoutProps> = ({
   const [isSynced, setIsSynced] = useState(false);
   const [isCloudActive, setIsCloudActive] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  
+  // PWA Install State
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
 
   useEffect(() => {
+    // Listen for PWA install event
+    const handler = (e: any) => {
+        e.preventDefault();
+        setInstallPrompt(e);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    
     if (user) {
       const loadData = () => {
           const list = db.getAllButcheriesForUser(user);
@@ -52,9 +62,24 @@ export const Layout: React.FC<LayoutProps> = ({
 
       loadData();
       const unsub = db.subscribe(loadData);
-      return unsub;
+      return () => {
+          unsub();
+          window.removeEventListener('beforeinstallprompt', handler);
+      };
     }
+    
+    return () => window.removeEventListener('beforeinstallprompt', handler);
   }, [user?.id, selectedButcheryId]);
+
+  const handleInstallClick = () => {
+      if (!installPrompt) return;
+      installPrompt.prompt();
+      installPrompt.userChoice.then((choiceResult: any) => {
+          if (choiceResult.outcome === 'accepted') {
+              setInstallPrompt(null);
+          }
+      });
+  };
 
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', permission: 'analytics_view', icon: 'fa-chart-line' },
@@ -126,6 +151,15 @@ export const Layout: React.FC<LayoutProps> = ({
                                     <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Account Actions</p>
                                 </div>
                                 
+                                {installPrompt && (
+                                    <button 
+                                        onClick={() => { handleInstallClick(); setIsProfileMenuOpen(false); }}
+                                        className="w-full text-left px-4 py-3 text-sm font-bold text-green-600 hover:bg-green-50 flex items-center gap-3 transition-colors"
+                                    >
+                                        <i className="fas fa-download"></i> Install App
+                                    </button>
+                                )}
+
                                 <button 
                                     onClick={() => { setCurrentPage('profile'); setIsProfileMenuOpen(false); }} 
                                     className="w-full text-left px-4 py-3 text-sm font-bold text-gray-700 hover:bg-primary-50 hover:text-primary-600 flex items-center gap-3 transition-colors"
@@ -153,6 +187,15 @@ export const Layout: React.FC<LayoutProps> = ({
                                     <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">{user?.firstName || 'User'}</p>
                                 </div>
                                 
+                                {installPrompt && (
+                                    <button 
+                                        onClick={() => { handleInstallClick(); setIsProfileMenuOpen(false); }}
+                                        className="w-full text-left px-4 py-3 text-sm font-bold text-green-600 hover:bg-green-50 flex items-center gap-3 transition-colors"
+                                    >
+                                        <i className="fas fa-download"></i> Install App
+                                    </button>
+                                )}
+
                                 <button 
                                     onClick={() => { setCurrentPage('profile'); setIsProfileMenuOpen(false); }} 
                                     className="w-full text-left px-4 py-3 text-sm font-bold text-gray-700 hover:bg-primary-50 hover:text-primary-600 flex items-center gap-3 transition-colors"
