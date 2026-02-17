@@ -167,7 +167,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
                         Launch My Butchery <i className="fas fa-rocket text-primary-600"></i>
                     </button>
                     <button onClick={() => onNavigate('login')} className="bg-slate-900 text-white border border-slate-800 font-black py-5 px-10 rounded-2xl text-lg hover:bg-slate-800 transition-all flex items-center justify-center gap-3">
-                        Watch Demo <i className="fas fa-play text-xs text-primary-500"></i>
+                        Try Demo <i className="fas fa-laptop text-xs text-primary-500"></i>
                     </button>
                   </div>
               </div>
