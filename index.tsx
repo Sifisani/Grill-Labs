@@ -41,7 +41,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
           alignItems: 'center', 
           justifyContent: 'center', 
           background: '#0f172a',
-          color: 'white',
+          color: 'white', 
           fontFamily: 'sans-serif',
           padding: '20px'
         }}>
@@ -94,6 +94,17 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     }
     return this.props.children;
   }
+}
+
+// PWA Service Worker Registration
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').then(registration => {
+      console.log('Grill Labs PWA registered:', registration.scope);
+    }, err => {
+      console.log('PWA registration failed:', err);
+    });
+  });
 }
 
 const rootElement = document.getElementById('root');
