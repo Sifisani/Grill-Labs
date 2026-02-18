@@ -34,8 +34,11 @@ export const Layout: React.FC<LayoutProps> = ({
   useEffect(() => {
     // Listen for PWA install event
     const handler = (e: any) => {
+        // Prevent Chrome 67 and earlier from automatically showing the prompt
         e.preventDefault();
+        // Stash the event so it can be triggered later.
         setInstallPrompt(e);
+        console.log("PWA Install Prompt Captured");
     };
     window.addEventListener('beforeinstallprompt', handler);
     
@@ -71,14 +74,18 @@ export const Layout: React.FC<LayoutProps> = ({
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, [user?.id, selectedButcheryId]);
 
-  const handleInstallClick = () => {
+  const handleInstallClick = async () => {
       if (!installPrompt) return;
+      // Show the install prompt
       installPrompt.prompt();
-      installPrompt.userChoice.then((choiceResult: any) => {
-          if (choiceResult.outcome === 'accepted') {
-              setInstallPrompt(null);
-          }
-      });
+      // Wait for the user to respond to the prompt
+      const choiceResult = await installPrompt.userChoice;
+      if (choiceResult.outcome === 'accepted') {
+          console.log('User accepted the install prompt');
+          setInstallPrompt(null); // Hide button after install
+      } else {
+          console.log('User dismissed the install prompt');
+      }
   };
 
   const navItems = [
@@ -108,6 +115,16 @@ export const Layout: React.FC<LayoutProps> = ({
             </div>
 
             <div className="flex items-center gap-4">
+                
+                {/* PWA Install Button (Desktop) */}
+                {installPrompt && (
+                    <button
+                        onClick={handleInstallClick}
+                        className="hidden md:flex bg-primary-600 text-white px-4 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-primary-500 transition-colors items-center gap-2 animate-pulse shadow-glow-orange"
+                    >
+                        <i className="fas fa-download"></i> Install App
+                    </button>
+                )}
                 
                 {/* Message Notification (Visible on Mobile & Desktop) */}
                 <button 
@@ -150,15 +167,6 @@ export const Layout: React.FC<LayoutProps> = ({
                                 <div className="px-4 py-3 border-b border-gray-100 bg-gray-50">
                                     <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Account Actions</p>
                                 </div>
-                                
-                                {installPrompt && (
-                                    <button 
-                                        onClick={() => { handleInstallClick(); setIsProfileMenuOpen(false); }}
-                                        className="w-full text-left px-4 py-3 text-sm font-bold text-green-600 hover:bg-green-50 flex items-center gap-3 transition-colors"
-                                    >
-                                        <i className="fas fa-download"></i> Install App
-                                    </button>
-                                )}
 
                                 <button 
                                     onClick={() => { setCurrentPage('profile'); setIsProfileMenuOpen(false); }} 
@@ -190,7 +198,7 @@ export const Layout: React.FC<LayoutProps> = ({
                                 {installPrompt && (
                                     <button 
                                         onClick={() => { handleInstallClick(); setIsProfileMenuOpen(false); }}
-                                        className="w-full text-left px-4 py-3 text-sm font-bold text-green-600 hover:bg-green-50 flex items-center gap-3 transition-colors"
+                                        className="w-full text-left px-4 py-3 text-sm font-bold text-green-600 hover:bg-green-50 flex items-center gap-3 transition-colors bg-green-50/50"
                                     >
                                         <i className="fas fa-download"></i> Install App
                                     </button>
@@ -229,7 +237,7 @@ export const Layout: React.FC<LayoutProps> = ({
           </div>
         </div>
         
-        {/* Mobile Navigation Bar (Bottom fixed or simple list?) keeping top nav for now but adding mobile overflow handling */}
+        {/* Mobile Navigation Bar */}
         <div className="md:hidden bg-white text-gray-600 shadow-sm border-b border-gray-200 overflow-x-auto scrollbar-hide">
              <div className="flex gap-2 p-2 min-w-max">
               {navItems.filter(hasPermission).map(item => (
@@ -249,6 +257,17 @@ export const Layout: React.FC<LayoutProps> = ({
       <main className="flex-1 container mx-auto px-4 py-6 max-w-7xl">
           {children}
       </main>
+      
+      {/* Mobile Floating Install Button (FAB) */}
+      {installPrompt && (
+          <button 
+            onClick={handleInstallClick}
+            className="md:hidden fixed bottom-6 right-6 z-50 bg-primary-600 text-white w-14 h-14 rounded-full shadow-glow-orange flex items-center justify-center animate-bounce"
+            title="Install App"
+          >
+              <i className="fas fa-download text-xl"></i>
+          </button>
+      )}
       
       <Messages isOpen={isMessagesOpen} onClose={() => setIsMessagesOpen(false)} />
     </div>
