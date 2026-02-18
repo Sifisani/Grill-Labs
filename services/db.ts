@@ -652,11 +652,25 @@ class DatabaseService {
 
   private clearCloudSync() { this.cloudUnsubscribers.forEach(u => u()); this.cloudUnsubscribers = []; }
   public verifyToken(t: string) { try { const uid = atob(t); return this.cache.users.find((u: any) => u.id === uid) || null; } catch { return null; } }
-  public async sendPasswordReset(email: string) { await this.ensureReady(); if (this.auth) await sendPasswordResetEmail(this.auth, email); return { success: true }; }
   public getUserMessages(uid: string): Message[] { return (this.cache.messages || []).filter((m: any) => m.userId === uid || m.recipientGroup === 'all'); }
   public async markMessageRead(mid: string) { await this.update('messages', mid, { isRead: true }); }
   
   // For Admin to see all raw messages to build chat lists
   public getAllMessagesRaw(): Message[] { return this.cache.messages || []; }
+  
+  // CTO UPDATE: Fix for Firebase Dynamic Links Deprecation
+  // We explicitly configure the actionCodeSettings to use the current origin
+  public async sendPasswordReset(email: string) { 
+      await this.ensureReady(); 
+      if (this.auth) {
+          const actionCodeSettings = {
+            // Redirect back to our PWA login page after password reset
+            url: window.location.origin + '/login',
+            handleCodeInApp: true
+          };
+          await sendPasswordResetEmail(this.auth, email, actionCodeSettings); 
+      }
+      return { success: true }; 
+  }
 }
 export const db = new DatabaseService();
