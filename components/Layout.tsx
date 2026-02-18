@@ -4,6 +4,7 @@ import { db } from '../services/db';
 import { Butchery, Permission } from '../types';
 import { Logo } from './Logo';
 import { Messages } from '../pages/Messages';
+import { HelpCenter } from './HelpCenter';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -23,6 +24,7 @@ export const Layout: React.FC<LayoutProps> = ({
   const { user, logout } = useContext(AuthContext);
   const [butcheries, setButcheries] = useState<Butchery[]>([]);
   const [isMessagesOpen, setIsMessagesOpen] = useState(false);
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isSynced, setIsSynced] = useState(false);
   const [isCloudActive, setIsCloudActive] = useState(false);
@@ -126,6 +128,15 @@ export const Layout: React.FC<LayoutProps> = ({
                     </button>
                 )}
                 
+                {/* Help Center Trigger - The Context Beacon */}
+                <button 
+                  onClick={() => setIsHelpOpen(true)}
+                  className="w-10 h-10 rounded-full bg-gray-800 hover:bg-gray-700 border border-gray-700 flex items-center justify-center transition-colors group"
+                  title="Operator Manual"
+                >
+                  <i className="fas fa-book text-gray-400 group-hover:text-white transition-colors"></i>
+                </button>
+
                 {/* Message Notification (Visible on Mobile & Desktop) */}
                 <button 
                   onClick={() => setIsMessagesOpen(true)}
@@ -270,6 +281,7 @@ export const Layout: React.FC<LayoutProps> = ({
       )}
       
       <Messages isOpen={isMessagesOpen} onClose={() => setIsMessagesOpen(false)} />
+      <HelpCenter isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
     </div>
   );
 };
