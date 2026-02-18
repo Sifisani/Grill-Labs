@@ -665,8 +665,8 @@ class DatabaseService {
       if (this.auth) {
           const actionCodeSettings = {
             // Redirect back to our PWA login page after password reset
-            url: window.location.origin + '/login',
-            handleCodeInApp: true
+            url: window.location.origin + '/login'
+            // handleCodeInApp: false // Removed to let Firebase handle the landing page
           };
           await sendPasswordResetEmail(this.auth, email, actionCodeSettings); 
       }
