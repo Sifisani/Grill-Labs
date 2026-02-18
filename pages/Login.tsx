@@ -116,24 +116,25 @@ export const Login: React.FC<LoginProps> = ({ onBack }) => {
 
       {/* HERO LAYER: The Centered, Floating Login Card */}
       <div className="relative z-20 w-full max-w-[440px] animate-pop mt-8 md:mt-0">
-           <div className="w-full bg-white/95 backdrop-blur-[40px] p-8 md:p-10 rounded-[2.5rem] shadow-[0_60px_150px_-30px_rgba(0,0,0,1)] relative overflow-hidden border border-white/40 animate-float">
+           {/* DEEP FROST ARCHITECTURE: bg-white/60, backdrop-blur-[50px] */}
+           <div className="w-full bg-white/60 backdrop-blur-[50px] p-8 md:p-10 rounded-[2.5rem] shadow-[0_60px_150px_-30px_rgba(0,0,0,0.8)] relative overflow-hidden border border-white/20 animate-float">
                {/* Ambient accent */}
-               <div className="absolute top-0 right-0 w-64 h-64 bg-primary-500/10 blur-[60px] -mr-32 -mt-32"></div>
+               <div className="absolute top-0 right-0 w-64 h-64 bg-primary-500/20 blur-[80px] -mr-32 -mt-32"></div>
                
                <div className="text-center mb-6 relative z-10">
                   <div className="bg-slate-950 inline-block p-3 rounded-2xl mb-4 shadow-xl border border-white/10">
                     <Logo className="w-8 h-8" showText={false} />
                   </div>
                   <h1 className="text-2xl font-black text-slate-900 tracking-tight mb-1 uppercase">System Access</h1>
-                  <p className="text-slate-400 font-bold tracking-[0.15em] text-[9px] uppercase">Enterprise Operating Environment v2.1</p>
+                  <p className="text-slate-600 font-bold tracking-[0.15em] text-[9px] uppercase">Enterprise Operating Environment v2.1</p>
                </div>
 
-               {error && <div className="mb-6 bg-red-50 text-red-600 text-xs font-bold p-4 rounded-xl border border-red-100 flex items-center gap-3 animate-slide-up">
+               {error && <div className="mb-6 bg-red-50/80 text-red-600 text-xs font-bold p-4 rounded-xl border border-red-100 flex items-center gap-3 animate-slide-up backdrop-blur-sm">
                   <i className="fas fa-shield-virus"></i>
                   <span>{error}</span>
                </div>}
 
-               {info && <div className="mb-6 bg-green-50 text-green-600 text-xs font-bold p-4 rounded-xl border border-green-100 flex items-center gap-3 animate-slide-up">
+               {info && <div className="mb-6 bg-green-50/80 text-green-600 text-xs font-bold p-4 rounded-xl border border-green-100 flex items-center gap-3 animate-slide-up backdrop-blur-sm">
                   <i className="fas fa-check-circle"></i>
                   <span>{info}</span>
                </div>}
@@ -141,35 +142,35 @@ export const Login: React.FC<LoginProps> = ({ onBack }) => {
                {view === 'forgot' ? (
                  <form onSubmit={handleForgotSubmit} className="space-y-4 relative z-10">
                     <div className="group">
-                        <label className="block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5 ml-2 group-focus-within:text-primary-600 transition-colors">Account Email</label>
-                        <input type="email" required placeholder="name@business.com" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-3.5 text-sm outline-none focus:ring-2 focus:ring-primary-500 font-bold text-slate-800 transition-all" value={email} onChange={e => setEmail(e.target.value)} />
+                        <label className="block text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1.5 ml-2 group-focus-within:text-primary-600 transition-colors">Account Email</label>
+                        <input type="email" required placeholder="name@business.com" className="w-full bg-white/60 border border-white/20 rounded-2xl px-6 py-3.5 text-sm outline-none focus:ring-2 focus:ring-primary-500 focus:bg-white font-bold text-slate-800 transition-all placeholder-slate-400" value={email} onChange={e => setEmail(e.target.value)} />
                     </div>
                     <button type="submit" disabled={isSubmitting} className="w-full py-4 bg-slate-950 text-white rounded-2xl font-black shadow-premium hover:bg-primary-600 transition-all uppercase tracking-widest text-[10px]">
                         {isSubmitting ? <i className="fas fa-spinner fa-spin"></i> : 'INITIATE RESET'}
                     </button>
-                    <button type="button" onClick={() => setView('login')} className="w-full text-center text-[9px] font-black text-slate-400 hover:text-slate-950 py-1 uppercase tracking-[0.2em]">Return to Credentials</button>
+                    <button type="button" onClick={() => setView('login')} className="w-full text-center text-[9px] font-black text-slate-500 hover:text-slate-950 py-1 uppercase tracking-[0.2em]">Return to Credentials</button>
                  </form>
                ) : (
                  <form onSubmit={handleLoginSubmit} className="space-y-4 relative z-10">
                     <div className="group">
-                        <label className="block text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1.5 ml-2 group-focus-within:text-primary-600 transition-colors">Operator Identity</label>
-                        <input type="email" required placeholder="Email Address" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-3.5 text-sm outline-none focus:ring-2 focus:ring-primary-500 font-bold text-slate-800 transition-all" value={email} onChange={e => setEmail(e.target.value)} />
+                        <label className="block text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1.5 ml-2 group-focus-within:text-primary-600 transition-colors">Operator Identity</label>
+                        <input type="email" required placeholder="Email Address" className="w-full bg-white/60 border border-white/20 rounded-2xl px-6 py-3.5 text-sm outline-none focus:ring-2 focus:ring-primary-500 focus:bg-white font-bold text-slate-800 transition-all placeholder-slate-400" value={email} onChange={e => setEmail(e.target.value)} />
                     </div>
                     <div className="group">
                         <div className="flex justify-between items-center mb-1.5 ml-2">
-                             <label className="block text-[9px] font-black text-slate-400 uppercase tracking-widest group-focus-within:text-primary-600 transition-colors">Secure Key</label>
+                             <label className="block text-[9px] font-black text-slate-500 uppercase tracking-widest group-focus-within:text-primary-600 transition-colors">Secure Key</label>
                              <button type="button" onClick={() => setView('forgot')} className="text-[9px] font-black text-primary-600 uppercase hover:underline tracking-widest">Forgot?</button>
                         </div>
-                        <input type="password" required placeholder="••••••••" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-3.5 text-sm outline-none focus:ring-2 focus:ring-primary-500 font-bold text-slate-800 transition-all" value={password} onChange={e => setPassword(e.target.value)} />
+                        <input type="password" required placeholder="••••••••" className="w-full bg-white/60 border border-white/20 rounded-2xl px-6 py-3.5 text-sm outline-none focus:ring-2 focus:ring-primary-500 focus:bg-white font-bold text-slate-800 transition-all placeholder-slate-400" value={password} onChange={e => setPassword(e.target.value)} />
                     </div>
                     
                     <button type="submit" disabled={isSubmitting} className="w-full py-4 bg-slate-950 text-white rounded-2xl font-black shadow-[0_20px_40px_-10px_rgba(0,0,0,0.3)] hover:bg-primary-600 hover:shadow-glow-orange transition-all uppercase tracking-[0.3em] text-[10px]">
                         {isSubmitting ? <i className="fas fa-spinner fa-spin"></i> : 'AUTHENTICATE'}
                     </button>
 
-                    <div className="pt-6 border-t border-slate-100 mt-6 text-center">
-                        <p className="text-slate-400 text-[9px] font-black uppercase tracking-widest mb-3">New Operator?</p>
-                        <button type="button" onClick={onBack} className="bg-slate-50 text-slate-900 border border-slate-200 px-8 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-white hover:shadow-sm transition-all">Launch Registration Wizard</button>
+                    <div className="pt-6 border-t border-slate-200/50 mt-6 text-center">
+                        <p className="text-slate-500 text-[9px] font-black uppercase tracking-widest mb-3">New Operator?</p>
+                        <button type="button" onClick={onBack} className="bg-white/50 text-slate-900 border border-slate-200/50 px-8 py-3 rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-white hover:shadow-sm transition-all">Launch Registration Wizard</button>
                     </div>
                  </form>
                )}
@@ -180,7 +181,7 @@ export const Login: React.FC<LoginProps> = ({ onBack }) => {
                  </div>
                )}
 
-               <div className="mt-6 text-center text-[9px] font-black text-slate-200 uppercase tracking-[0.4em] cursor-default select-none hover:text-primary-500 transition-colors" onClick={handleVersionClick}>
+               <div className="mt-6 text-center text-[9px] font-black text-slate-400 uppercase tracking-[0.4em] cursor-default select-none hover:text-primary-500 transition-colors" onClick={handleVersionClick}>
                   GRILL LABS &bull; CLOUD 2.1
                </div>
            </div>
