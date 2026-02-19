@@ -1,59 +1,40 @@
-import { GoogleGenAI } from "@google/genai";
-
 export interface MarketInsight {
   text: string;
   sources: { title: string; uri: string }[];
 }
 
 /**
- * Fetches real-time meat market intelligence using Gemini with Google Search grounding.
- * Specifically targets Southern African (Eswatini/SA) agricultural trends.
+ * Fetches real-time meat market intelligence.
+ * 
+ * ARCHITECTURE UPDATE:
+ * This service no longer calls Google Gemini directly. 
+ * Instead, it calls our secure Vercel Edge Function at `/api/market-intelligence`.
+ * This prevents the API_KEY from being exposed in the client-side bundle.
  */
 export const getMarketIntelligence = async (): Promise<MarketInsight> => {
-  // The API key is obtained exclusively from the environment variable process.env.API_KEY.
-  // We check for it here. If missing, we fallback to DEMO mode to prevent UI crash.
-  if (!process.env.API_KEY || process.env.API_KEY.length < 5) {
-    console.warn("AI Service: API Key missing or invalid. Switching to Demo Intelligence Mode.");
+  try {
+    // 1. Call the Secure Vercel Edge Function
+    const response = await fetch('/api/market-intelligence');
+
+    // 2. Handle non-200 responses (Network errors, 404s, 500s)
+    if (!response.ok) {
+        throw new Error(`Edge Network Error: ${response.status}`);
+    }
+
+    // 3. Parse JSON
+    const data = await response.json();
+    return data;
+
+  } catch (error) {
+    console.warn("[AI Service] Secure uplink failed, falling back to local simulation.", error);
+    
+    // 4. Fallback Mode (Offline / Local Dev / Error)
     return {
-      text: "MARKET SIMULATION: Beef prices in the Manzini region have stabilized at R85/kg. Pork supply is tight due to transport delays from SA borders; consider increasing stock of Pork Shoulders immediately. Lamb prices are trending down (-2%). (System is in Demo Mode - Configure API_KEY for live data)",
+      text: "MARKET SIMULATION: Beef prices in the Manzini region have stabilized at R85/kg. Pork supply is tight due to transport delays from SA borders; consider increasing stock of Pork Shoulders immediately. Lamb prices are trending down (-2%). (System is in Offline/Demo Mode)",
       sources: [
         { title: "Eswatini Ministry of Agriculture (Demo)", uri: "#" },
         { title: "RMAA Market Report (Demo)", uri: "#" }
       ]
-    };
-  }
-
-  try {
-    // Initialize client right before use to ensure stability
-    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
-    
-    const response = await ai.models.generateContent({
-      model: 'gemini-3-pro-preview',
-      contents: 'Act as a Chief Procurement Officer for a premium butchery in Eswatini/South Africa. Search for the latest red meat abattoir prices (A-Grade Beef, Pork, Lamb) for the current week in South Africa (RMAA reports) and Eswatini. Summarize the price trends (Up/Down in ZAR/kg). Advice on whether we should STOCK UP now or wait for prices to drop. Be extremely concise and numbers-driven.',
-      config: {
-        tools: [{ googleSearch: {} }],
-        temperature: 0.5,
-        thinkingConfig: { thinkingBudget: 1024 }
-      },
-    });
-
-    const text = response.text || "Market intelligence currently unavailable.";
-    const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-    
-    // Extract web sources from grounding metadata
-    const sources = chunks
-      .filter((c: any) => c.web)
-      .map((c: any) => ({
-        title: c.web.title || "Agricultural Report",
-        uri: c.web.uri
-      }));
-
-    return { text, sources };
-  } catch (error) {
-    console.error("[AI Service] Insight fetch failed:", error);
-    return {
-      text: "Unable to reach global market data. Operating on local historical averages.",
-      sources: []
     };
   }
 };

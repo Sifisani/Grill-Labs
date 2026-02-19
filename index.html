@@ -8,72 +8,11 @@
     <meta name="theme-color" content="#ea580c" />
     <link rel="apple-touch-icon" href="https://framerusercontent.com/images/logo-512.png">
     
-    <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Lobster&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <script>
-      tailwind.config = {
-        theme: {
-          extend: {
-            fontFamily: {
-              sans: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
-              logo: ['Lobster', 'cursive'],
-            },
-            colors: {
-              primary: {
-                50: '#fff7ed',
-                100: '#ffedd5',
-                200: '#fed7aa',
-                300: '#fdba74',
-                400: '#fb923c',
-                500: '#f97316',
-                600: '#ea580c',
-                700: '#c2410c',
-                800: '#9a3412',
-                900: '#7c2d12',
-              }
-            },
-            boxShadow: {
-              'premium': '0 10px 30px -5px rgba(0, 0, 0, 0.05), 0 20px 25px -5px rgba(0, 0, 0, 0.02)',
-              'glow-orange': '0 0 20px -5px rgba(234, 88, 12, 0.3)',
-              'glow-blue': '0 0 20px -5px rgba(59, 130, 246, 0.3)',
-            }
-          }
-        }
-      }
-    </script>
-    <style>
-      body {
-        font-family: 'Plus Jakarta Sans', sans-serif;
-        overflow-x: hidden;
-        background-color: #f8fafc;
-      }
-      .animate-pop {
-        animation: pop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
-      }
-      @keyframes pop {
-        0% { opacity: 0; transform: scale(0.9) translateY(10px); }
-        100% { opacity: 1; transform: scale(1) translateY(0); }
-      }
-    </style>
-<script type="importmap">
-{
-  "imports": {
-    "react": "https://esm.sh/react@^19.2.4",
-    "react-dom/": "https://esm.sh/react-dom@^19.2.4/",
-    "react/": "https://esm.sh/react@^19.2.4/",
-    "firebase/": "https://esm.sh/firebase@^12.9.0/",
-    "recharts": "https://esm.sh/recharts@^3.7.0",
-    "react-dom": "https://esm.sh/react-dom@^19.2.4",
-    "vite": "https://esm.sh/vite@^7.3.1",
-    "@vitejs/plugin-react": "https://esm.sh/@vitejs/plugin-react@^5.1.4",
-    "@google/genai": "https://esm.sh/@google/genai@^1.41.0"
-  }
-}
-</script>
-</head>
+  </head>
   <body class="bg-gray-50 text-slate-900 antialiased">
     <div id="root"></div>
-    <script type="module" src="./index.tsx"></script>
+    <script type="module" src="/src/index.tsx"></script>
   </body>
 </html>
