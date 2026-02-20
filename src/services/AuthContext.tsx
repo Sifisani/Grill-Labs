@@ -52,7 +52,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       } else if (!db.isSynced && user) {
          // If sync is lost and user was logged in, verify if we should logout
          // NOTE: db.isSynced might be false for local demo users, so we check token existence
-         if (!localStorage.getItem('token')) {
+         if (!window.localStorage.getItem('token')) {
             setUser(null);
             setToken(null);
          }
