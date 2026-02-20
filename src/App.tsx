@@ -71,6 +71,8 @@ const AppContent = () => {
         return <Profile />;
       case 'catalog': // Curator Route
         return <CatalogManagement />;
+      case 'support':
+        return <SupportPage onBack={() => setCurrentPage('dashboard')} />;
       case 'admin': // CTO Route
         return <AdminMonitor />;
       default:
