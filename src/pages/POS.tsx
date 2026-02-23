@@ -134,6 +134,21 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
       setAmountTendered(amt.toString());
   };
 
+  if (!selectedButcheryId) {
+      return (
+          <div className="h-[calc(100vh-140px)] flex flex-col items-center justify-center bg-white rounded-[3.5rem] shadow-premium border border-slate-100 animate-slide-up">
+              <div className="w-24 h-24 bg-slate-100 rounded-full flex items-center justify-center text-slate-400 text-4xl mb-6">
+                  <i className="fas fa-store-slash"></i>
+              </div>
+              <h2 className="text-2xl font-black text-slate-900">No Branch Selected</h2>
+              <p className="text-slate-500 font-medium mt-2 mb-8">Please select a butchery branch from the Dashboard to open the POS.</p>
+              <button onClick={() => window.location.href = '/'} className="px-8 py-4 bg-slate-900 text-white rounded-2xl font-black uppercase text-xs tracking-widest hover:bg-primary-600 transition-colors">
+                  Go to Dashboard
+              </button>
+          </div>
+      );
+  }
+
   return (
     <div className="h-[calc(100vh-140px)] flex gap-6 animate-slide-up">
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}

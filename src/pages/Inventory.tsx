@@ -59,6 +59,21 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
     return db.subscribe(load);
   }, [selectedButcheryId]);
 
+  if (!selectedButcheryId) {
+      return (
+          <div className="min-h-[60vh] flex flex-col items-center justify-center bg-white rounded-[3.5rem] shadow-premium border border-slate-100 animate-slide-up">
+              <div className="w-24 h-24 bg-slate-100 rounded-full flex items-center justify-center text-slate-400 text-4xl mb-6">
+                  <i className="fas fa-layer-group"></i>
+              </div>
+              <h2 className="text-2xl font-black text-slate-900">Inventory Ledger Locked</h2>
+              <p className="text-slate-500 font-medium mt-2 mb-8">Select a branch from the Dashboard to access its asset ledger.</p>
+              <button onClick={() => window.location.href = '/'} className="px-8 py-4 bg-slate-900 text-white rounded-2xl font-black uppercase text-xs tracking-widest hover:bg-primary-600 transition-colors">
+                  Return to Dashboard
+              </button>
+          </div>
+      );
+  }
+
   const margin = useMemo(() => {
     if (!sellingPrice || !costPrice) return 0;
     return ((sellingPrice - costPrice) / sellingPrice) * 100;

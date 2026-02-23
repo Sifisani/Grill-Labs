@@ -634,19 +634,47 @@ class DatabaseService {
 
   public subscribe(l: () => void) { this.listeners.push(l); return () => { this.listeners = this.listeners.filter(i => i !== l); }; }
   public notify() { this.listeners.forEach(l => l()); this.saveToStorage(); }
-  private saveToStorage() { localStorage.setItem('grill_db', JSON.stringify(this.cache)); }
+  private saveToStorage() { 
+      const payload = {
+          version: '2.1.0', // CTO: Bumped version to force schema alignment
+          data: this.cache
+      };
+      localStorage.setItem('grill_db_v2', JSON.stringify(payload)); 
+  }
   
-  // FIX: Added try-catch to prevent app crash if localStorage is corrupted
   private loadFromStorage() { 
-      const d = localStorage.getItem('grill_db'); 
+      // 1. Try load new format
+      const d = localStorage.getItem('grill_db_v2'); 
       if (d) {
           try {
-             this.cache = JSON.parse(d); 
+             const parsed = JSON.parse(d);
+             if (parsed.version === '2.1.0') {
+                 this.cache = parsed.data;
+                 return;
+             }
           } catch (e) {
-             console.error("Local Storage corrupted. Resetting cache.", e);
-             this.cache = { users: [], businesses: [], butcheries: [], inventory: [], inventoryLogs: [], sales: [], activity: [], messages: [], masterCatalog: [], catalogVersion: 1 };
-             localStorage.removeItem('grill_db');
+             console.error("DB Corrupt", e);
           }
+      }
+
+      // 2. Fallback: Try migrate old format or wipe
+      const old = localStorage.getItem('grill_db');
+      if (old) {
+          try {
+              // We assume old data is compatible enough to import, or we just wipe to be safe
+              // For this "Major Update", let's wipe to ensure clean slate if migration is hard
+              // Or better, try to read it.
+              const oldCache = JSON.parse(old);
+              if (oldCache.users) {
+                  this.cache = oldCache;
+                  // Save to new format immediately
+                  this.saveToStorage();
+              }
+          } catch (e) {
+              console.warn("Old DB incompatible. Resetting.");
+          }
+          // Clean up old key
+          localStorage.removeItem('grill_db');
       }
   }
 

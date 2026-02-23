@@ -26,6 +26,16 @@ const AppContent = () => {
   // CTO UPDATE: Removed the blocking 'requiresSetup' logic. 
   // Configuration is now handled via the Dashboard Nudge -> Profile Settings flow.
 
+  // CTO FIX: Auto-select first butchery if none selected
+  useEffect(() => {
+      if (user && !selectedButcheryId) {
+          const butcheries = db.getAllButcheriesForUser(user);
+          if (butcheries.length > 0) {
+              setSelectedButcheryId(butcheries[0].id);
+          }
+      }
+  }, [user, selectedButcheryId]);
+
   if (isAuthLoading) {
       return (
         <div className="min-h-screen bg-gray-900 flex flex-col items-center justify-center text-white space-y-6">
