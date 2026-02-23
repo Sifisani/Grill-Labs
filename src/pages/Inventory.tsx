@@ -80,7 +80,19 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
 
   const handleSaveItem = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!user || !selectedButcheryId || !nameInput.trim()) return;
+    
+    if (!user) {
+        setToast({ msg: 'Authentication error. Please log in.', type: 'error' });
+        return;
+    }
+    if (!selectedButcheryId) {
+        setToast({ msg: 'No butchery selected. Please select a branch.', type: 'error' });
+        return;
+    }
+    if (!nameInput.trim()) {
+        setToast({ msg: 'Item name is required.', type: 'error' });
+        return;
+    }
 
     setIsSubmitting(true);
     const formData = new FormData(e.currentTarget);
