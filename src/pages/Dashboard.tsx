@@ -118,8 +118,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
         setIsAddingBranch(false);
         setNewBranchName('');
         setNewBranchLocation('');
+        
+        // CTO FIX: Force auto-select of the new branch immediately
         if (onSelectButchery && result.id) {
             onSelectButchery(result.id);
+            // Also force a reload of local state if needed, though db.subscribe should handle it
         }
     } catch (err) {
         console.error("Branch creation failed:", err);
@@ -225,20 +228,34 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </h3>
                   
                   <div className="space-y-4 overflow-y-auto scrollbar-hide flex-1 pr-2">
-                      {butcheries.map(b => (
-                          <button key={b.id} onClick={() => onSelectButchery?.(b.id)} className={`w-full flex items-center justify-between p-5 rounded-[2rem] transition-all border ${selectedButcheryId === b.id ? 'bg-white text-slate-950 border-white shadow-xl scale-[1.02]' : 'bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-800 hover:text-white'}`}>
-                              <div className="flex items-center gap-4">
-                                  <div className={`w-10 h-10 rounded-2xl flex items-center justify-center ${selectedButcheryId === b.id ? 'bg-primary-50 text-primary-600' : 'bg-slate-700'}`}>
-                                      <i className="fas fa-store-alt text-sm"></i>
+                      {butcheries.length === 0 ? (
+                          <div className="flex flex-col items-center justify-center h-40 text-center opacity-70">
+                              <i className="fas fa-store-slash text-3xl mb-3 text-slate-500"></i>
+                              <p className="text-sm font-bold text-slate-300">No Active Branches</p>
+                              <p className="text-[10px] text-slate-500 uppercase tracking-widest mt-1">System requires at least one branch</p>
+                              <button 
+                                onClick={() => setIsAddingBranch(true)}
+                                className="mt-4 px-6 py-2 bg-primary-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-primary-500 transition-colors"
+                              >
+                                Initialize Main Branch
+                              </button>
+                          </div>
+                      ) : (
+                          butcheries.map(b => (
+                              <button key={b.id} onClick={() => onSelectButchery?.(b.id)} className={`w-full flex items-center justify-between p-5 rounded-[2rem] transition-all border ${selectedButcheryId === b.id ? 'bg-white text-slate-950 border-white shadow-xl scale-[1.02]' : 'bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-800 hover:text-white'}`}>
+                                  <div className="flex items-center gap-4">
+                                      <div className={`w-10 h-10 rounded-2xl flex items-center justify-center ${selectedButcheryId === b.id ? 'bg-primary-50 text-primary-600' : 'bg-slate-700'}`}>
+                                          <i className="fas fa-store-alt text-sm"></i>
+                                      </div>
+                                      <div className="text-left">
+                                          <span className="font-black text-xs block">{b.name}</span>
+                                          <span className="text-[9px] uppercase tracking-wider opacity-60 block">{b.location}</span>
+                                      </div>
                                   </div>
-                                  <div className="text-left">
-                                      <span className="font-black text-xs block">{b.name}</span>
-                                      <span className="text-[9px] uppercase tracking-wider opacity-60 block">{b.location}</span>
-                                  </div>
-                              </div>
-                              {selectedButcheryId === b.id && <i className="fas fa-check-circle text-primary-600"></i>}
-                          </button>
-                      ))}
+                                  {selectedButcheryId === b.id && <i className="fas fa-check-circle text-primary-600"></i>}
+                              </button>
+                          ))
+                      )}
                   </div>
 
                   <div className="mt-8 pt-6 border-t border-slate-800 shrink-0">
