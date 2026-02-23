@@ -403,9 +403,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onNavigate }) => {
           <div className="container mx-auto px-6 max-w-7xl">
               <div className="grid md:grid-cols-4 gap-12 mb-16">
                   <div>
-                      <div className="flex items-center gap-3 mb-8">
-                          <Logo className="w-8 h-8 bg-white p-1 rounded-lg" />
-                          <span className="font-logo text-2xl text-white">Grill Labs</span>
+                      <div className="mb-8">
+                          <Logo className="w-8 h-8 bg-white p-1 rounded-lg" showText={true} />
                       </div>
                       <p className="text-slate-500 font-medium leading-relaxed">
                           Empowering Eswatini's meat industry with digital tools designed for explosive growth.
