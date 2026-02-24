@@ -8,15 +8,12 @@ import { catalogService } from '../services/catalogService';
 export const CatalogManagement: React.FC = () => {
   const [catalogItems, setCatalogItems] = useState<MasterCatalogItem[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [toast, setToast] = useState<any>(null);
   const [version, setVersion] = useState(0);
   
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
+  // Form State
+  const [selectedType, setSelectedType] = useState('Beef');
+  
   useEffect(() => {
     const load = () => {
         setCatalogItems(db.getMasterCatalog());
@@ -26,33 +23,20 @@ export const CatalogManagement: React.FC = () => {
     return db.subscribe(load);
   }, []);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setSelectedFile(file);
-      const url = URL.createObjectURL(file);
-      setPreviewUrl(url);
-    }
-  };
-
   const handleAddItem = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!selectedFile) {
-        setToast({ msg: 'Please select an image', type: 'error' });
-        return;
-    }
-
-    setIsUploading(true);
     const formData = new FormData(e.currentTarget);
     const tagsString = formData.get('tags') as string;
     const tags = tagsString.split(',').map(t => t.trim().toLowerCase()).filter(t => t !== '');
+    const type = formData.get('type') as string;
 
     try {
-        const imageUrl = await db.uploadCatalogImage(selectedFile, (p) => setUploadProgress(p));
+        // CTO: Use static image based on type to save bandwidth
+        const imageUrl = catalogService.getStaticImage(type);
         
         await db.addToMasterCatalog({
             name: formData.get('name') as string,
-            type: formData.get('type') as string,
+            type,
             tags,
             imageUrl,
             uom: formData.get('uom') as 'kg' | 'unit',
@@ -60,14 +44,9 @@ export const CatalogManagement: React.FC = () => {
         });
 
         setIsModalOpen(false);
-        setPreviewUrl(null);
-        setSelectedFile(null);
         setToast({ msg: 'Item added and version bumped!', type: 'success' });
     } catch (err: any) {
         setToast({ msg: err.message || 'Upload failed', type: 'error' });
-    } finally {
-        setIsUploading(false);
-        setUploadProgress(0);
     }
   };
 
@@ -147,31 +126,19 @@ export const CatalogManagement: React.FC = () => {
           <div className="bg-white rounded-[3rem] p-12 max-w-4xl w-full shadow-2xl animate-pop max-h-[95vh] flex flex-col md:flex-row gap-12">
             <div className="flex-1">
                 <div 
-                    onClick={() => fileInputRef.current?.click()}
-                    className={`aspect-square rounded-[2.5rem] border-4 border-dashed transition-all flex flex-col items-center justify-center cursor-pointer overflow-hidden relative ${previewUrl ? 'border-primary-500 shadow-premium' : 'border-slate-100 hover:border-slate-300 bg-slate-50'}`}
+                    className="aspect-square rounded-[2.5rem] border-4 border-slate-100 bg-slate-50 overflow-hidden relative shadow-inner"
                 >
-                    {previewUrl ? (
-                        <img src={previewUrl} className="w-full h-full object-cover" alt="" />
-                    ) : (
-                        <>
-                            <div className="w-20 h-20 bg-white rounded-3xl flex items-center justify-center text-3xl text-slate-300 shadow-sm mb-4"><i className="fas fa-image"></i></div>
-                            <p className="text-sm font-black text-slate-400 uppercase tracking-widest">Select Item Photo</p>
-                            <p className="text-[10px] text-slate-300 mt-2">Professional lighting recommended</p>
-                        </>
-                    )}
-                    <input type="file" ref={fileInputRef} onChange={handleFileChange} className="hidden" accept="image/*" />
-                </div>
-                {isUploading && (
-                    <div className="mt-8 space-y-3">
-                        <div className="flex justify-between items-center text-[10px] font-black text-slate-400 uppercase">
-                            <span>Uploading to Firebase...</span>
-                            <span>{Math.round(uploadProgress)}%</span>
-                        </div>
-                        <div className="h-3 bg-slate-100 rounded-full overflow-hidden">
-                            <div className="h-full bg-primary-600 transition-all duration-300" style={{ width: `${uploadProgress}%` }}></div>
-                        </div>
+                    <img src={catalogService.getStaticImage(selectedType)} className="w-full h-full object-cover" alt="Category Preview" />
+                    <div className="absolute bottom-0 inset-x-0 bg-slate-900/80 backdrop-blur p-4 text-center">
+                        <p className="text-[10px] font-black text-white uppercase tracking-widest">Static Category Asset</p>
                     </div>
-                )}
+                </div>
+                <div className="mt-6 text-center">
+                    <p className="text-xs text-slate-400 font-medium">
+                        <i className="fas fa-info-circle mr-2"></i>
+                        Image assigned automatically based on category to optimize performance.
+                    </p>
+                </div>
             </div>
 
             <div className="flex-1 flex flex-col">
@@ -187,7 +154,12 @@ export const CatalogManagement: React.FC = () => {
                     <div className="grid grid-cols-2 gap-4">
                         <div>
                             <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Category</label>
-                            <select name="type" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold">
+                            <select 
+                                name="type" 
+                                value={selectedType}
+                                onChange={(e) => setSelectedType(e.target.value)}
+                                className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold"
+                            >
                                 {catalogService.getTypes().map(t => <option key={t} value={t}>{t}</option>)}
                             </select>
                         </div>
@@ -205,7 +177,7 @@ export const CatalogManagement: React.FC = () => {
                     </div>
                     <div className="pt-10 flex gap-4 mt-auto">
                         <button type="button" onClick={() => setIsModalOpen(false)} className="flex-1 py-5 font-black text-slate-400 uppercase text-xs">Cancel</button>
-                        <button type="submit" disabled={isUploading} className="flex-[2] bg-slate-950 text-white py-5 rounded-2xl font-black shadow-premium hover:bg-primary-600 transition-all uppercase tracking-widest text-xs disabled:opacity-50">CURATE & PUBLISH</button>
+                        <button type="submit" className="flex-[2] bg-slate-950 text-white py-5 rounded-2xl font-black shadow-premium hover:bg-primary-600 transition-all uppercase tracking-widest text-xs">CURATE & PUBLISH</button>
                     </div>
                 </form>
             </div>

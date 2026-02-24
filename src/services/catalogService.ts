@@ -28,6 +28,15 @@ class CatalogService {
         'Other': 'text-slate-600 bg-slate-50'
     };
 
+    // CTO: Static images to reduce DB load
+    private MEAT_IMAGE = "https://images.unsplash.com/photo-1607623814075-e51df1bdc82f?auto=format&fit=crop&w=800&q=80";
+    private GROCERY_IMAGE = "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=800&q=80";
+
+    public getStaticImage(type: string): string {
+        const meatTypes = ['Beef', 'Pork', 'Chicken', 'Lamb', 'Sausage'];
+        return meatTypes.includes(type) ? this.MEAT_IMAGE : this.GROCERY_IMAGE;
+    }
+
     public getIcon(type: string): string {
         return this.CATEGORY_ICONS[type] || this.CATEGORY_ICONS['Other'];
     }
