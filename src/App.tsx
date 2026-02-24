@@ -14,6 +14,7 @@ import { PrivacyPolicy } from './pages/PrivacyPolicy';
 import { TermsOfService } from './pages/TermsOfService';
 import { SupportPage } from './pages/SupportPage';
 import { CatalogManagement } from './pages/CatalogManagement';
+import { HelpCenter } from './pages/HelpCenter';
 import { AdminMonitor } from './pages/AdminMonitor';
 
 const AppContent = () => {
@@ -82,7 +83,7 @@ const AppContent = () => {
       case 'catalog': // Curator Route
         return <CatalogManagement />;
       case 'support':
-        return <SupportPage onBack={() => setCurrentPage('dashboard')} />;
+        return <HelpCenter />;
       case 'admin': // CTO Route
         return <AdminMonitor />;
       default:
