@@ -62,6 +62,11 @@ const AppContent = () => {
   };
 
   const renderPage = () => {
+    // Permission Guard Helper
+    const hasPermission = (perm: string) => {
+        return user?.role === 'owner' || user?.permissions?.includes(perm as any);
+    };
+
     switch (currentPage) {
       case 'dashboard':
         return <Dashboard 
@@ -71,17 +76,27 @@ const AppContent = () => {
                   onNavigateToSettings={() => setCurrentPage('profile')}
                 />;
       case 'inventory':
-        return <Inventory selectedButcheryId={selectedButcheryId} initialFilters={inventoryFilter} onFiltersClear={() => setInventoryFilter({})} />;
+        return hasPermission('inventory_view') 
+            ? <Inventory selectedButcheryId={selectedButcheryId} initialFilters={inventoryFilter} onFiltersClear={() => setInventoryFilter({})} />
+            : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'pos':
-        return <POS selectedButcheryId={selectedButcheryId} onSelectButchery={setSelectedButcheryId} />;
+        return hasPermission('pos_access')
+            ? <POS selectedButcheryId={selectedButcheryId} onSelectButchery={setSelectedButcheryId} />
+            : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'sales':
-        return <SalesHistory selectedButcheryId={selectedButcheryId} />;
+        return hasPermission('sales_view')
+            ? <SalesHistory selectedButcheryId={selectedButcheryId} />
+            : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'users':
-        return <UserManagement />;
+        return hasPermission('users_manage')
+            ? <UserManagement />
+            : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'profile':
         return <Profile />;
       case 'catalog': // Curator Route
-        return <CatalogManagement />;
+        return hasPermission('inventory_manage')
+            ? <CatalogManagement />
+            : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'support':
         return <HelpCenter />;
       case 'admin': // CTO Route

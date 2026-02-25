@@ -32,16 +32,17 @@ export const Layout: React.FC<LayoutProps> = ({
   setSelectedButcheryId
 }) => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const { user } = useContext(AuthContext);
   const { logout } = useContext(AuthContext);
 
   const navItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'inventory', label: 'Inventory', icon: Package },
-    { id: 'pos', label: 'Point of Sale', icon: ShoppingCart },
-    { id: 'sales', label: 'Sales History', icon: History },
-    { id: 'users', label: 'Team', icon: Users },
-    { id: 'catalog', label: 'Catalog', icon: BarChart3 },
-    { id: 'profile', label: 'Settings', icon: Settings },
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, requiredPerm: null },
+    { id: 'inventory', label: 'Inventory', icon: Package, requiredPerm: 'inventory_view' },
+    { id: 'pos', label: 'Point of Sale', icon: ShoppingCart, requiredPerm: 'pos_access' },
+    { id: 'sales', label: 'Sales History', icon: History, requiredPerm: 'sales_view' },
+    { id: 'users', label: 'Team', icon: Users, requiredPerm: 'users_manage' },
+    { id: 'catalog', label: 'Catalog', icon: BarChart3, requiredPerm: 'inventory_manage' }, // Assuming catalog needs inventory manage
+    { id: 'profile', label: 'Settings', icon: Settings, requiredPerm: null },
   ];
 
   const handleLogout = async () => {
@@ -79,7 +80,10 @@ export const Layout: React.FC<LayoutProps> = ({
 
           {/* Navigation */}
           <nav className="flex-1 px-4 py-6 space-y-1 overflow-y-auto">
-            {navItems.map((item) => {
+            {navItems.filter(item => {
+                if (!item.requiredPerm) return true;
+                return user?.permissions?.includes(item.requiredPerm as any) || user?.role === 'owner';
+            }).map((item) => {
               const Icon = item.icon;
               const isActive = currentPage === item.id;
               return (

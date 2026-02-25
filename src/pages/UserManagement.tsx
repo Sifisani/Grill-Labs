@@ -273,7 +273,7 @@ export const UserManagement: React.FC = () => {
             <tbody className="divide-y divide-gray-100">
               {users.map((u, idx) => (
                 <tr 
-                  key={u.id} 
+                  key={`${u.id}-${idx}`} 
                   className="row-interactive border-b border-gray-50 hover:bg-gray-50 animate-[slideUp_0.3s_ease-out]"
                   style={{ animationDelay: `${idx * 50}ms` }}
                 >
