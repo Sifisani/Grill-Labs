@@ -96,69 +96,7 @@ export const SupportPage: React.FC<SupportPageProps> = ({ onBack }) => {
           </div>
         </div>
 
-        {/* Financial Intelligence Guide */}
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-8 md:p-12 mt-8">
-            <div className="flex items-center gap-3 mb-8">
-                <div className="w-10 h-10 bg-primary-50 rounded-xl flex items-center justify-center text-primary-600">
-                    <i className="fas fa-chart-line"></i>
-                </div>
-                <h2 className="text-2xl font-black text-gray-900">Financial Intelligence Guide</h2>
-            </div>
-            
-            <div className="grid md:grid-cols-2 gap-8">
-                <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100">
-                    <div className="flex justify-between items-start mb-4">
-                        <h3 className="font-black text-slate-900 text-lg">Total Revenue</h3>
-                        <span className="bg-green-100 text-green-700 text-[10px] font-black uppercase px-2 py-1 rounded">Top Line</span>
-                    </div>
-                    <p className="text-sm text-slate-600 mb-4 leading-relaxed">
-                        The raw income generated from all sales before any expenses are deducted. This represents the total value of meat and products sold to customers.
-                    </p>
-                    <div className="bg-white p-3 rounded-xl border border-slate-200 font-mono text-xs text-slate-500">
-                        ∑ (Item Price × Quantity Sold)
-                    </div>
-                </div>
-
-                <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100">
-                    <div className="flex justify-between items-start mb-4">
-                        <h3 className="font-black text-slate-900 text-lg">Gross Profit</h3>
-                        <span className="bg-blue-100 text-blue-700 text-[10px] font-black uppercase px-2 py-1 rounded">Real Value</span>
-                    </div>
-                    <p className="text-sm text-slate-600 mb-4 leading-relaxed">
-                        The money left after subtracting the Cost of Goods Sold (COGS). This pays for your rent, staff, and electricity.
-                    </p>
-                    <div className="bg-white p-3 rounded-xl border border-slate-200 font-mono text-xs text-slate-500">
-                        Total Revenue - (Item Cost × Quantity Sold)
-                    </div>
-                </div>
-
-                <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100">
-                    <div className="flex justify-between items-start mb-4">
-                        <h3 className="font-black text-slate-900 text-lg">Profit Margin</h3>
-                        <span className="bg-amber-100 text-amber-700 text-[10px] font-black uppercase px-2 py-1 rounded">Efficiency</span>
-                    </div>
-                    <p className="text-sm text-slate-600 mb-4 leading-relaxed">
-                        The percentage of revenue that you keep as profit. A higher margin means your pricing strategy is healthy relative to your supplier costs.
-                    </p>
-                    <div className="bg-white p-3 rounded-xl border border-slate-200 font-mono text-xs text-slate-500">
-                        (Gross Profit ÷ Total Revenue) × 100
-                    </div>
-                </div>
-
-                <div className="bg-slate-50 p-6 rounded-2xl border border-slate-100">
-                    <div className="flex justify-between items-start mb-4">
-                        <h3 className="font-black text-slate-900 text-lg">Avg Basket Size</h3>
-                        <span className="bg-purple-100 text-purple-700 text-[10px] font-black uppercase px-2 py-1 rounded">Customer Value</span>
-                    </div>
-                    <p className="text-sm text-slate-600 mb-4 leading-relaxed">
-                        The average amount a customer spends in a single visit. Use this to track if upselling strategies (like "add spice?") are working.
-                    </p>
-                    <div className="bg-white p-3 rounded-xl border border-slate-200 font-mono text-xs text-slate-500">
-                        Total Revenue ÷ Number of Transactions
-                    </div>
-                </div>
-            </div>
-        </div>
+        {/* Financial Intelligence Guide Removed as per CTO Request */}
       </main>
 
       {/* Footer */}
