@@ -5,6 +5,8 @@ import { Toast } from '../components/Toast';
 import { AuthContext } from '../services/AuthContext';
 import { catalogService } from '../services/catalogService';
 
+import { CarcassBreakdown } from '../components/CarcassBreakdown';
+
 interface InventoryProps {
   selectedButcheryId: string;
   initialFilters?: { lowStockOnly?: boolean };
@@ -19,6 +21,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
   
   // View Modes
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isCarcassModalOpen, setIsCarcassModalOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'bulk' | 'audit'>('grid');
   
   const [toast, setToast] = useState<any>(null);
@@ -312,6 +315,12 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
              </div>
 
             <button 
+                onClick={() => setIsCarcassModalOpen(true)} 
+                className="bg-slate-900 text-white px-6 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-premium hover:bg-slate-800 hover:-translate-y-1 transition-all flex items-center justify-center gap-2"
+            >
+                <i className="fas fa-calculator"></i> Carcass Yield
+            </button>
+            <button 
                 onClick={() => setIsModalOpen(true)} 
                 className="flex-[2] md:flex-none bg-primary-600 text-white px-8 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest shadow-premium hover:bg-primary-700 hover:-translate-y-1 transition-all flex items-center justify-center gap-2"
             >
@@ -518,6 +527,18 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                 </div>
             )}
           </div>
+      )}
+
+      {/* Carcass Yield Modal */}
+      {isCarcassModalOpen && (
+          <CarcassBreakdown 
+              selectedButcheryId={selectedButcheryId} 
+              onClose={() => setIsCarcassModalOpen(false)} 
+              onSuccess={() => {
+                  // Refresh inventory
+                  setItems(db.getInventory(selectedButcheryId));
+              }} 
+          />
       )}
 
       {/* Modern SKU Modal */}
