@@ -367,9 +367,38 @@ class DatabaseService {
             this.currentUid = cred.user.uid;
             return { success: true, token: btoa(cred.user.uid) };
         } catch (e: any) {
+            // CTO: Fallback for Staff Accounts created by Owner (Hybrid Login)
+            // If Firebase auth fails (e.g. user not found), check our internal user registry
+            // This allows owners to create staff accounts without needing full Firebase Auth flows
+            const localUser = this.cache.users.find((u: any) => u.email.toLowerCase() === email.toLowerCase());
+            
+            if (localUser && localUser.passwordHash === pass) {
+                // Success: Staff member found in local DB
+                this.currentUid = localUser.id;
+                
+                // Important: If this is a staff member, we need to sync the OWNER'S data
+                // The staff member operates within the Owner's business context
+                const ownerId = localUser.ownerId || localUser.id;
+                
+                if (this.useCloud) {
+                    this.isCloudActive = true;
+                    this.syncProfileAndInfra(ownerId); // Sync the OWNER'S data
+                }
+                
+                return { success: true, token: btoa(localUser.id), user: localUser };
+            }
+
             return { success: false, error: e.message };
         }
       }
+      
+      // 4. Offline / Local-Only Mode Fallback
+      const offlineUser = this.cache.users.find((u: any) => u.email.toLowerCase() === email.toLowerCase());
+      if (offlineUser && offlineUser.passwordHash === pass) {
+          this.currentUid = offlineUser.id;
+          return { success: true, token: btoa(offlineUser.id), user: offlineUser };
+      }
+
       return { success: false, error: "Authentication system offline." };
   }
 
