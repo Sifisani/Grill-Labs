@@ -92,7 +92,9 @@ const AppContent = () => {
             ? <UserManagement />
             : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'profile':
-        return <Profile />;
+        return user?.role === 'owner' 
+            ? <Profile />
+            : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'catalog': // Curator Route
         return hasPermission('inventory_manage')
             ? <CatalogManagement />

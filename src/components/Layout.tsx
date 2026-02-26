@@ -42,7 +42,8 @@ export const Layout: React.FC<LayoutProps> = ({
     { id: 'sales', label: 'Sales History', icon: History, requiredPerm: 'sales_view' },
     { id: 'users', label: 'Team', icon: Users, requiredPerm: 'users_manage' },
     { id: 'catalog', label: 'Catalog', icon: BarChart3, requiredPerm: 'inventory_manage' }, // Assuming catalog needs inventory manage
-    { id: 'profile', label: 'Settings', icon: Settings, requiredPerm: null },
+    // CTO: Settings restricted to Owner only as per request
+    { id: 'profile', label: 'Settings', icon: Settings, requiredPerm: 'owner_only' }, 
   ];
 
   const handleLogout = async () => {
@@ -81,6 +82,7 @@ export const Layout: React.FC<LayoutProps> = ({
           {/* Navigation */}
           <nav className="flex-1 px-4 py-6 space-y-1 overflow-y-auto">
             {navItems.filter(item => {
+                if (item.requiredPerm === 'owner_only') return user?.role === 'owner';
                 if (!item.requiredPerm) return true;
                 return user?.permissions?.includes(item.requiredPerm as any) || user?.role === 'owner';
             }).map((item) => {
