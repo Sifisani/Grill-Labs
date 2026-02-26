@@ -186,11 +186,19 @@ class DatabaseService {
       this.notify();
   }
 
+  // CTO: Helper for generating IDs that sort newest-first naturally (Inverse Timestamp)
+  // This avoids the need for Composite Indexes (where + orderBy) in Firestore
+  private generateSortableId(prefix: string = 'doc'): string {
+      const inverseTimestamp = 9999999999999 - Date.now();
+      const random = Math.random().toString(36).substr(2, 9);
+      return `${prefix}-${inverseTimestamp}-${random}`;
+  }
+
   public async write(coll: string, data: any) {
       await this.ensureReady();
       
-      // CTO: Generate deterministic ID for consistency between Local and Cloud
-      const docId = data.id || (this.db ? doc(collection(this.db, coll)).id : `offline-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`);
+      // CTO: Use Sortable ID
+      const docId = data.id || this.generateSortableId(coll === COLLS.SALES ? 'sale' : 'doc');
       const finalData = { ...data, id: docId };
 
       if (this.db && this.isCloudActive) {
@@ -332,7 +340,9 @@ class DatabaseService {
   }
 
   public async logInventoryAction(log: any) {
-      await this.write(COLLS.INVENTORY_LOGS, log);
+      // Ensure log has a sortable ID if not provided
+      const logData = { ...log, id: log.id?.startsWith('log-') ? log.id : this.generateSortableId('log') };
+      await this.write(COLLS.INVENTORY_LOGS, logData);
   }
 
   public getInventoryLogs(butcheryId: string): InventoryLog[] {
@@ -621,11 +631,15 @@ class DatabaseService {
                      }
                      transaction.update(itemRef, { currentStockLevel: currentStock - item.quantity });
                  }
-                 const saleRef = doc(collection(this.db!, COLLS.SALES));
-                 const finalSale = { ...data, id: saleRef.id, timestamp: new Date().toISOString() };
+                 const saleId = this.generateSortableId('sale');
+                 const saleRef = doc(this.db!, COLLS.SALES, saleId);
+                 const finalSale = { ...data, id: saleId, timestamp: new Date().toISOString() };
                  transaction.set(saleRef, finalSale);
-                 const actRef = doc(collection(this.db!, COLLS.ACTIVITY));
+                 
+                 const actId = this.generateSortableId('act');
+                 const actRef = doc(this.db!, COLLS.ACTIVITY, actId);
                  transaction.set(actRef, {
+                    id: actId, // Ensure ID is in the doc
                     butcheryId: data.butcheryId,
                     type: 'sale',
                     message: `Sale processed: R${data.totalAmount.toFixed(2)}`,
@@ -683,7 +697,7 @@ class DatabaseService {
   }
 
   public async addToMasterCatalog(item: any) {
-      const id = `cat-${Date.now()}`;
+      const id = this.generateSortableId('cat');
       const newItem = { id, ...item };
       this.cache.masterCatalog.push(newItem);
       this.cache.catalogVersion = (this.cache.catalogVersion || 1) + 1;
