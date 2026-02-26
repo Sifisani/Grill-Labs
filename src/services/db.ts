@@ -28,6 +28,7 @@ class DatabaseService {
   private cache: any = {
     users: [], businesses: [], butcheries: [], inventory: [], inventoryLogs: [],
     sales: [], activity: [], messages: [], masterCatalog: [],
+    syncQueue: [], // CTO: Added for offline sync
     catalogVersion: 1
   };
 
@@ -44,7 +45,15 @@ class DatabaseService {
   public isSynced = false;
   public isCloudActive = false;
 
-  constructor() {}
+  constructor() {
+      // CTO: Auto-sync when network returns
+      if (typeof window !== 'undefined') {
+          window.addEventListener('online', () => {
+              console.log("Network restored. Processing Sync Queue...");
+              this.processSyncQueue();
+          });
+      }
+  }
 
   public async init() {
     if (this.initPromise) return this.initPromise;
@@ -63,6 +72,7 @@ class DatabaseService {
                         this.currentUid = user.uid;
                         this.isCloudActive = true;
                         this.syncProfileAndInfra(user.uid);
+                        this.processSyncQueue(); // Try sync on load
                     } else {
                         this.currentUid = null;
                         this.isCloudActive = false;
@@ -166,34 +176,91 @@ class DatabaseService {
 
   public async write(coll: string, data: any) {
       await this.ensureReady();
-      if (this.db) {
+      
+      // CTO: Generate deterministic ID for consistency between Local and Cloud
+      const docId = data.id || (this.db ? doc(collection(this.db, coll)).id : `offline-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`);
+      const finalData = { ...data, id: docId };
+
+      if (this.db && this.isCloudActive) {
         try {
-          const docRef = await addDoc(collection(this.db, coll), data);
-          return { id: docRef.id, ...data };
+          await setDoc(doc(this.db, coll, docId), finalData);
+          return finalData;
         } catch (e) {
-          console.error("Firestore Write Failed:", e);
+          console.warn(`Cloud Write Failed [${coll}], queuing for sync:`, e);
+          this.addToSyncQueue({ type: 'CREATE', coll, data: finalData, docId });
         }
+      } else {
+          // Offline Mode
+          this.addToSyncQueue({ type: 'CREATE', coll, data: finalData, docId });
       }
-      const item = { id: `local-${Date.now()}`, ...data };
+
+      // Update Local Cache
       if (!this.cache[coll]) this.cache[coll] = [];
-      this.cache[coll].push(item);
+      this.cache[coll].push(finalData);
       this.notify();
-      return item;
+      return finalData;
   }
 
   public async update(coll: string, id: string, data: any) {
       await this.ensureReady();
-      if (this.db) {
+      
+      if (this.db && this.isCloudActive) {
           try {
             await updateDoc(doc(this.db, coll, id), data);
           } catch (e) {
-            console.error("Firestore Update Failed:", e);
+            console.warn(`Cloud Update Failed [${coll}/${id}], queuing for sync:`, e);
+            this.addToSyncQueue({ type: 'UPDATE', coll, docId: id, data });
           }
+      } else {
+          this.addToSyncQueue({ type: 'UPDATE', coll, docId: id, data });
       }
+
+      // Update Local Cache
       const idx = this.cache[coll]?.findIndex((i:any)=>i.id===id);
       if (idx !== -1) {
           this.cache[coll][idx] = { ...this.cache[coll][idx], ...data };
           this.notify();
+      }
+  }
+
+  // --- Sync Queue Logic ---
+
+  private addToSyncQueue(action: { type: 'CREATE' | 'UPDATE' | 'DELETE', coll: string, docId: string, data?: any }) {
+      if (!this.cache.syncQueue) this.cache.syncQueue = [];
+      this.cache.syncQueue.push({ ...action, timestamp: Date.now() });
+      this.saveToStorage();
+  }
+
+  public async processSyncQueue() {
+      if (!this.db || !this.cache.syncQueue || this.cache.syncQueue.length === 0) return;
+      
+      console.log(`[Sync] Processing ${this.cache.syncQueue.length} offline actions...`);
+      const queue = [...this.cache.syncQueue];
+      const remaining = [];
+
+      for (const item of queue) {
+          try {
+              if (item.type === 'CREATE') {
+                  await setDoc(doc(this.db, item.coll, item.docId), item.data);
+              } else if (item.type === 'UPDATE') {
+                  await updateDoc(doc(this.db, item.coll, item.docId), item.data);
+              } else if (item.type === 'DELETE') {
+                  await deleteDoc(doc(this.db, item.coll, item.docId));
+              }
+          } catch (e: any) {
+              console.error(`[Sync] Failed to process item ${item.coll}/${item.docId}:`, e.message);
+              // If error is "permission denied" or "not found", maybe drop it? 
+              // For now, keep retrying or implement max retries.
+              remaining.push(item);
+          }
+      }
+
+      this.cache.syncQueue = remaining;
+      this.saveToStorage();
+      if (remaining.length === 0) {
+          console.log("[Sync] All offline actions synchronized successfully.");
+      } else {
+          console.warn(`[Sync] ${remaining.length} actions pending retry.`);
       }
   }
 
