@@ -40,6 +40,7 @@ class DatabaseService {
   private db: Firestore | null = null;
   private auth: Auth | null = null;
   private currentUid: string | null = null;
+  private isHybridLogin = false; // CTO: Flag to protect hybrid sessions from Firebase auth state changes
   
   private initPromise: Promise<void> | null = null;
   public isSynced = false;
@@ -71,14 +72,18 @@ class DatabaseService {
                     if (user) {
                         this.currentUid = user.uid;
                         this.isCloudActive = true;
+                        this.isHybridLogin = false; // Firebase auth takes precedence
                         this.syncProfileAndInfra(user.uid);
                         this.processSyncQueue(); // Try sync on load
                     } else {
-                        this.currentUid = null;
-                        this.isCloudActive = false;
-                        this.isSynced = false;
-                        this.clearCloudSync();
-                        this.notify();
+                        // CTO: Only clear if NOT in a valid hybrid session
+                        if (!this.isHybridLogin) {
+                            this.currentUid = null;
+                            this.isCloudActive = false;
+                            this.isSynced = false;
+                            this.clearCloudSync();
+                            this.notify();
+                        }
                     }
                 });
             } catch (e) {
@@ -450,6 +455,7 @@ class DatabaseService {
             if (localUser && localUser.passwordHash === pass) {
                 // Success: Staff member found in local DB
                 this.currentUid = localUser.id;
+                this.isHybridLogin = true; // CTO: Mark as hybrid session
                 
                 // Important: If this is a staff member, we need to sync the OWNER'S data
                 // The staff member operates within the Owner's business context
@@ -651,6 +657,7 @@ class DatabaseService {
       // 1. Clear Local Persistence immediately
       localStorage.removeItem('token'); 
       this.currentUid = null; 
+      this.isHybridLogin = false; // CTO: Reset hybrid flag
 
       // 2. Attempt Cloud Signout
       if (this.useCloud && this.auth) {
