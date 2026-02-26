@@ -100,6 +100,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
       cashierId: user.id,
       cashierName,
       cashierRole: user.role,
+      ownerId: user.ownerId || user.id, // CTO: Critical for Cloud Sync
       totalAmount: total,
       amountTendered: parseFloat(amountTendered) || total,
       changeGiven: Math.max(0, (parseFloat(amountTendered) || total) - total),
