@@ -118,6 +118,7 @@ export interface SystemActivity {
   userRole: UserRole;
   timestamp: string;
   metadata?: any;
+  ownerId?: string; // CTO: Added for cloud sync
 }
 
 export interface SaleItem {

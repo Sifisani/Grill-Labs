@@ -121,6 +121,7 @@ class DatabaseService {
           { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
           { coll: COLLS.INVENTORY_LOGS, key: 'inventoryLogs', q: query(collection(this.db, COLLS.INVENTORY_LOGS), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(100)) },
           { coll: COLLS.SALES, key: 'sales', q: query(collection(this.db, COLLS.SALES), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(150)) },
+          { coll: COLLS.ACTIVITY, key: 'activity', q: query(collection(this.db, COLLS.ACTIVITY), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(50)) },
       ];
 
       // Special Message Tunnel
@@ -479,6 +480,7 @@ class DatabaseService {
   }
 
   public getAllButcheriesForUser(user: User): Butchery[] { return (this.cache.butcheries || []).filter((b: any) => b.ownerId === (user.ownerId || user.id)); }
+  public getButcheries(ownerId: string): Butchery[] { return (this.cache.butcheries || []).filter((b: any) => b.ownerId === ownerId); }
   public getBusinesses(uid: string): Business[] { return (this.cache.businesses || []).filter((b: any) => b.ownerId === uid); }
   public getUsers(ownerId?: string): User[] { return (this.cache.users || []).filter((u: any) => !ownerId || u.ownerId === ownerId || u.id === ownerId); }
 
@@ -549,7 +551,8 @@ class DatabaseService {
                     message: `Sale processed: R${data.totalAmount.toFixed(2)}`,
                     userName: data.cashierName,
                     userRole: data.cashierRole,
-                    timestamp: new Date().toISOString()
+                    timestamp: new Date().toISOString(),
+                    ownerId: data.ownerId // CTO: Added for sync
                  });
                  return finalSale;
              });
