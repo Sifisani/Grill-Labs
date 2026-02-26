@@ -129,9 +129,10 @@ class DatabaseService {
       const configs = [
           { coll: COLLS.BUTCHERIES, key: 'butcheries', q: query(collection(this.db, COLLS.BUTCHERIES), where('ownerId', '==', ownerId)) },
           { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
-          { coll: COLLS.INVENTORY_LOGS, key: 'inventoryLogs', q: query(collection(this.db, COLLS.INVENTORY_LOGS), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(100)) },
-          { coll: COLLS.SALES, key: 'sales', q: query(collection(this.db, COLLS.SALES), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(150)) },
-          { coll: COLLS.ACTIVITY, key: 'activity', q: query(collection(this.db, COLLS.ACTIVITY), where('ownerId', '==', ownerId), orderBy('timestamp', 'desc'), limit(50)) },
+          // CTO: Removed orderBy from queries to avoid Firestore Composite Index requirements. Sorting is now done client-side.
+          { coll: COLLS.INVENTORY_LOGS, key: 'inventoryLogs', q: query(collection(this.db, COLLS.INVENTORY_LOGS), where('ownerId', '==', ownerId), limit(100)) },
+          { coll: COLLS.SALES, key: 'sales', q: query(collection(this.db, COLLS.SALES), where('ownerId', '==', ownerId), limit(150)) },
+          { coll: COLLS.ACTIVITY, key: 'activity', q: query(collection(this.db, COLLS.ACTIVITY), where('ownerId', '==', ownerId), limit(50)) },
       ];
 
       // Special Message Tunnel
@@ -139,12 +140,11 @@ class DatabaseService {
       // Users need to see THEIR messages + BROADCASTS.
       let messageQuery;
       if (isDev) {
-          messageQuery = query(collection(this.db, COLLS.MESSAGES), orderBy('timestamp', 'desc'), limit(200));
+          messageQuery = query(collection(this.db, COLLS.MESSAGES), limit(200));
       } else {
           messageQuery = query(
               collection(this.db, COLLS.MESSAGES), 
               or(where('userId', '==', ownerId), where('recipientGroup', '==', 'all')), 
-              orderBy('timestamp', 'desc'), 
               limit(50)
           );
       }
@@ -157,7 +157,14 @@ class DatabaseService {
 
       configs.forEach(({ key, q }) => {
           const unsub = onSnapshot(q, (snapshot) => {
-              this.cache[key] = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+              let data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+              
+              // CTO: Client-side sorting to replace Firestore orderBy
+              if (['inventoryLogs', 'sales', 'activity', 'messages'].includes(key)) {
+                  data.sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+              }
+              
+              this.cache[key] = data;
               this.isSynced = true;
               this.notify();
           }, (err) => {
