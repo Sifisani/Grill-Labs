@@ -49,6 +49,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const currentUser = db.getCurrentUser();
       if (currentUser) {
         setUser(currentUser);
+      } else if (db.isSynced && user) {
+         // CTO: Zombie State Fix
+         // If DB is synced but currentUser is null, it means the user was removed from cache (e.g. deleted or tunnel mismatch).
+         // We must logout to prevent "Access Denied" ghost screens.
+         console.warn("[Auth] User lost in sync. Forcing logout.");
+         setUser(null);
+         setToken(null);
       } else if (!db.isSynced && user) {
          // If sync is lost and user was logged in, verify if we should logout
          // NOTE: db.isSynced might be false for local demo users, so we check token existence

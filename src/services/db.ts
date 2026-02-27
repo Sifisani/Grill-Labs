@@ -173,6 +173,15 @@ class DatabaseService {
                   data.sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
               }
               
+              // CTO: Safety Check - If this is the 'users' tunnel, ensure we don't accidentally wipe the Current User
+              // if the query returns empty (e.g. latency). We merge with existing current user if needed.
+              if (key === 'users' && this.currentUid) {
+                  const currentUser = this.cache.users.find((u: any) => u.id === this.currentUid);
+                  if (currentUser && !data.find((u: any) => u.id === this.currentUid)) {
+                      data.push(currentUser);
+                  }
+              }
+
               this.cache[key] = data;
               this.isSynced = true;
               this.notify();
@@ -532,23 +541,19 @@ class DatabaseService {
           isSetupComplete: false
       };
 
-      this.cache.users.push(user);
-      this.cache.businesses.push(business);
+      // CTO: Use robust write() to ensure Sync Queue handles these if offline
+      // This replaces the direct setDoc calls which could fail silently
+      await this.write(COLLS.USERS, user);
+      await this.write(COLLS.BUSINESSES, business);
       
-      if (this.useCloud && this.db) {
-          try {
-              await setDoc(doc(this.db, COLLS.USERS, uid), user);
-              await setDoc(doc(this.db, COLLS.BUSINESSES, business.id), business);
-              const butchery: Butchery = {
-                  id: `butchery-${Date.now()}`,
-                  businessId: business.id,
-                  name: data.primaryBranchName || 'Main Branch',
-                  location: business.address,
-                  ownerId: uid
-              };
-              await setDoc(doc(this.db, COLLS.BUTCHERIES, butchery.id), butchery);
-          } catch (e) { console.error("Cloud registration failed:", e); }
-      }
+      const butchery: Butchery = {
+          id: `butchery-${Date.now()}`,
+          businessId: business.id,
+          name: data.primaryBranchName || 'Main Branch',
+          location: business.address,
+          ownerId: uid
+      };
+      await this.write(COLLS.BUTCHERIES, butchery);
 
       this.currentUid = uid;
       this.isSynced = true;
