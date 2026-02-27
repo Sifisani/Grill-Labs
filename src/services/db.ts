@@ -134,6 +134,10 @@ class DatabaseService {
       const configs = [
           { coll: COLLS.BUTCHERIES, key: 'butcheries', q: query(collection(this.db, COLLS.BUTCHERIES), where('ownerId', '==', ownerId)) },
           { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
+          // CTO: Sync ALL users for this business (Owner + Staff)
+          // This ensures staff accounts created on Device A appear on Device B for login
+          { coll: COLLS.USERS, key: 'users', q: query(collection(this.db, COLLS.USERS), where('ownerId', '==', ownerId)) },
+          
           // CTO: Removed orderBy from queries to avoid Firestore Composite Index requirements. Sorting is now done client-side.
           { coll: COLLS.INVENTORY_LOGS, key: 'inventoryLogs', q: query(collection(this.db, COLLS.INVENTORY_LOGS), where('ownerId', '==', ownerId), limit(100)) },
           { coll: COLLS.SALES, key: 'sales', q: query(collection(this.db, COLLS.SALES), where('ownerId', '==', ownerId), limit(150)) },
@@ -515,7 +519,8 @@ class DatabaseService {
           lastName: data.lastName,
           role: 'owner',
           permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
-          createdAt: new Date().toISOString()
+          createdAt: new Date().toISOString(),
+          ownerId: uid // CTO: Critical - Owner must have ownerId pointing to self for sync queries
       };
       
       const business: Business = {
@@ -597,11 +602,10 @@ class DatabaseService {
           passwordHash: data.passwordHash
       };
       
-      this.cache.users.push(newUser);
-      if (this.useCloud && this.db) {
-          await setDoc(doc(this.db, COLLS.USERS, userId), newUser);
-      }
-      this.notify();
+      // CTO: Critical Fix - Ensure user is written to Cloud immediately via the robust write method
+      // This ensures the user exists in Firestore for other devices to see/login with
+      await this.write(COLLS.USERS, newUser);
+      
       return newUser;
   }
 
