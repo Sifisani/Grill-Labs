@@ -87,18 +87,24 @@ export const UserManagement: React.FC = () => {
             ...(password ? { passwordHash: password } : {})
         });
         setToast({ msg: 'User updated successfully', type: 'success' });
+        setIsModalOpen(false);
     } else {
         // Create user linked to current Owner
+        // CTO: Await the creation to ensure it's queued/written before closing modal
         db.createUser({
           email: email,
           // Explicitly passing passwordHash which is needed for the DB login fallback
           passwordHash: password,
           role: selectedRole,
           permissions: permissions
-        }, currentUser.id); // Pass owner ID as creator
-        setToast({ msg: 'User added successfully', type: 'success' });
+        }, currentUser.id).then(() => {
+            setToast({ msg: 'User added successfully', type: 'success' });
+            setIsModalOpen(false);
+        }).catch(err => {
+            console.error("User creation failed:", err);
+            setToast({ msg: 'Failed to create user. Please try again.', type: 'error' });
+        });
     }
-    setIsModalOpen(false);
   };
 
   const handleDeleteUser = (userToDelete: User) => {

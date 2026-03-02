@@ -56,6 +56,34 @@ class DatabaseService {
       }
   }
 
+  // CTO: Force Sync for Local Users (Heals missing cloud records)
+  public async syncLocalUsersToCloud() {
+      if (!this.db || !this.useCloud || !this.currentUid) return;
+      
+      const currentUser = this.getCurrentUser();
+      if (!currentUser || currentUser.role !== 'owner') return;
+
+      // Find users that are in local cache but might be missing in cloud
+      // We can't easily check cloud existence without querying for each, 
+      // so we just re-write all staff users to be safe.
+      // This is an idempotent operation (setDoc overwrites).
+      
+      const myUsers = this.getUsers(currentUser.id);
+      console.log(`[Sync] Verifying ${myUsers.length} users in cloud...`);
+      
+      for (const user of myUsers) {
+          // Skip the owner themselves (handled by registration/profile sync)
+          if (user.id === currentUser.id) continue;
+          
+          try {
+              // We use the robust write method which handles queueing
+              await this.write(COLLS.USERS, user);
+          } catch (e) {
+              console.warn(`[Sync] Failed to push user ${user.email}:`, e);
+          }
+      }
+  }
+
   public async init() {
     if (this.initPromise) return this.initPromise;
     
@@ -75,6 +103,9 @@ class DatabaseService {
                         this.isHybridLogin = false; // Firebase auth takes precedence
                         this.syncProfileAndInfra(user.uid);
                         this.processSyncQueue(); // Try sync on load
+                        
+                        // CTO: Attempt to heal any missing cloud users
+                        setTimeout(() => this.syncLocalUsersToCloud(), 5000);
                     } else {
                         // CTO: Only clear if NOT in a valid hybrid session
                         if (!this.isHybridLogin) {
