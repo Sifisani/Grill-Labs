@@ -175,11 +175,25 @@ class DatabaseService {
               
               // CTO: Safety Check - If this is the 'users' tunnel, ensure we don't accidentally wipe the Current User
               // if the query returns empty (e.g. latency). We merge with existing current user if needed.
-              if (key === 'users' && this.currentUid) {
-                  const currentUser = this.cache.users.find((u: any) => u.id === this.currentUid);
-                  if (currentUser && !data.find((u: any) => u.id === this.currentUid)) {
-                      data.push(currentUser);
+              if (key === 'users') {
+                  if (this.currentUid) {
+                      const currentUser = this.cache.users.find((u: any) => u.id === this.currentUid);
+                      if (currentUser && !data.find((u: any) => u.id === this.currentUid)) {
+                          data.push(currentUser);
+                      }
                   }
+                  
+                  // CTO: Merge pending users from Sync Queue (Fix for "Added user disappears")
+                  // We look for CREATE actions in syncQueue for the 'users' collection
+                  const pendingUsers = this.cache.syncQueue
+                      .filter((item: any) => item.type === 'CREATE' && item.coll === COLLS.USERS)
+                      .map((item: any) => item.data);
+                  
+                  pendingUsers.forEach((pendingUser: any) => {
+                      if (!data.find((u: any) => u.id === pendingUser.id)) {
+                          data.push(pendingUser);
+                      }
+                  });
               }
 
               this.cache[key] = data;
@@ -538,7 +552,7 @@ class DatabaseService {
           address: data.businessAddress,
           contactNumber: data.businessPhone || '',
           ownerId: uid,
-          isSetupComplete: false
+          isSetupComplete: true // CTO: Set to true immediately as we create the branch below
       };
 
       // CTO: Use robust write() to ensure Sync Queue handles these if offline
