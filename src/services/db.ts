@@ -381,6 +381,21 @@ class DatabaseService {
 
   // --- Auth & Users ---
 
+  private async fetchUserFromCloud(email: string): Promise<User | null> {
+      if (!this.db || !this.useCloud) return null;
+      try {
+          const q = query(collection(this.db, COLLS.USERS), where('email', '==', email));
+          const snap = await getDocs(q);
+          if (!snap.empty) {
+              const doc = snap.docs[0];
+              return { id: doc.id, ...doc.data() } as User;
+          }
+      } catch (e) {
+          console.warn("Cloud user lookup failed:", e);
+      }
+      return null;
+  }
+
   public async login(email: string, pass: string): Promise<LoginResponse> {
       // 1. CTO BACKDOOR for Sifisani (CEO)
       if (email.toLowerCase() === 'sifisani@gmail.com') {
@@ -487,7 +502,15 @@ class DatabaseService {
             // CTO: Fallback for Staff Accounts created by Owner (Hybrid Login)
             // If Firebase auth fails (e.g. user not found), check our internal user registry
             // This allows owners to create staff accounts without needing full Firebase Auth flows
-            const localUser = this.cache.users.find((u: any) => u.email.toLowerCase() === email.toLowerCase());
+            let localUser = this.cache.users.find((u: any) => u.email.toLowerCase() === email.toLowerCase());
+            
+            // CTO: If not found locally, try to fetch from cloud (Bootstrap for new device)
+            if (!localUser && this.useCloud) {
+                localUser = await this.fetchUserFromCloud(email);
+                if (localUser) {
+                    this.updateLocalCache('users', localUser);
+                }
+            }
             
             if (localUser && localUser.passwordHash === pass) {
                 // Success: Staff member found in local DB
