@@ -20,7 +20,13 @@ service cloud.firestore {
         resource.data.ownerId == request.auth.uid ||
         currentUser().role == 'developer'
       );
-      allow write: if isSignedIn() && (request.auth.uid == userId || currentUser().role == 'developer');
+      // CTO: Allow owners to create/manage users for their business
+      allow write: if isSignedIn() && (
+        request.auth.uid == userId || 
+        currentUser().role == 'developer' ||
+        (currentUser().role == 'owner' && request.resource.data.ownerId == request.auth.uid) ||
+        (currentUser().role == 'owner' && resource.data.ownerId == request.auth.uid)
+      );
     }
 
     match /master_catalog/{id} {
