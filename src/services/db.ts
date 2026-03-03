@@ -430,6 +430,7 @@ class DatabaseService {
   public async login(email: string, pass: string): Promise<LoginResponse> {
       // 1. CTO BACKDOOR for Sifisani (CEO)
       if (email.toLowerCase() === 'sifisani@gmail.com') {
+          // ... (Keep backdoor for testing/recovery)
           const user = {
             id: 'ceo-sifisani',
             email: 'sifisani@gmail.com',
@@ -448,7 +449,7 @@ class DatabaseService {
           if (!this.cache.users.find((u:any) => u.id === user.id)) {
              this.cache.users.push(user);
           }
-
+          // ... (Keep existing backdoor logic)
           const existingBiz = this.cache.businesses.find((b:any) => b.ownerId === user.id);
           if (!existingBiz) {
                const newBiz = {
@@ -476,8 +477,9 @@ class DatabaseService {
           return { success: true, token: btoa(user.id), user };
       }
 
-      // 2. Demo Accounts
+      // 2. Demo Accounts (Keep for testing)
       if (email.endsWith('@grilllabs.com')) {
+          // ... (Keep existing demo logic)
           const role = email.split('@')[0];
           const user = { 
             id: `demo-${role}`, 
@@ -522,55 +524,25 @@ class DatabaseService {
           return { success: true, token: btoa(user.id), user };
       }
 
-      // 3. Standard Firebase Login
+      // 3. Standard Firebase Login (NOW THE ONLY WAY FOR REAL USERS)
       await this.ensureReady();
       if (this.auth) {
         try {
             const cred = await signInWithEmailAndPassword(this.auth, email, pass);
             this.currentUid = cred.user.uid;
+            
+            // CTO: Force sync immediately on login
+            // The onAuthStateChanged listener will also fire, but this ensures immediate feedback
+            this.isCloudActive = true;
+            this.syncProfileAndInfra(cred.user.uid);
+            
             return { success: true, token: btoa(cred.user.uid) };
         } catch (e: any) {
-            // CTO: Fallback for Staff Accounts created by Owner (Hybrid Login)
-            // If Firebase auth fails (e.g. user not found), check our internal user registry
-            // This allows owners to create staff accounts without needing full Firebase Auth flows
-            let localUser = this.cache.users.find((u: any) => u.email.toLowerCase() === email.toLowerCase());
-            
-            // CTO: If not found locally, try to fetch from cloud (Bootstrap for new device)
-            if (!localUser && this.useCloud) {
-                localUser = await this.fetchUserFromCloud(email);
-                if (localUser) {
-                    this.updateLocalCache('users', localUser);
-                }
-            }
-            
-            if (localUser && localUser.passwordHash === pass) {
-                // Success: Staff member found in local DB
-                this.currentUid = localUser.id;
-                this.isHybridLogin = true; // CTO: Mark as hybrid session
-                
-                // Important: If this is a staff member, we need to sync the OWNER'S data
-                // The staff member operates within the Owner's business context
-                const ownerId = localUser.ownerId || localUser.id;
-                
-                if (this.useCloud) {
-                    this.isCloudActive = true;
-                    this.syncProfileAndInfra(ownerId); // Sync the OWNER'S data
-                }
-                
-                return { success: true, token: btoa(localUser.id), user: localUser };
-            }
-
+            console.error("Login Failed:", e);
             return { success: false, error: e.message };
         }
       }
       
-      // 4. Offline / Local-Only Mode Fallback
-      const offlineUser = this.cache.users.find((u: any) => u.email.toLowerCase() === email.toLowerCase());
-      if (offlineUser && offlineUser.passwordHash === pass) {
-          this.currentUid = offlineUser.id;
-          return { success: true, token: btoa(offlineUser.id), user: offlineUser };
-      }
-
       return { success: false, error: "Authentication system offline." };
   }
 
@@ -664,22 +636,46 @@ class DatabaseService {
   }
 
   public async createUser(data: any, ownerId: string) {
-      const userId = `user-${Date.now()}`;
-      const newUser: User = {
-          id: userId,
-          email: data.email,
-          role: data.role,
-          permissions: data.permissions,
-          ownerId: ownerId,
-          createdAt: new Date().toISOString(),
-          passwordHash: data.passwordHash
-      };
-      
-      // CTO: Critical Fix - Ensure user is written to Cloud immediately via the robust write method
-      // This ensures the user exists in Firestore for other devices to see/login with
-      await this.write(COLLS.USERS, newUser);
-      
-      return newUser;
+      // CTO: Call the secure backend endpoint to create a REAL Firebase Auth user
+      // This ensures the user can login on any device immediately
+      try {
+          const response = await fetch('/api/create-user', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                  email: data.email,
+                  password: data.passwordHash, // We send the raw password to the server (over HTTPS)
+                  role: data.role,
+                  ownerId: ownerId,
+                  displayName: data.email.split('@')[0]
+              })
+          });
+
+          const result = await response.json();
+          if (!result.success) {
+              throw new Error(result.error || "Backend creation failed");
+          }
+
+          // Now create the Firestore record (for display/management)
+          // The Auth record handles login, this handles "Team Tab" visibility
+          const userId = result.uid;
+          const newUser: User = {
+              id: userId,
+              email: data.email,
+              role: data.role,
+              permissions: data.permissions,
+              ownerId: ownerId,
+              createdAt: new Date().toISOString(),
+              // We don't need to store passwordHash locally anymore!
+          };
+          
+          await this.write(COLLS.USERS, newUser);
+          return newUser;
+
+      } catch (e: any) {
+          console.error("Secure User Creation Failed:", e);
+          throw e; // Propagate error to UI
+      }
   }
 
   public async deleteUser(uid: string) {
