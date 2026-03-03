@@ -7,18 +7,29 @@ console.log("Server starting...");
 function initFirebaseAdmin() {
     try {
         if (!admin.apps.length) {
-            const serviceAccount = process.env.SERVICE_ACCOUNT_JSON;
+            let serviceAccount = process.env.SERVICE_ACCOUNT_JSON;
             console.log("Service Account Present:", !!serviceAccount);
+            
             if (serviceAccount) {
                 console.log("Service Account Length:", serviceAccount.length);
                 try {
+                    // Sanitize: Handle potential copy-paste issues with newlines or quotes
+                    serviceAccount = serviceAccount.trim();
+                    if (serviceAccount.startsWith("'") && serviceAccount.endsWith("'")) {
+                        serviceAccount = serviceAccount.slice(1, -1);
+                    }
+                    if (serviceAccount.startsWith('"') && serviceAccount.endsWith('"')) {
+                        serviceAccount = serviceAccount.slice(1, -1);
+                    }
+
                     const credentials = JSON.parse(serviceAccount);
                     admin.initializeApp({
                         credential: admin.credential.cert(credentials)
                     });
                     console.log("Firebase Admin initialized with Service Account.");
-                } catch (parseError) {
+                } catch (parseError: any) {
                     console.error("Failed to parse SERVICE_ACCOUNT_JSON:", parseError);
+                    console.error("First 50 chars:", serviceAccount.substring(0, 50));
                 }
             } else {
                 admin.initializeApp();
@@ -41,12 +52,20 @@ async function startServer() {
 
       // API routes FIRST
       app.get("/api/health", (req, res) => {
-        res.json({ status: "ok" });
+        res.json({ status: "ok", adminInitialized: !!admin.apps.length });
       });
 
       // CTO: Secure User Creation Endpoint
       app.post("/api/create-user", async (req, res) => {
           try {
+              if (!admin.apps.length) {
+                  // Try to re-init if missing
+                  initFirebaseAdmin();
+                  if (!admin.apps.length) {
+                      return res.status(500).json({ error: "Server Error: Firebase Admin not initialized. Check SERVICE_ACCOUNT_JSON." });
+                  }
+              }
+
               const { email, password, role, ownerId, displayName } = req.body;
               
               if (!email || !password || !role || !ownerId) {
@@ -73,7 +92,8 @@ async function startServer() {
 
           } catch (e: any) {
               console.error("Create User Failed:", e);
-              res.status(500).json({ error: e.message });
+              // Return the actual error message from Firebase
+              res.status(500).json({ error: e.message || "Unknown error during user creation" });
           }
       });
 

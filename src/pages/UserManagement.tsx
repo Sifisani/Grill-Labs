@@ -102,7 +102,8 @@ export const UserManagement: React.FC = () => {
             setIsModalOpen(false);
         }).catch(err => {
             console.error("User creation failed:", err);
-            setToast({ msg: 'Failed to create user. Please try again.', type: 'error' });
+            // CTO: Show the actual error message from the server to help debugging
+            setToast({ msg: `Failed to create user: ${err.message}`, type: 'error' });
         });
     }
   };
