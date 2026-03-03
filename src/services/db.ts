@@ -4,7 +4,7 @@ import {
 } from '../types';
 import { firebaseConfig, isCloudConfigured } from './cloudConfig';
 
-import { initializeApp, FirebaseApp } from 'firebase/app';
+import { initializeApp, FirebaseApp, deleteApp } from 'firebase/app';
 import { 
     getFirestore, collection, addDoc, updateDoc, deleteDoc,
     doc, onSnapshot, query, where, setDoc, getDocs, or,
@@ -636,40 +636,24 @@ class DatabaseService {
   }
 
   public async createUser(data: any, ownerId: string) {
-      // CTO: Call the secure backend endpoint to create a REAL Firebase Auth user
+      // CTO: Use "Secondary App" Pattern to create a user without logging out the current user
+      // This works entirely client-side and bypasses the need for a custom backend server
       try {
-          const response = await fetch('/api/create-user', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                  email: data.email,
-                  password: data.passwordHash,
-                  role: data.role,
-                  ownerId: ownerId,
-                  displayName: data.email.split('@')[0]
-              })
-          });
+          // 1. Initialize a temporary secondary app
+          const secondaryApp = initializeApp(firebaseConfig, "Secondary");
+          const secondaryAuth = getAuth(secondaryApp);
 
-          // CTO: Read raw text first to debug "Unexpected end of JSON input"
-          const text = await response.text();
-          console.log("[CreateUser] Raw Response:", text);
+          // 2. Create the user on the secondary app
+          const userCredential = await createUserWithEmailAndPassword(secondaryAuth, data.email, data.passwordHash);
+          const newUserUid = userCredential.user.uid;
 
-          let result;
-          try {
-              result = JSON.parse(text);
-          } catch (e) {
-              // If the server crashed or returned HTML (e.g. 404/500), this will catch it
-              throw new Error(`Server Error (${response.status}): ${text.substring(0, 100)}...`);
-          }
-
-          if (!result.success) {
-              throw new Error(result.error || "Backend creation failed");
-          }
-
-          // Now create the Firestore record
-          const userId = result.uid;
+          // 3. Sign out immediately to clean up
+          await signOut(secondaryAuth);
+          
+          // 4. Create the Firestore record using the MAIN app (Owner's session)
+          // The security rules allow this because we are the Owner and we are setting ownerId correctly
           const newUser: User = {
-              id: userId,
+              id: newUserUid,
               email: data.email,
               role: data.role,
               permissions: data.permissions,
@@ -678,11 +662,28 @@ class DatabaseService {
           };
           
           await this.write(COLLS.USERS, newUser);
+          
+          // 5. Delete the secondary app instance to free resources
+          // We use the internal _delete() method if deleteApp is not available or just let it be garbage collected
+          // Ideally we should use deleteApp(secondaryApp) but we need to import it.
+          // For now, let's try to delete it properly.
+          try {
+              // @ts-ignore
+              if (typeof deleteApp === 'function') {
+                  await deleteApp(secondaryApp);
+              } else {
+                  // Fallback for older SDKs or if import missing
+                  (secondaryApp as any).delete?.();
+              }
+          } catch (e) {
+              console.warn("Secondary App Cleanup Warning:", e);
+          }
+          
           return newUser;
 
       } catch (e: any) {
-          console.error("Secure User Creation Failed:", e);
-          throw e; // Propagate error to UI
+          console.error("Client-Side User Creation Failed:", e);
+          throw new Error(e.message || "Failed to create user account.");
       }
   }
 
