@@ -637,27 +637,36 @@ class DatabaseService {
 
   public async createUser(data: any, ownerId: string) {
       // CTO: Call the secure backend endpoint to create a REAL Firebase Auth user
-      // This ensures the user can login on any device immediately
       try {
           const response = await fetch('/api/create-user', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
                   email: data.email,
-                  password: data.passwordHash, // We send the raw password to the server (over HTTPS)
+                  password: data.passwordHash,
                   role: data.role,
                   ownerId: ownerId,
                   displayName: data.email.split('@')[0]
               })
           });
 
-          const result = await response.json();
+          // CTO: Read raw text first to debug "Unexpected end of JSON input"
+          const text = await response.text();
+          console.log("[CreateUser] Raw Response:", text);
+
+          let result;
+          try {
+              result = JSON.parse(text);
+          } catch (e) {
+              // If the server crashed or returned HTML (e.g. 404/500), this will catch it
+              throw new Error(`Server Error (${response.status}): ${text.substring(0, 100)}...`);
+          }
+
           if (!result.success) {
               throw new Error(result.error || "Backend creation failed");
           }
 
-          // Now create the Firestore record (for display/management)
-          // The Auth record handles login, this handles "Team Tab" visibility
+          // Now create the Firestore record
           const userId = result.uid;
           const newUser: User = {
               id: userId,
@@ -666,7 +675,6 @@ class DatabaseService {
               permissions: data.permissions,
               ownerId: ownerId,
               createdAt: new Date().toISOString(),
-              // We don't need to store passwordHash locally anymore!
           };
           
           await this.write(COLLS.USERS, newUser);
