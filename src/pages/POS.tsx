@@ -457,7 +457,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
            <div className="fixed inset-0 z-[200] bg-slate-950/95 backdrop-blur-3xl flex items-center justify-center p-6 animate-[fadeIn_0.3s]">
                <div className="bg-white rounded-[4rem] max-w-5xl w-full shadow-2xl overflow-hidden flex flex-col md:flex-row animate-pop">
                     <div className="bg-slate-50 p-12 flex flex-col items-center justify-center border-r border-slate-100 md:w-1/2">
-                         <div ref={receiptRef} className="bg-white p-10 w-full max-w-[320px] shadow-2xl border border-slate-200 font-mono text-[11px] text-black leading-relaxed">
+                         <div className="bg-white p-10 w-full max-w-[320px] shadow-2xl border border-slate-200 font-mono text-[11px] text-black leading-relaxed">
                              <div className="text-center mb-6">
                                 <h4 className="text-2xl font-black mb-1">GRILL LABS</h4>
                                 <p className="text-[8px] uppercase tracking-widest opacity-50">Precision Meat Management</p>
