@@ -149,6 +149,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   };
 
+  // CTO Helper: Smart Timestamp Formatting
+  const formatActivityTime = (isoString: string) => {
+      const date = new Date(isoString);
+      const now = new Date();
+      const isToday = date.toDateString() === now.toDateString();
+      const isYesterday = new Date(now.setDate(now.getDate() - 1)).toDateString() === date.toDateString();
+      
+      const timeStr = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      
+      if (isToday) return `Today, ${timeStr}`;
+      if (isYesterday) return `Yesterday, ${timeStr}`;
+      return `${date.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${timeStr}`;
+  };
+
   return (
     <div className="space-y-8 pb-20 animate-slide-up">
       {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
@@ -292,7 +306,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                               </div>
                               <div>
                                   <p className="text-xs font-black text-slate-800 leading-tight">{a.message}</p>
-                                  <p className="text-[9px] text-slate-400 font-bold uppercase mt-1">{a.userName} &bull; {new Date(a.timestamp).toLocaleTimeString()}</p>
+                                  <p className="text-[9px] text-slate-400 font-bold uppercase mt-1">{a.userName} &bull; {formatActivityTime(a.timestamp)}</p>
                               </div>
                           </div>
                       ))}
