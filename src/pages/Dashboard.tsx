@@ -69,7 +69,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   // --- Intelligence Computations ---
   const todayRevenue = useMemo(() => {
-      const today = new Date().toISOString().split('T')[0];
+      // CTO FIX: Use local date (en-CA gives YYYY-MM-DD format) to respect timezone
+      // This ensures sales made at 1AM are counted as "Today", not "Yesterday" (UTC)
+      const today = new Date().toLocaleDateString('en-CA');
       return sales.filter(s => s.timestamp.startsWith(today)).reduce((acc, s) => acc + s.totalAmount, 0);
   }, [sales]);
 
