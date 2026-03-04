@@ -33,7 +33,72 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
   const [toast, setToast] = useState<any>(null);
   const [isProcessing, setIsProcessing] = useState(false);
 
-  const receiptRef = useRef<HTMLDivElement>(null);
+  const handlePrintReceipt = () => {
+      if (!lastSale) return;
+
+      const printWindow = window.open('', '', 'height=600,width=400');
+      if (!printWindow) return;
+
+      const receiptHtml = `
+          <html>
+          <head>
+              <title>Receipt #${lastSale.id.slice(-6)}</title>
+              <style>
+                  body { font-family: 'Courier New', monospace; font-size: 12px; margin: 0; padding: 10px; width: 80mm; }
+                  .header { text-align: center; margin-bottom: 10px; border-bottom: 1px dashed #000; padding-bottom: 10px; }
+                  .title { font-weight: bold; font-size: 16px; margin: 0; }
+                  .subtitle { font-size: 10px; text-transform: uppercase; }
+                  .meta { font-size: 10px; margin-bottom: 10px; }
+                  .item { display: flex; justify-content: space-between; margin-bottom: 5px; }
+                  .total { border-top: 1px dashed #000; margin-top: 10px; padding-top: 10px; font-weight: bold; font-size: 14px; display: flex; justify-content: space-between; }
+                  .footer { text-align: center; margin-top: 20px; font-size: 10px; }
+                  @media print { @page { margin: 0; } body { margin: 0; } }
+              </style>
+          </head>
+          <body>
+              <div class="header">
+                  <p class="title">GRILL LABS</p>
+                  <p class="subtitle">Precision Meat Management</p>
+              </div>
+              <div class="meta">
+                  <p>TX: #${lastSale.id.slice(-8).toUpperCase()}</p>
+                  <p>DATE: ${new Date(lastSale.timestamp).toLocaleString()}</p>
+                  <p>CASHIER: ${lastSale.cashierName}</p>
+              </div>
+              <div class="items">
+                  ${lastSale.items.map(item => `
+                      <div class="item">
+                          <span>${item.quantity.toFixed(3)} x ${item.name}</span>
+                          <span>R${(item.quantity * item.priceAtSale).toFixed(2)}</span>
+                      </div>
+                  `).join('')}
+              </div>
+              <div class="total">
+                  <span>TOTAL</span>
+                  <span>R${lastSale.totalAmount.toFixed(2)}</span>
+              </div>
+              <div class="item" style="margin-top:5px; font-size:10px;">
+                  <span>TENDERED</span>
+                  <span>R${lastSale.amountTendered.toFixed(2)}</span>
+              </div>
+              <div class="item" style="font-size:10px;">
+                  <span>CHANGE</span>
+                  <span>R${lastSale.changeGiven.toFixed(2)}</span>
+              </div>
+              <div class="footer">
+                  <p>THANK YOU FOR YOUR PATRONAGE</p>
+                  <p>Powered by Grill Labs</p>
+              </div>
+              <script>
+                  window.onload = function() { window.print(); window.close(); }
+              </script>
+          </body>
+          </html>
+      `;
+
+      printWindow.document.write(receiptHtml);
+      printWindow.document.close();
+  };
 
   useEffect(() => {
     const load = () => {
@@ -427,7 +492,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
                         <p className="text-slate-500 font-medium mb-12">Stock levels deducted and revenue logged via secure atomic transaction.</p>
                         
                         <div className="space-y-4 flex-1">
-                            <button onClick={() => window.print()} className="w-full flex items-center gap-6 p-6 bg-slate-50 rounded-3xl border border-slate-100 hover:border-primary-500 hover:bg-primary-50 transition-all group">
+                            <button onClick={handlePrintReceipt} className="w-full flex items-center gap-6 p-6 bg-slate-50 rounded-3xl border border-slate-100 hover:border-primary-500 hover:bg-primary-50 transition-all group">
                                 <div className="w-12 h-12 rounded-2xl bg-white shadow-sm flex items-center justify-center group-hover:bg-primary-600 group-hover:text-white transition-all"><i className="fas fa-print"></i></div>
                                 <div className="text-left">
                                     <p className="font-black text-slate-900">Print Paper Receipt</p>
