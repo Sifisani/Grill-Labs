@@ -403,6 +403,35 @@ class DatabaseService {
       await this.write(COLLS.INVENTORY_LOGS, logData);
   }
 
+  public async deleteInventoryItem(itemId: string, user: User) {
+      const currentItem = this.cache.inventory.find((i: any) => i.id === itemId);
+      if (!currentItem) return;
+
+      // 1. Delete from Cloud/Local
+      const idx = this.cache.inventory.findIndex((i: any) => i.id === itemId);
+      if (idx !== -1) {
+          this.cache.inventory.splice(idx, 1);
+          if (this.useCloud && this.db) {
+              await deleteDoc(doc(this.db, COLLS.INVENTORY, itemId));
+          }
+          this.notify();
+      }
+
+      // 2. Log Deletion
+      await this.logInventoryAction({
+          id: `log-${Date.now()}`,
+          itemId,
+          itemName: currentItem.name,
+          action: 'delete',
+          details: { reason: 'User initiated deletion' },
+          userId: user.id,
+          userEmail: user.email,
+          userRole: user.role,
+          timestamp: new Date().toISOString(),
+          ownerId: user.ownerId || user.id
+      });
+  }
+
   public getInventoryLogs(butcheryId: string): InventoryLog[] {
       const butcheryItemIds = this.getInventory(butcheryId).map(i => i.id);
       return (this.cache.inventoryLogs || [])

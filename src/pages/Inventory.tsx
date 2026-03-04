@@ -150,6 +150,19 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
     }
   };
 
+  const handleDeleteItem = async () => {
+      if (!selectedItem || !user) return;
+      if (window.confirm(`Are you sure you want to delete ${selectedItem.name}? This cannot be undone.`)) {
+          try {
+              await db.deleteInventoryItem(selectedItem.id, user);
+              setToast({ msg: 'Item deleted from ledger', type: 'success' });
+              closeModal();
+          } catch (e) {
+              setToast({ msg: 'Delete failed', type: 'error' });
+          }
+      }
+  };
+
   const closeModal = () => {
       setIsModalOpen(false);
       setSelectedItem(null);
@@ -668,16 +681,27 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                       </div>
                   </div>
                   
-                  <div className="pt-10 flex gap-6 shrink-0">
-                    <button type="button" onClick={closeModal} className="px-10 py-5 font-black text-slate-400 hover:text-slate-950 transition-colors uppercase text-xs tracking-widest">Abort</button>
-                    <button 
-                        type="submit" 
-                        disabled={isSubmitting} 
-                        className="flex-1 bg-slate-950 text-white py-5 rounded-[2rem] font-black shadow-premium hover:bg-primary-600 transition-all uppercase tracking-widest text-xs flex items-center justify-center gap-3"
-                    >
-                        {isSubmitting ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-cloud-upload-alt"></i>}
-                        {selectedItem ? 'Update Asset Ledger' : 'Commit New Asset'}
-                    </button>
+                  <div className="pt-10 flex gap-6 shrink-0 justify-between">
+                    {selectedItem && (
+                        <button 
+                            type="button" 
+                            onClick={handleDeleteItem}
+                            className="px-6 py-5 font-black text-red-400 hover:text-red-600 hover:bg-red-50 rounded-[2rem] transition-colors uppercase text-xs tracking-widest"
+                        >
+                            <i className="fas fa-trash mr-2"></i> Delete
+                        </button>
+                    )}
+                    <div className="flex gap-6 flex-1 justify-end">
+                        <button type="button" onClick={closeModal} className="px-10 py-5 font-black text-slate-400 hover:text-slate-950 transition-colors uppercase text-xs tracking-widest">Abort</button>
+                        <button 
+                            type="submit" 
+                            disabled={isSubmitting} 
+                            className="bg-slate-950 text-white px-10 py-5 rounded-[2rem] font-black shadow-premium hover:bg-primary-600 transition-all uppercase tracking-widest text-xs flex items-center justify-center gap-3"
+                        >
+                            {isSubmitting ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-cloud-upload-alt"></i>}
+                            {selectedItem ? 'Update Asset Ledger' : 'Commit New Asset'}
+                        </button>
+                    </div>
                   </div>
                 </form>
             </div>
