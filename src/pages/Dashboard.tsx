@@ -93,10 +93,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   const hourlyPulse = useMemo(() => {
       const hours: Record<number, number> = {};
+      // Initialize hours from 8 AM to 8 PM
       for (let i = 8; i <= 20; i++) hours[i] = 0;
       
-      sales.forEach(s => {
+      // CTO FIX: Only show TODAY's hourly activity, not all-time history
+      const today = new Date().toLocaleDateString('en-CA');
+      const todaysSales = sales.filter(s => s.timestamp.startsWith(today));
+
+      todaysSales.forEach(s => {
           const h = new Date(s.timestamp).getHours();
+          // Only track business hours (8-20)
           if (hours[h] !== undefined) hours[h] += s.totalAmount;
       });
       return Object.entries(hours).map(([hour, val]) => ({ hour: `${hour}:00`, val }));
