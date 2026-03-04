@@ -74,10 +74,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
   }, [sales]);
 
   const projectedMonth = useMemo(() => {
-      if (sales.length === 0) return 0;
-      const daysSoFar = new Date().getDate();
-      const monthTotal = sales.reduce((acc, s) => acc + s.totalAmount, 0);
-      return (monthTotal / daysSoFar) * 30;
+      const now = new Date();
+      const currentMonthPrefix = now.toISOString().slice(0, 7); // "2026-03"
+      const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+      const daysSoFar = now.getDate();
+      
+      // CTO FIX: Only count sales from THIS month for the projection
+      const monthSales = sales.filter(s => s.timestamp.startsWith(currentMonthPrefix));
+      const monthTotal = monthSales.reduce((acc, s) => acc + s.totalAmount, 0);
+      
+      if (daysSoFar === 0) return 0; // Should not happen, but safety first
+      
+      // Projection: (Average Daily Revenue so far) * Total Days in Month
+      return (monthTotal / daysSoFar) * daysInMonth;
   }, [sales]);
 
   const hourlyPulse = useMemo(() => {
