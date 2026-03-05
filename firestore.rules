@@ -78,26 +78,23 @@ service cloud.firestore {
 
     match /sales/{id} {
       allow read, create, update: if isSignedIn() && (
-        (resource != null && (resource.data.ownerId == request.auth.uid || currentUser().ownerId == resource.data.ownerId)) ||
-        (request.resource != null && (request.resource.data.ownerId == request.auth.uid || currentUser().ownerId == request.resource.data.ownerId)) ||
-        currentUser().role == 'developer'
-      );
+        (resource == null || resource.data.ownerId == request.auth.uid || currentUser().ownerId == resource.data.ownerId) &&
+        (request.resource == null || request.resource.data.ownerId == request.auth.uid || currentUser().ownerId == request.resource.data.ownerId)
+      ) || currentUser().role == 'developer';
     }
 
     match /activity/{id} {
       allow read, create: if isSignedIn() && (
-        (resource != null && (resource.data.ownerId == request.auth.uid || currentUser().ownerId == resource.data.ownerId)) ||
-        (request.resource != null && (request.resource.data.ownerId == request.auth.uid || currentUser().ownerId == request.resource.data.ownerId)) ||
-        currentUser().role == 'developer'
-      );
+        (resource == null || resource.data.ownerId == request.auth.uid || currentUser().ownerId == resource.data.ownerId) &&
+        (request.resource == null || request.resource.data.ownerId == request.auth.uid || currentUser().ownerId == request.resource.data.ownerId)
+      ) || currentUser().role == 'developer';
     }
 
-    match /logs/{id} {
+    match /inventory_logs/{id} {
       allow read, create: if isSignedIn() && (
-        (resource != null && (resource.data.ownerId == request.auth.uid || currentUser().ownerId == resource.data.ownerId)) ||
-        (request.resource != null && (request.resource.data.ownerId == request.auth.uid || currentUser().ownerId == request.resource.data.ownerId)) ||
-        currentUser().role == 'developer'
-      );
+        (resource == null || resource.data.ownerId == request.auth.uid || currentUser().ownerId == resource.data.ownerId) &&
+        (request.resource == null || request.resource.data.ownerId == request.auth.uid || currentUser().ownerId == request.resource.data.ownerId)
+      ) || currentUser().role == 'developer';
     }
 
     match /messages/{id} {

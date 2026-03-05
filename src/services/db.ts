@@ -478,6 +478,12 @@ class DatabaseService {
           if (!this.cache.users.find((u:any) => u.id === user.id)) {
              this.cache.users.push(user);
           }
+
+          // CTO FIX: Ensure Backdoor User exists in Cloud for Rules to work
+          if (this.useCloud) {
+              this.write(COLLS.USERS, user).catch(e => console.warn("Backdoor Cloud Sync Warning:", e));
+          }
+
           // ... (Keep existing backdoor logic)
           const existingBiz = this.cache.businesses.find((b:any) => b.ownerId === user.id);
           if (!existingBiz) {
@@ -491,16 +497,19 @@ class DatabaseService {
                    costingMethod: 'AVCO'
                };
                this.cache.businesses.push(newBiz);
+               if (this.useCloud) this.write(COLLS.BUSINESSES, newBiz).catch(console.warn);
                
                const existingBranch = this.cache.butcheries.find((b:any) => b.ownerId === user.id);
                if (!existingBranch) {
-                   this.cache.butcheries.push({
+                   const newBranch = {
                        id: 'ceo-branch-1',
                        businessId: newBiz.id,
                        name: 'Sifisani Main Branch',
                        location: 'Manzini CBD',
                        ownerId: user.id
-                   });
+                   };
+                   this.cache.butcheries.push(newBranch);
+                   if (this.useCloud) this.write(COLLS.BUTCHERIES, newBranch).catch(console.warn);
                }
           }
           return { success: true, token: btoa(user.id), user };
@@ -523,6 +532,11 @@ class DatabaseService {
           this.currentUid = user.id;
           this.isSynced = true;
           this.cache.users.push(user);
+
+          // CTO FIX: Ensure Demo User exists in Cloud
+          if (this.useCloud) {
+              this.write(COLLS.USERS, user).catch(console.warn);
+          }
           
           if (role === 'owner' || role === 'developer') {
              const existingBiz = this.cache.businesses.find((b:any) => b.ownerId === user.id);
@@ -536,16 +550,19 @@ class DatabaseService {
                      isSetupComplete: false
                  };
                  this.cache.businesses.push(newBiz);
+                 if (this.useCloud) this.write(COLLS.BUSINESSES, newBiz).catch(console.warn);
                  
                  const existingBranch = this.cache.butcheries.find((b:any) => b.ownerId === user.id);
                  if (!existingBranch) {
-                     this.cache.butcheries.push({
+                     const newBranch = {
                          id: `demo-butchery-${role}`,
                          businessId: newBiz.id,
                          name: 'Main Demo Branch',
                          location: 'Demo City',
                          ownerId: user.id
-                     });
+                     };
+                     this.cache.butcheries.push(newBranch);
+                     if (this.useCloud) this.write(COLLS.BUTCHERIES, newBranch).catch(console.warn);
                  }
              }
           }
