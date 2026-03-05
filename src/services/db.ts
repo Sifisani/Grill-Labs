@@ -744,7 +744,7 @@ class DatabaseService {
                  }
                  const saleId = this.generateSortableId('sale');
                  const saleRef = doc(this.db!, COLLS.SALES, saleId);
-                 const finalSale = { ...data, id: saleId, timestamp: new Date().toISOString() };
+                 const finalSale = { ...data, id: saleId, timestamp: new Date().toISOString(), status: 'completed' };
                  transaction.set(saleRef, finalSale);
                  
                  const actId = this.generateSortableId('act');
@@ -768,7 +768,7 @@ class DatabaseService {
           }
       }
 
-      const sale = await this.write(COLLS.SALES, { ...data, timestamp: new Date().toISOString() });
+      const sale = await this.write(COLLS.SALES, { ...data, timestamp: new Date().toISOString(), status: 'completed' });
       for (const item of data.items) {
           const invItem = this.cache.inventory.find((i: any) => i.id === item.inventoryItemId);
           if (invItem) {
@@ -776,6 +776,104 @@ class DatabaseService {
           }
       }
       return sale as Sale;
+  }
+
+  public async voidSale(saleId: string, reason: string, user: User) {
+      await this.ensureReady();
+      
+      const saleIndex = this.cache.sales.findIndex((s: any) => s.id === saleId);
+      if (saleIndex === -1) throw new Error("Sale not found");
+      const sale = this.cache.sales[saleIndex];
+
+      if (sale.status === 'voided') throw new Error("Sale is already voided");
+
+      const voidData = {
+          status: 'voided',
+          voidDetails: {
+              reason,
+              voidedBy: user.id,
+              voidedByName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
+              timestamp: new Date().toISOString()
+          }
+      };
+
+      if (this.useCloud && this.db) {
+          try {
+              await runTransaction(this.db, async (transaction) => {
+                  const saleRef = doc(this.db!, COLLS.SALES, saleId);
+                  const saleDoc = await transaction.get(saleRef);
+                  
+                  if (!saleDoc.exists()) throw new Error("Sale not found in cloud");
+                  if (saleDoc.data().status === 'voided') throw new Error("Sale already voided in cloud");
+
+                  // 1. Mark Sale as Voided
+                  transaction.update(saleRef, voidData);
+
+                  // 2. Restore Inventory
+                  for (const item of sale.items) {
+                      const itemRef = doc(this.db!, COLLS.INVENTORY, item.inventoryItemId);
+                      const itemDoc = await transaction.get(itemRef);
+                      if (itemDoc.exists()) {
+                          const currentStock = itemDoc.data().currentStockLevel || 0;
+                          transaction.update(itemRef, { 
+                              currentStockLevel: currentStock + item.quantity,
+                              lastUpdatedAt: new Date().toISOString(),
+                              lastUpdatedBy: user.id
+                          });
+                      }
+                  }
+
+                  // 3. Log Activity
+                  const actId = this.generateSortableId('act');
+                  const actRef = doc(this.db!, COLLS.ACTIVITY, actId);
+                  transaction.set(actRef, {
+                      id: actId,
+                      butcheryId: sale.butcheryId,
+                      type: 'admin',
+                      message: `Sale #${saleId.slice(-4)} VOIDED: ${reason}`,
+                      userName: voidData.voidDetails.voidedByName,
+                      userRole: user.role,
+                      timestamp: new Date().toISOString(),
+                      ownerId: user.ownerId || user.id,
+                      metadata: { saleId, originalAmount: sale.totalAmount }
+                  });
+              });
+          } catch (e: any) {
+              console.error("Void Transaction Failed:", e);
+              throw e; 
+          }
+      } else {
+          // Local / Offline Mode
+          this.addToSyncQueue({ type: 'UPDATE', coll: COLLS.SALES, docId: saleId, data: voidData });
+          // Note: We don't queue complex inventory restoration for offline sync yet to avoid complexity.
+          // The local cache update below handles the immediate UI state.
+      }
+
+      // Update Local Cache Immediately (Optimistic UI)
+      this.cache.sales[saleIndex] = { ...sale, ...voidData };
+      
+      // Restore Local Inventory Cache
+      sale.items.forEach((item: any) => {
+          const invItem = this.cache.inventory.find((i: any) => i.id === item.inventoryItemId);
+          if (invItem) {
+              invItem.currentStockLevel += item.quantity;
+          }
+      });
+
+      // Add Local Activity Log
+      const actId = `local-act-${Date.now()}`;
+      this.cache.activity.unshift({
+          id: actId,
+          butcheryId: sale.butcheryId,
+          type: 'admin',
+          message: `Sale #${saleId.slice(-4)} VOIDED: ${reason}`,
+          userName: voidData.voidDetails.voidedByName,
+          userRole: user.role,
+          timestamp: new Date().toISOString(),
+          ownerId: user.ownerId || user.id
+      });
+
+      this.notify();
   }
 
   public async logout() { 

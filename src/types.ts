@@ -145,6 +145,13 @@ export interface Sale {
   timestamp: string;
   customerEmail?: string; 
   customerPhone?: string;
+  status?: 'completed' | 'voided';
+  voidDetails?: {
+    reason: string;
+    voidedBy: string;
+    voidedByName: string;
+    timestamp: string;
+  };
 }
 
 export type MessageType = 'system_update' | 'promotion' | 'alert' | 'support_ticket' | 'broadcast';

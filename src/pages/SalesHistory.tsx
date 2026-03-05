@@ -1,12 +1,14 @@
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useContext } from 'react';
 import { db } from '../services/db';
 import { Sale } from '../types';
+import { AuthContext } from '../services/AuthContext';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, 
   ResponsiveContainer, Cell, PieChart, Pie 
 } from 'recharts';
 import { Toast } from '../components/Toast';
+import { AlertTriangle, RotateCcw, X, Check } from 'lucide-react';
 
 const TYPE_COLORS: Record<string, string> = {
   'Beef': '#dc2626', 'Chicken': '#f59e0b', 'Pork': '#db2777', 'Lamb': '#7c3aed',
@@ -15,11 +17,17 @@ const TYPE_COLORS: Record<string, string> = {
 };
 
 export const SalesHistory: React.FC<{ selectedButcheryId: string }> = ({ selectedButcheryId }) => {
+  const { user } = useContext(AuthContext);
   const [sales, setSales] = useState<Sale[]>([]);
   const [filter, setFilter] = useState<'today' | 'week' | 'month'>('week');
   const [activeTab, setActiveTab] = useState<'ledger' | 'intelligence'>('intelligence');
   const [isLoading, setIsLoading] = useState(false);
   const [toast, setToast] = useState<{ msg: string, type: 'success' | 'error' } | null>(null);
+  
+  // Void State
+  const [voidModalOpen, setVoidModalOpen] = useState(false);
+  const [selectedSaleForVoid, setSelectedSaleForVoid] = useState<Sale | null>(null);
+  const [voidReason, setVoidReason] = useState('');
 
   useEffect(() => {
     const load = async () => {
@@ -66,6 +74,8 @@ export const SalesHistory: React.FC<{ selectedButcheryId: string }> = ({ selecte
     const itemPerformance: Record<string, { name: string, qty: number, rev: number, profit: number }> = {};
 
     sales.forEach(s => {
+      if (s.status === 'voided') return; // Skip voided sales
+
       revenue += s.totalAmount;
       s.items.forEach(it => {
         const itCost = (it.costPrice || 0) * it.quantity;
@@ -101,6 +111,29 @@ export const SalesHistory: React.FC<{ selectedButcheryId: string }> = ({ selecte
 
   const handleExport = () => {
       window.print();
+  };
+
+  const handleVoidClick = (sale: Sale) => {
+      setSelectedSaleForVoid(sale);
+      setVoidReason('');
+      setVoidModalOpen(true);
+  };
+
+  const confirmVoid = async () => {
+      if (!selectedSaleForVoid || !user) return;
+      if (!voidReason.trim()) {
+          setToast({ msg: 'Please provide a reason for voiding.', type: 'error' });
+          return;
+      }
+
+      try {
+          await db.voidSale(selectedSaleForVoid.id, voidReason, user);
+          setToast({ msg: 'Sale voided and inventory restored.', type: 'success' });
+          setVoidModalOpen(false);
+      } catch (e: any) {
+          console.error("Void Error:", e);
+          setToast({ msg: e.message || 'Failed to void sale.', type: 'error' });
+      }
   };
 
   return (
@@ -285,21 +318,30 @@ export const SalesHistory: React.FC<{ selectedButcheryId: string }> = ({ selecte
                             ) : (
                                 <div className="grid gap-4">
                                     {sales.map(s => (
-                                        <div key={s.id} className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm hover:shadow-md hover:border-primary-200 transition-all group flex flex-col md:flex-row items-center justify-between gap-6">
+                                        <div key={s.id} className={`bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm transition-all group flex flex-col md:flex-row items-center justify-between gap-6 ${s.status === 'voided' ? 'opacity-60 bg-slate-50' : 'hover:shadow-md hover:border-primary-200'}`}>
                                             <div className="flex items-center gap-6 w-full md:w-auto">
-                                                <div className="w-16 h-16 rounded-2xl bg-slate-50 flex items-center justify-center text-slate-400 font-mono text-xs font-bold border border-slate-100 group-hover:bg-primary-50 group-hover:text-primary-600 group-hover:border-primary-100 transition-colors">
+                                                <div className={`w-16 h-16 rounded-2xl flex items-center justify-center font-mono text-xs font-bold border transition-colors ${s.status === 'voided' ? 'bg-red-50 text-red-400 border-red-100' : 'bg-slate-50 text-slate-400 border-slate-100 group-hover:bg-primary-50 group-hover:text-primary-600 group-hover:border-primary-100'}`}>
                                                     #{s.id.slice(-4)}
                                                 </div>
                                                 <div>
                                                     <div className="flex items-center gap-3 mb-1">
-                                                        <h4 className="font-black text-slate-900 text-lg">R{s.totalAmount.toLocaleString()}</h4>
-                                                        <span className="px-3 py-1 rounded-full bg-green-50 text-green-600 text-[9px] font-black uppercase tracking-widest border border-green-100">Paid</span>
+                                                        <h4 className={`font-black text-lg ${s.status === 'voided' ? 'text-slate-400 line-through' : 'text-slate-900'}`}>R{s.totalAmount.toLocaleString()}</h4>
+                                                        {s.status === 'voided' ? (
+                                                            <span className="px-3 py-1 rounded-full bg-red-100 text-red-600 text-[9px] font-black uppercase tracking-widest border border-red-200">Voided</span>
+                                                        ) : (
+                                                            <span className="px-3 py-1 rounded-full bg-green-50 text-green-600 text-[9px] font-black uppercase tracking-widest border border-green-100">Paid</span>
+                                                        )}
                                                     </div>
                                                     <div className="flex items-center gap-4 text-[10px] font-bold text-slate-400 uppercase tracking-wide">
                                                         <span className="flex items-center gap-1"><i className="fas fa-clock"></i> {new Date(s.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                                                         <span className="flex items-center gap-1"><i className="fas fa-user"></i> {s.cashierName}</span>
                                                         <span className="flex items-center gap-1"><i className="fas fa-credit-card"></i> {s.paymentMethod}</span>
                                                     </div>
+                                                    {s.status === 'voided' && s.voidDetails && (
+                                                        <div className="mt-2 text-[10px] text-red-500 font-bold">
+                                                            Reason: {s.voidDetails.reason}
+                                                        </div>
+                                                    )}
                                                 </div>
                                             </div>
                                             
@@ -319,9 +361,16 @@ export const SalesHistory: React.FC<{ selectedButcheryId: string }> = ({ selecte
                                                         )}
                                                     </div>
                                                 </div>
-                                                <button className="w-12 h-12 rounded-2xl bg-slate-50 text-slate-400 hover:bg-slate-900 hover:text-white transition-all flex items-center justify-center shadow-sm">
-                                                    <i className="fas fa-chevron-right"></i>
-                                                </button>
+                                                
+                                                {s.status !== 'voided' && (
+                                                    <button 
+                                                        onClick={() => handleVoidClick(s)}
+                                                        className="w-12 h-12 rounded-2xl bg-slate-50 text-slate-400 hover:bg-red-50 hover:text-red-500 hover:border-red-100 border border-transparent transition-all flex items-center justify-center shadow-sm"
+                                                        title="Void Transaction"
+                                                    >
+                                                        <RotateCcw size={18} />
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
                                     ))}
@@ -332,6 +381,70 @@ export const SalesHistory: React.FC<{ selectedButcheryId: string }> = ({ selecte
                 </div>
             </div>
           </>
+      )}
+
+      {/* Void Confirmation Modal */}
+      {voidModalOpen && selectedSaleForVoid && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-fadeIn">
+            <div className="bg-white rounded-[2rem] shadow-2xl w-full max-w-md overflow-hidden animate-pop">
+                <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
+                    <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-red-50 flex items-center justify-center text-red-500">
+                            <AlertTriangle size={20} />
+                        </div>
+                        <div>
+                            <h3 className="font-black text-slate-900 text-lg">Void Transaction</h3>
+                            <p className="text-xs font-bold text-slate-400 uppercase tracking-wide">#{selectedSaleForVoid.id.slice(-4)} • R{selectedSaleForVoid.totalAmount.toFixed(2)}</p>
+                        </div>
+                    </div>
+                    <button onClick={() => setVoidModalOpen(false)} className="w-8 h-8 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-50 transition-colors">
+                        <X size={16} />
+                    </button>
+                </div>
+                
+                <div className="p-6 space-y-6">
+                    <div className="bg-red-50 p-4 rounded-xl border border-red-100">
+                        <p className="text-xs text-red-700 font-medium leading-relaxed">
+                            <span className="font-black uppercase tracking-wide block mb-1">Warning</span>
+                            Voiding this sale will immediately reverse the revenue and restore stock levels for <strong>{selectedSaleForVoid.items.length} items</strong>. This action is logged for audit purposes.
+                        </p>
+                    </div>
+
+                    <div className="space-y-2">
+                        <label className="text-xs font-black text-slate-900 uppercase tracking-widest ml-1">Reason for Voiding</label>
+                        <select 
+                            value={voidReason}
+                            onChange={(e) => setVoidReason(e.target.value)}
+                            className="w-full p-4 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
+                        >
+                            <option value="">Select a reason...</option>
+                            <option value="Customer Return">Customer Return</option>
+                            <option value="Cashier Error">Cashier Error</option>
+                            <option value="Payment Failed">Payment Failed</option>
+                            <option value="System Glitch">System Glitch</option>
+                            <option value="Other">Other</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div className="p-6 border-t border-slate-100 bg-slate-50/50 flex gap-3">
+                    <button 
+                        onClick={() => setVoidModalOpen(false)}
+                        className="flex-1 py-4 rounded-xl font-bold text-slate-500 hover:bg-white hover:text-slate-700 hover:shadow-sm transition-all border border-transparent hover:border-slate-200"
+                    >
+                        Cancel
+                    </button>
+                    <button 
+                        onClick={confirmVoid}
+                        disabled={!voidReason}
+                        className="flex-1 py-4 rounded-xl font-bold text-white bg-red-500 hover:bg-red-600 shadow-lg shadow-red-500/20 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                    >
+                        <RotateCcw size={18} />
+                        Confirm Void
+                    </button>
+                </div>
+            </div>
+        </div>
       )}
     </div>
   );
