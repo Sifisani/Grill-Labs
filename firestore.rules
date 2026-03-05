@@ -77,7 +77,7 @@ service cloud.firestore {
     }
 
     match /sales/{id} {
-      allow read, create: if isSignedIn() && (
+      allow read, create, update: if isSignedIn() && (
         (resource != null && (resource.data.ownerId == request.auth.uid || currentUser().ownerId == resource.data.ownerId)) ||
         (request.resource != null && (request.resource.data.ownerId == request.auth.uid || currentUser().ownerId == request.resource.data.ownerId)) ||
         currentUser().role == 'developer'
