@@ -77,24 +77,44 @@ service cloud.firestore {
     }
 
     match /sales/{id} {
+      // Allow read/create/update for owners and their staff
+      // We check if the user is associated with the ownerId of the document
       allow read, create, update: if isSignedIn() && (
-        (resource == null || resource.data.ownerId == request.auth.uid || currentUser().ownerId == resource.data.ownerId) &&
-        (request.resource == null || request.resource.data.ownerId == request.auth.uid || currentUser().ownerId == request.resource.data.ownerId)
+        // For existing docs: User must be the owner OR the document's ownerId must match the user's ownerId
+        (resource == null || resource.data.ownerId == request.auth.uid || resource.data.ownerId == currentUser().ownerId) &&
+        // For new data: The ownerId must match the user's uid OR the user's ownerId
+        (request.resource == null || request.resource.data.ownerId == request.auth.uid || request.resource.data.ownerId == currentUser().ownerId)
       ) || currentUser().role == 'developer';
     }
 
     match /activity/{id} {
       allow read, create: if isSignedIn() && (
-        (resource == null || resource.data.ownerId == request.auth.uid || currentUser().ownerId == resource.data.ownerId) &&
-        (request.resource == null || request.resource.data.ownerId == request.auth.uid || currentUser().ownerId == request.resource.data.ownerId)
+        (resource == null || resource.data.ownerId == request.auth.uid || resource.data.ownerId == currentUser().ownerId) &&
+        (request.resource == null || request.resource.data.ownerId == request.auth.uid || request.resource.data.ownerId == currentUser().ownerId)
       ) || currentUser().role == 'developer';
     }
 
     match /inventory_logs/{id} {
       allow read, create: if isSignedIn() && (
-        (resource == null || resource.data.ownerId == request.auth.uid || currentUser().ownerId == resource.data.ownerId) &&
-        (request.resource == null || request.resource.data.ownerId == request.auth.uid || currentUser().ownerId == request.resource.data.ownerId)
+        (resource == null || resource.data.ownerId == request.auth.uid || resource.data.ownerId == currentUser().ownerId) &&
+        (request.resource == null || request.resource.data.ownerId == request.auth.uid || request.resource.data.ownerId == currentUser().ownerId)
       ) || currentUser().role == 'developer';
+    }
+    
+    match /inventory/{id} {
+      allow read: if isSignedIn() && (
+        resource.data.ownerId == request.auth.uid || 
+        resource.data.ownerId == currentUser().ownerId ||
+        currentUser().role == 'developer'
+      );
+      // Allow updates for stock adjustments (voids/sales) by staff
+      allow create, update, delete: if isSignedIn() && (
+        request.resource.data.ownerId == request.auth.uid || 
+        request.resource.data.ownerId == currentUser().ownerId ||
+        resource.data.ownerId == request.auth.uid ||
+        resource.data.ownerId == currentUser().ownerId ||
+        currentUser().role == 'developer'
+      );
     }
 
     match /messages/{id} {
