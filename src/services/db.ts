@@ -800,23 +800,31 @@ class DatabaseService {
       if (this.useCloud && this.db) {
           try {
               await runTransaction(this.db, async (transaction) => {
+                  // --- PHASE 1: READS ---
                   const saleRef = doc(this.db!, COLLS.SALES, saleId);
                   const saleDoc = await transaction.get(saleRef);
                   
                   if (!saleDoc.exists()) throw new Error("Sale not found in cloud");
                   if (saleDoc.data().status === 'voided') throw new Error("Sale already voided in cloud");
 
+                  // Pre-fetch all inventory items involved
+                  const itemReads = [];
+                  for (const item of sale.items) {
+                      const itemRef = doc(this.db!, COLLS.INVENTORY, item.inventoryItemId);
+                      itemReads.push({ ref: itemRef, qty: item.quantity, snapshot: await transaction.get(itemRef) });
+                  }
+
+                  // --- PHASE 2: WRITES ---
+                  
                   // 1. Mark Sale as Voided
                   transaction.update(saleRef, voidData);
 
                   // 2. Restore Inventory
-                  for (const item of sale.items) {
-                      const itemRef = doc(this.db!, COLLS.INVENTORY, item.inventoryItemId);
-                      const itemDoc = await transaction.get(itemRef);
-                      if (itemDoc.exists()) {
-                          const currentStock = itemDoc.data().currentStockLevel || 0;
-                          transaction.update(itemRef, { 
-                              currentStockLevel: currentStock + item.quantity,
+                  for (const read of itemReads) {
+                      if (read.snapshot.exists()) {
+                          const currentStock = read.snapshot.data().currentStockLevel || 0;
+                          transaction.update(read.ref, { 
+                              currentStockLevel: currentStock + read.qty,
                               lastUpdatedAt: new Date().toISOString(),
                               lastUpdatedBy: user.id
                           });
