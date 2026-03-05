@@ -457,15 +457,30 @@ class DatabaseService {
   }
 
   public async login(email: string, pass: string): Promise<LoginResponse> {
-      // 1. CTO BACKDOOR for Sifisani (CEO)
+      // 1. Try Standard Firebase Login FIRST (The "Right" Way)
+      // This ensures we have a valid request.auth token for Firestore Rules
+      await this.ensureReady();
+      if (this.auth) {
+        try {
+            const cred = await signInWithEmailAndPassword(this.auth, email, pass);
+            this.currentUid = cred.user.uid;
+            this.isCloudActive = true;
+            this.syncProfileAndInfra(cred.user.uid);
+            return { success: true, token: btoa(cred.user.uid) };
+        } catch (e: any) {
+            console.warn("Firebase Login Failed, checking local backdoors...", e.message);
+            // Fall through to backdoors...
+        }
+      }
+
+      // 2. CTO BACKDOOR for Sifisani (CEO) - OFFLINE/RECOVERY MODE ONLY
       if (email.toLowerCase() === 'sifisani@gmail.com') {
-          // ... (Keep backdoor for testing/recovery)
           const user = {
             id: 'ceo-sifisani',
             email: 'sifisani@gmail.com',
             firstName: 'Sifisani',
             lastName: 'CEO',
-            role: 'developer', // UPGRADED ROLE TO DEVELOPER/ADMIN
+            role: 'developer',
             permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
             ownerId: 'ceo-sifisani',
             createdAt: new Date().toISOString()
@@ -473,18 +488,19 @@ class DatabaseService {
           
           this.currentUid = user.id;
           this.isSynced = true;
-          this.isCloudActive = true; 
+          
+          // CRITICAL FIX: If we are here, Firebase Auth failed. 
+          // We MUST disable Cloud to prevent "Missing Permissions" errors.
+          // The user is effectively "Offline" or "Local Only".
+          this.useCloud = false; 
+          this.isCloudActive = false;
+          console.warn("Logged in via Backdoor. Cloud Sync DISABLED to prevent permission errors.");
           
           if (!this.cache.users.find((u:any) => u.id === user.id)) {
              this.cache.users.push(user);
           }
 
-          // CTO FIX: Ensure Backdoor User exists in Cloud for Rules to work
-          if (this.useCloud) {
-              this.write(COLLS.USERS, user).catch(e => console.warn("Backdoor Cloud Sync Warning:", e));
-          }
-
-          // ... (Keep existing backdoor logic)
+          // Ensure basic business data exists locally
           const existingBiz = this.cache.businesses.find((b:any) => b.ownerId === user.id);
           if (!existingBiz) {
                const newBiz = {
@@ -497,27 +513,23 @@ class DatabaseService {
                    costingMethod: 'AVCO'
                };
                this.cache.businesses.push(newBiz);
-               if (this.useCloud) this.write(COLLS.BUSINESSES, newBiz).catch(console.warn);
                
                const existingBranch = this.cache.butcheries.find((b:any) => b.ownerId === user.id);
                if (!existingBranch) {
-                   const newBranch = {
+                   this.cache.butcheries.push({
                        id: 'ceo-branch-1',
                        businessId: newBiz.id,
                        name: 'Sifisani Main Branch',
                        location: 'Manzini CBD',
                        ownerId: user.id
-                   };
-                   this.cache.butcheries.push(newBranch);
-                   if (this.useCloud) this.write(COLLS.BUTCHERIES, newBranch).catch(console.warn);
+                   });
                }
           }
           return { success: true, token: btoa(user.id), user };
       }
 
-      // 2. Demo Accounts (Keep for testing)
+      // 3. Demo Accounts (Offline Mode)
       if (email.endsWith('@grilllabs.com')) {
-          // ... (Keep existing demo logic)
           const role = email.split('@')[0];
           const user = { 
             id: `demo-${role}`, 
@@ -531,12 +543,10 @@ class DatabaseService {
 
           this.currentUid = user.id;
           this.isSynced = true;
+          this.useCloud = false; // Force Offline for Demos
+          this.isCloudActive = false;
+          
           this.cache.users.push(user);
-
-          // CTO FIX: Ensure Demo User exists in Cloud
-          if (this.useCloud) {
-              this.write(COLLS.USERS, user).catch(console.warn);
-          }
           
           if (role === 'owner' || role === 'developer') {
              const existingBiz = this.cache.businesses.find((b:any) => b.ownerId === user.id);
@@ -550,46 +560,24 @@ class DatabaseService {
                      isSetupComplete: false
                  };
                  this.cache.businesses.push(newBiz);
-                 if (this.useCloud) this.write(COLLS.BUSINESSES, newBiz).catch(console.warn);
                  
                  const existingBranch = this.cache.butcheries.find((b:any) => b.ownerId === user.id);
                  if (!existingBranch) {
-                     const newBranch = {
+                     this.cache.butcheries.push({
                          id: `demo-butchery-${role}`,
                          businessId: newBiz.id,
                          name: 'Main Demo Branch',
                          location: 'Demo City',
                          ownerId: user.id
-                     };
-                     this.cache.butcheries.push(newBranch);
-                     if (this.useCloud) this.write(COLLS.BUTCHERIES, newBranch).catch(console.warn);
+                     });
                  }
              }
           }
           
           return { success: true, token: btoa(user.id), user };
       }
-
-      // 3. Standard Firebase Login (NOW THE ONLY WAY FOR REAL USERS)
-      await this.ensureReady();
-      if (this.auth) {
-        try {
-            const cred = await signInWithEmailAndPassword(this.auth, email, pass);
-            this.currentUid = cred.user.uid;
-            
-            // CTO: Force sync immediately on login
-            // The onAuthStateChanged listener will also fire, but this ensures immediate feedback
-            this.isCloudActive = true;
-            this.syncProfileAndInfra(cred.user.uid);
-            
-            return { success: true, token: btoa(cred.user.uid) };
-        } catch (e: any) {
-            console.error("Login Failed:", e);
-            return { success: false, error: e.message };
-        }
-      }
       
-      return { success: false, error: "Authentication system offline." };
+      return { success: false, error: "Authentication failed. Please check your credentials." };
   }
 
   public async registerOwner(data: any): Promise<LoginResponse> {
