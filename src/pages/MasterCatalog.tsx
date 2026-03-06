@@ -2,7 +2,8 @@ import React, { useState, useEffect, useContext } from 'react';
 import { db } from '../services/db';
 import { AuthContext } from '../services/AuthContext';
 import { MasterCatalogItem } from '../types';
-import { Search, Plus, Trash2, Edit, CheckCircle, XCircle, Upload, Image as ImageIcon } from 'lucide-react';
+import { MEAT_LEXICON } from '../constants/lexicon';
+import { Search, Plus, Trash2, Edit, CheckCircle, XCircle, Upload, Image as ImageIcon, Database } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 export const MasterCatalog = () => {
@@ -30,6 +31,34 @@ export const MasterCatalog = () => {
         const unsub = db.subscribe(loadItems);
         return () => unsub();
     }, []);
+
+    const handleSeed = async () => {
+        if (confirm("This will populate the Master Catalog with default items. Continue?")) {
+            setIsSubmitting(true);
+            try {
+                for (const item of MEAT_LEXICON) {
+                    // Check if item already exists to avoid duplicates
+                    const exists = items.some(i => i.name === item.name);
+                    if (!exists) {
+                        await db.addToMasterCatalog({
+                            name: item.name,
+                            category: item.type,
+                            defaultUnit: item.uom as any,
+                            tags: item.tags,
+                            imageUrl: 'https://picsum.photos/200', // Placeholder
+                            isVerified: true
+                        });
+                    }
+                }
+                alert("Catalog seeded successfully!");
+            } catch (e) {
+                console.error(e);
+                alert("Failed to seed catalog");
+            } finally {
+                setIsSubmitting(false);
+            }
+        }
+    };
 
     const handleSave = async () => {
         if (!formData.name) return;
@@ -72,13 +101,25 @@ export const MasterCatalog = () => {
                     <h1 className="text-2xl font-bold text-slate-900">Master Catalog</h1>
                     <p className="text-slate-500">Centralized product database for all branches.</p>
                 </div>
-                <button 
-                    onClick={() => { setEditingItem(null); setIsModalOpen(true); }}
-                    className="bg-orange-600 text-white px-4 py-2 rounded-lg flex items-center hover:bg-orange-700 transition-colors"
-                >
-                    <Plus size={20} className="mr-2" />
-                    Add Master Item
-                </button>
+                <div className="flex space-x-2">
+                    {items.length === 0 && (
+                        <button 
+                            onClick={handleSeed}
+                            disabled={isSubmitting}
+                            className="bg-slate-100 text-slate-700 px-4 py-2 rounded-lg flex items-center hover:bg-slate-200 transition-colors border border-slate-200"
+                        >
+                            <Database size={20} className="mr-2" />
+                            Seed Defaults
+                        </button>
+                    )}
+                    <button 
+                        onClick={() => { setEditingItem(null); setIsModalOpen(true); }}
+                        className="bg-orange-600 text-white px-4 py-2 rounded-lg flex items-center hover:bg-orange-700 transition-colors"
+                    >
+                        <Plus size={20} className="mr-2" />
+                        Add Master Item
+                    </button>
+                </div>
             </div>
 
             {/* Search Bar */}
