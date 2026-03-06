@@ -1,0 +1,203 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "A user of the application",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "firstName": { "type": "string" },
+        "lastName": { "type": "string" },
+        "role": { "type": "string", "enum": ["owner", "manager", "staff", "developer"] },
+        "ownerId": { "type": "string", "description": "ID of the business owner this user belongs to" },
+        "businessId": { "type": "string" },
+        "butcheryId": { "type": "string" }
+      },
+      "required": ["id", "email", "role"]
+    },
+    "Business": {
+      "title": "Business",
+      "description": "A business entity",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "ownerId": { "type": "string" }
+      },
+      "required": ["id", "name", "ownerId"]
+    },
+    "Butchery": {
+      "title": "Butchery",
+      "description": "A specific butchery location",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "businessId": { "type": "string" },
+        "ownerId": { "type": "string" }
+      },
+      "required": ["id", "name", "businessId", "ownerId"]
+    },
+    "InventoryItem": {
+      "title": "Inventory Item",
+      "description": "An item in the inventory",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "butcheryId": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "currentStockLevel": { "type": "number" },
+        "minStockLevel": { "type": "number" },
+        "maxStockLevel": { "type": "number" },
+        "pricePerUnit": { "type": "number" },
+        "costPrice": { "type": "number" },
+        "unitOfMeasure": { "type": "string", "enum": ["kg", "unit"] },
+        "supplierInfo": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "masterItemId": { "type": "string" }
+      },
+      "required": ["id", "butcheryId", "name", "currentStockLevel", "pricePerUnit"]
+    },
+    "Sale": {
+      "title": "Sale",
+      "description": "A sales transaction",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "butcheryId": { "type": "string" },
+        "items": { "type": "array" },
+        "totalAmount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["completed", "voided"] },
+        "ownerId": { "type": "string" },
+        "voidDetails": { 
+            "type": "object",
+            "properties": {
+                "reason": { "type": "string" },
+                "voidedBy": { "type": "string" },
+                "voidedByName": { "type": "string" },
+                "timestamp": { "type": "string", "format": "date-time" }
+            }
+        }
+      },
+      "required": ["id", "butcheryId", "items", "totalAmount", "timestamp", "status"]
+    },
+    "SystemActivity": {
+      "title": "System Activity",
+      "description": "Log of system activities",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "butcheryId": { "type": "string" },
+        "type": { "type": "string" },
+        "message": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "ownerId": { "type": "string" }
+      },
+      "required": ["id", "butcheryId", "message", "timestamp"]
+    },
+    "InventoryLog": {
+      "title": "Inventory Log",
+      "description": "Log of inventory changes",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "inventoryItemId": { "type": "string" },
+        "changeAmount": { "type": "number" },
+        "reason": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "ownerId": { "type": "string" }
+      },
+      "required": ["id", "inventoryItemId", "changeAmount", "timestamp"]
+    },
+    "MasterCatalogItem": {
+      "title": "Master Catalog Item",
+      "description": "A template item in the master catalog",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "defaultUnit": { "type": "string", "enum": ["kg", "unit"] },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "isVerified": { "type": "boolean" }
+      },
+      "required": ["id", "name", "category", "defaultUnit"]
+    },
+    "WastageLog": {
+      "title": "Wastage Log",
+      "description": "Log of inventory wastage",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "butcheryId": { "type": "string" },
+        "inventoryItemId": { "type": "string" },
+        "itemName": { "type": "string" },
+        "quantity": { "type": "number" },
+        "reason": { "type": "string" },
+        "costLoss": { "type": "number" },
+        "reportedBy": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "ownerId": { "type": "string" }
+      },
+      "required": ["id", "butcheryId", "inventoryItemId", "quantity", "reason", "timestamp"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "A message in the system",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "content": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "content", "timestamp"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "User",
+      "description": "Users collection"
+    },
+    "businesses/{businessId}": {
+      "schema": "Business",
+      "description": "Businesses collection"
+    },
+    "butcheries/{butcheryId}": {
+      "schema": "Butchery",
+      "description": "Butcheries collection"
+    },
+    "inventory/{itemId}": {
+      "schema": "InventoryItem",
+      "description": "Inventory items collection"
+    },
+    "sales/{saleId}": {
+      "schema": "Sale",
+      "description": "Sales collection"
+    },
+    "activity/{activityId}": {
+      "schema": "SystemActivity",
+      "description": "System activity logs"
+    },
+    "inventory_logs/{logId}": {
+      "schema": "InventoryLog",
+      "description": "Inventory change logs"
+    },
+    "master_catalog/{itemId}": {
+      "schema": "MasterCatalogItem",
+      "description": "Master catalog items"
+    },
+    "wastage_logs/{logId}": {
+      "schema": "WastageLog",
+      "description": "Wastage logs"
+    },
+    "messages/{messageId}": {
+      "schema": "Message",
+      "description": "Messages"
+    }
+  }
+}

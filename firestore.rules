@@ -8,8 +8,21 @@ service cloud.firestore {
       return request.auth != null;
     }
     
-    function currentUser() {
+    function getUserData() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    
+    function isOwnerOrStaff(docOwnerId) {
+      let user = getUserData();
+      return isSignedIn() && (
+        request.auth.uid == docOwnerId || 
+        (user.ownerId == docOwnerId) ||
+        user.role == 'developer'
+      );
+    }
+
+    function isDeveloper() {
+        return getUserData().role == 'developer';
     }
 
     // --- COLLECTION RULES ---
@@ -18,110 +31,75 @@ service cloud.firestore {
       allow read: if isSignedIn() && (
         request.auth.uid == userId || 
         resource.data.ownerId == request.auth.uid ||
-        currentUser().role == 'developer'
+        isDeveloper()
       );
-      // CTO: Allow owners to create/manage users for their business
       allow write: if isSignedIn() && (
         request.auth.uid == userId || 
-        currentUser().role == 'developer' ||
-        (currentUser().role == 'owner' && request.resource.data.ownerId == request.auth.uid) ||
-        (currentUser().role == 'owner' && resource.data.ownerId == request.auth.uid)
+        isDeveloper() ||
+        (getUserData().role == 'owner' && request.resource.data.ownerId == request.auth.uid) ||
+        (getUserData().role == 'owner' && resource.data.ownerId == request.auth.uid)
       );
     }
 
     match /master_catalog/{id} {
       allow read: if isSignedIn();
       allow write: if isSignedIn() && (
-        currentUser().role == 'owner' || 
-        currentUser().role == 'developer'
+        getUserData().role == 'owner' || 
+        isDeveloper()
       );
     }
 
     match /businesses/{id} {
-      allow read: if isSignedIn() && (
-        resource.data.ownerId == request.auth.uid || 
-        currentUser().ownerId == resource.data.ownerId ||
-        currentUser().role == 'developer'
-      );
+      allow read: if isOwnerOrStaff(resource.data.ownerId);
       allow create: if isSignedIn();
       allow update, delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
     }
 
     match /butcheries/{id} {
-      allow read: if isSignedIn() && (
-        resource.data.ownerId == request.auth.uid || 
-        currentUser().ownerId == resource.data.ownerId ||
-        currentUser().role == 'developer'
-      );
+      allow read: if isOwnerOrStaff(resource.data.ownerId);
       allow create: if isSignedIn() && (
         request.resource.data.ownerId == request.auth.uid || 
-        currentUser().ownerId == request.resource.data.ownerId
+        getUserData().ownerId == request.resource.data.ownerId
       );
       allow update, delete: if isSignedIn() && (
         resource.data.ownerId == request.auth.uid || 
-        currentUser().role == 'developer'
+        isDeveloper()
       );
     }
 
     match /inventory/{id} {
-      allow read: if isSignedIn() && (
-        resource.data.ownerId == request.auth.uid || 
-        currentUser().ownerId == resource.data.ownerId ||
-        currentUser().role == 'developer'
-      );
-      allow create, update, delete: if isSignedIn() && (
-        request.resource.data.ownerId == request.auth.uid || 
-        currentUser().ownerId == request.resource.data.ownerId ||
-        currentUser().role == 'developer'
-      );
+      allow read: if isOwnerOrStaff(resource.data.ownerId);
+      // Allow updates for stock adjustments (voids/sales) by staff
+      allow create, update, delete: if isOwnerOrStaff(request.resource.data.ownerId);
     }
 
     match /sales/{id} {
-      // Allow read/create/update for owners and their staff
-      // We check if the user is associated with the ownerId of the document
-      allow read, create, update: if isSignedIn() && (
-        // For existing docs: User must be the owner OR the document's ownerId must match the user's ownerId
-        (resource == null || resource.data.ownerId == request.auth.uid || resource.data.ownerId == currentUser().ownerId) &&
-        // For new data: The ownerId must match the user's uid OR the user's ownerId
-        (request.resource == null || request.resource.data.ownerId == request.auth.uid || request.resource.data.ownerId == currentUser().ownerId)
-      ) || currentUser().role == 'developer';
+      allow read: if isOwnerOrStaff(resource.data.ownerId);
+      // Allow create/update by staff (for sales and voids)
+      allow create: if isOwnerOrStaff(request.resource.data.ownerId);
+      allow update: if isOwnerOrStaff(resource.data.ownerId); 
     }
 
     match /activity/{id} {
-      allow read, create: if isSignedIn() && (
-        (resource == null || resource.data.ownerId == request.auth.uid || resource.data.ownerId == currentUser().ownerId) &&
-        (request.resource == null || request.resource.data.ownerId == request.auth.uid || request.resource.data.ownerId == currentUser().ownerId)
-      ) || currentUser().role == 'developer';
+      allow read: if isOwnerOrStaff(resource.data.ownerId);
+      allow create: if isOwnerOrStaff(request.resource.data.ownerId);
     }
 
     match /inventory_logs/{id} {
-      allow read, create: if isSignedIn() && (
-        (resource == null || resource.data.ownerId == request.auth.uid || resource.data.ownerId == currentUser().ownerId) &&
-        (request.resource == null || request.resource.data.ownerId == request.auth.uid || request.resource.data.ownerId == currentUser().ownerId)
-      ) || currentUser().role == 'developer';
+       allow read: if isOwnerOrStaff(resource.data.ownerId);
+       allow create: if isOwnerOrStaff(request.resource.data.ownerId);
     }
     
-    match /inventory/{id} {
-      allow read: if isSignedIn() && (
-        resource.data.ownerId == request.auth.uid || 
-        resource.data.ownerId == currentUser().ownerId ||
-        currentUser().role == 'developer'
-      );
-      // Allow updates for stock adjustments (voids/sales) by staff
-      allow create, update, delete: if isSignedIn() && (
-        request.resource.data.ownerId == request.auth.uid || 
-        request.resource.data.ownerId == currentUser().ownerId ||
-        resource.data.ownerId == request.auth.uid ||
-        resource.data.ownerId == currentUser().ownerId ||
-        currentUser().role == 'developer'
-      );
+    match /wastage_logs/{id} {
+       allow read: if isOwnerOrStaff(resource.data.ownerId);
+       allow create: if isOwnerOrStaff(request.resource.data.ownerId);
     }
 
     match /messages/{id} {
       allow read: if isSignedIn() && (
         resource.data.userId == request.auth.uid || 
         resource.data.recipientGroup == 'all' ||
-        currentUser().role == 'developer'
+        isDeveloper()
       );
       allow create: if isSignedIn();
     }

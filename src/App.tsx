@@ -13,7 +13,8 @@ import { LandingPage } from './pages/LandingPage';
 import { PrivacyPolicy } from './pages/PrivacyPolicy';
 import { TermsOfService } from './pages/TermsOfService';
 import { SupportPage } from './pages/SupportPage';
-import { CatalogManagement } from './pages/CatalogManagement';
+import { MasterCatalog } from './pages/MasterCatalog';
+import { WastageLogPage } from './pages/WastageLogPage';
 import { HelpCenter } from './pages/HelpCenter';
 import { AdminMonitor } from './pages/AdminMonitor';
 
@@ -95,9 +96,13 @@ const AppContent = () => {
         return user?.role === 'owner' 
             ? <Profile />
             : <div className="p-8 text-center text-gray-500">Access Denied</div>;
-      case 'catalog': // Curator Route
+      case 'wastage':
         return hasPermission('inventory_manage')
-            ? <CatalogManagement />
+            ? <WastageLogPage selectedButcheryId={selectedButcheryId} />
+            : <div className="p-8 text-center text-gray-500">Access Denied</div>;
+      case 'master-catalog':
+        return hasPermission('inventory_manage')
+            ? <MasterCatalog />
             : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'support':
         return <HelpCenter />;

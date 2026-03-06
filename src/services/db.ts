@@ -21,13 +21,14 @@ const COLLS = {
     SALES: 'sales',
     ACTIVITY: 'activity',
     MESSAGES: 'messages',
-    MASTER_CATALOG: 'master_catalog'
+    MASTER_CATALOG: 'master_catalog',
+    WASTAGE_LOGS: 'wastage_logs'
 };
 
 class DatabaseService {
   private cache: any = {
     users: [], businesses: [], butcheries: [], inventory: [], inventoryLogs: [],
-    sales: [], activity: [], messages: [], masterCatalog: [],
+    sales: [], activity: [], messages: [], masterCatalog: [], wastageLogs: [],
     syncQueue: [], // CTO: Added for offline sync
     catalogVersion: 1
   };
@@ -102,6 +103,7 @@ class DatabaseService {
                         this.isCloudActive = true;
                         this.isHybridLogin = false; // Firebase auth takes precedence
                         this.syncProfileAndInfra(user.uid);
+                        this.syncMasterCatalog(); // CTO: Sync Master Catalog on load
                         this.processSyncQueue(); // Try sync on load
                         
                         // CTO: Attempt to heal any missing cloud users
@@ -155,6 +157,22 @@ class DatabaseService {
       }
   }
 
+  private async syncMasterCatalog() {
+      if (!this.db) return;
+      // Sync Master Catalog (Read-Only for most users, Write for Admin/Curator)
+      // We just sync the whole collection for now as it's likely small (< 1000 items)
+      // or we could limit to recently updated.
+      const q = query(collection(this.db, COLLS.MASTER_CATALOG), limit(500));
+      const unsub = onSnapshot(q, (snapshot) => {
+          const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+          this.cache.masterCatalog = data;
+          this.notify();
+      }, (err) => {
+          console.warn("Master Catalog Sync Warning:", err.message);
+      });
+      this.cloudUnsubscribers.push(unsub);
+  }
+
   private async setupCloudTunnels(ownerId: string, role: string) {
       if (!this.db) return;
       this.clearCloudSync();
@@ -173,6 +191,7 @@ class DatabaseService {
           { coll: COLLS.INVENTORY_LOGS, key: 'inventoryLogs', q: query(collection(this.db, COLLS.INVENTORY_LOGS), where('ownerId', '==', ownerId), limit(100)) },
           { coll: COLLS.SALES, key: 'sales', q: query(collection(this.db, COLLS.SALES), where('ownerId', '==', ownerId), limit(150)) },
           { coll: COLLS.ACTIVITY, key: 'activity', q: query(collection(this.db, COLLS.ACTIVITY), where('ownerId', '==', ownerId), limit(50)) },
+          { coll: COLLS.WASTAGE_LOGS, key: 'wastageLogs', q: query(collection(this.db, COLLS.WASTAGE_LOGS), where('ownerId', '==', ownerId), limit(100)) },
       ];
 
       // Special Message Tunnel
@@ -200,7 +219,7 @@ class DatabaseService {
               let data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
               
               // CTO: Client-side sorting to replace Firestore orderBy
-              if (['inventoryLogs', 'sales', 'activity', 'messages'].includes(key)) {
+              if (['inventoryLogs', 'sales', 'activity', 'messages', 'wastageLogs'].includes(key)) {
                   data.sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
               }
               
@@ -887,6 +906,56 @@ class DatabaseService {
       });
 
       this.notify();
+  }
+
+  public async logWastage(data: any, user: User) {
+      await this.ensureReady();
+      
+      const item = this.cache.inventory.find((i: any) => i.id === data.inventoryItemId);
+      if (!item) throw new Error("Item not found");
+
+      // 1. Create Wastage Log
+      const logId = this.generateSortableId('waste');
+      const logData = {
+          id: logId,
+          ...data,
+          itemName: item.name,
+          costLoss: item.costPrice * data.quantity,
+          reportedBy: user.id,
+          timestamp: new Date().toISOString(),
+          ownerId: user.ownerId || user.id
+      };
+
+      await this.write(COLLS.WASTAGE_LOGS, logData);
+
+      // 2. Reduce Stock
+      const newStock = Math.max(0, item.currentStockLevel - data.quantity);
+      await this.update(COLLS.INVENTORY, item.id, { 
+          currentStockLevel: newStock,
+          lastUpdatedBy: user.id,
+          lastUpdatedAt: new Date().toISOString()
+      });
+
+      // 3. Add to Activity Log
+      const actId = this.generateSortableId('act');
+      await this.write(COLLS.ACTIVITY, {
+          id: actId,
+          butcheryId: data.butcheryId,
+          type: 'stock',
+          message: `Wastage Reported: ${data.quantity}x ${item.name} (${data.reason})`,
+          userName: `${user.firstName} ${user.lastName}`,
+          userRole: user.role,
+          timestamp: new Date().toISOString(),
+          ownerId: user.ownerId || user.id
+      });
+
+      return logData;
+  }
+
+  public getWastageLogs(butcheryId: string) {
+      return (this.cache.wastageLogs || [])
+          .filter((l: any) => l.butcheryId === butcheryId)
+          .sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }
 
   public async logout() { 

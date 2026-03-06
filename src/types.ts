@@ -76,121 +76,127 @@ export interface LexiconItem {
   tags: string[];
 }
 
+export interface MasterCatalogItem {
+  id: string;
+  name: string;
+  category: string; // Renamed from 'type' for clarity, but keeping 'type' for backward compat if needed
+  type?: string; 
+  defaultUnit: 'kg' | 'unit' | 'pack';
+  description?: string;
+  imageUrl?: string;
+  tags?: string[];
+  isVerified?: boolean; // For "Official" vs "User Created" items
+}
+
 export interface InventoryItem {
   id: string;
   butcheryId: string;
+  masterItemId?: string; // Link to Master Catalog
   name: string;
-  type: string;
-  currentStockLevel: number;
-  pricePerUnit: number;
+  category: string; // Renamed from 'type'
+  type: string; // Backward compat - Required
+  currentStock: number; // Renamed from currentStockLevel for brevity
+  currentStockLevel: number; // Backward compat - Required
+  unit: 'kg' | 'unit' | 'pack'; // Renamed from unitOfMeasure
+  unitOfMeasure: 'kg' | 'unit'; // Backward compat - Required
   costPrice: number;
-  minStockLevel: number;
-  maxStockLevel?: number;
-  supplierInfo: string;
-  unitOfMeasure?: 'kg' | 'unit';
+  sellingPrice: number; // Renamed from pricePerUnit
+  pricePerUnit: number; // Backward compat - Required
+  minStock: number; // Renamed from minStockLevel
+  minStockLevel: number; // Backward compat - Required
+  maxStockLevel?: number; // Added for compatibility
+  supplier?: string; // Renamed from supplierInfo
+  supplierInfo?: string; // Backward compat
   batches?: InventoryBatch[];
-  lastUpdatedAt?: string;
-  lastUpdatedBy?: string;
-  lastUpdatedRole?: string;
-}
-
-export interface InventoryLog {
-  id: string;
-  itemId: string;
-  itemName?: string;
-  action: 'create' | 'edit' | 'receive_stock' | 'delete';
-  changes?: Partial<InventoryItem>;
-  details?: any;
-  userId: string;
-  userEmail: string;
-  userRole: string;
-  timestamp: string;
-}
-
-export type ActivityType = 'sale' | 'stock' | 'price' | 'admin' | 'user';
-
-export interface SystemActivity {
-  id: string;
-  butcheryId: string;
-  type: ActivityType;
-  message: string;
-  userName: string;
-  userRole: UserRole;
-  timestamp: string;
-  metadata?: any;
-  ownerId?: string; // CTO: Added for cloud sync
-}
-
-export interface SaleItem {
-  id: string;
-  inventoryItemId: string;
-  quantity: number;
-  priceAtSale: number;
-  costPrice: number;
-  name: string;
-  type: string;
+  lastUpdated?: string;
+  lastUpdatedAt?: string; // Added for compatibility
+  updatedBy?: string;
 }
 
 export interface Sale {
   id: string;
   butcheryId: string;
-  cashierId: string;
-  cashierName?: string;
-  cashierRole?: string;
+  items: {
+      inventoryItemId: string;
+      name: string;
+      quantity: number;
+      price: number;
+      priceAtSale: number; // Backward compat - Required
+      cost: number;
+      costPrice?: number; // Added for compatibility
+      type: string; // Added for compatibility - Required
+  }[];
   totalAmount: number;
-  amountTendered: number;
-  changeGiven: number;
-  paymentMethod: 'cash' | 'card';
-  items: SaleItem[];
+  paymentMethod: 'cash' | 'card' | 'account';
   timestamp: string;
-  customerEmail?: string; 
-  customerPhone?: string;
-  status?: 'completed' | 'voided';
+  status: 'completed' | 'voided';
   voidDetails?: {
-    reason: string;
-    voidedBy: string;
-    voidedByName: string;
-    timestamp: string;
+      reason: string;
+      voidedBy: string;
+      voidedByName: string;
+      timestamp: string;
   };
+  ownerId?: string;
+  cashierName?: string; // Added for compatibility
+  amountTendered: number; // Added for compatibility - Required
+  changeGiven: number; // Added for compatibility - Required
 }
 
-export type MessageType = 'system_update' | 'promotion' | 'alert' | 'support_ticket' | 'broadcast';
+export interface SystemActivity {
+  id: string;
+  butcheryId: string;
+  type: 'admin' | 'sale' | 'system';
+  message: string;
+  userName?: string;
+  userRole?: string;
+  timestamp: string;
+  ownerId?: string;
+  metadata?: any;
+}
 
 export interface Message {
   id: string;
-  sender: 'system' | 'user' | 'admin';
-  userId?: string;
-  userEmail?: string;
-  subject: string;
+  userId?: string; // Made optional
+  userEmail?: string; // Added for compatibility
+  sender?: string; // Added for compatibility
+  subject?: string; // Added for compatibility
   content: string;
-  type: MessageType;
   timestamp: string;
-  isRead: boolean;
-  scheduledFor?: string;
-  status?: 'sent' | 'scheduled' | 'draft' | 'failed';
+  recipientGroup?: 'all' | 'owner' | 'manager';
   readBy?: string[];
-  recipientGroup?: 'all' | 'owners' | 'managers' | 'cashiers';
-}
-
-export interface AuthState {
-  user: User | null;
-  token: string | null;
+  isRead?: boolean; // Added for compatibility
+  type?: string; // Added for compatibility
 }
 
 export interface LoginResponse {
-  success: boolean;
-  token?: string;
-  user?: User;
-  error?: string;
+  success?: boolean; // Added for compatibility
+  error?: string; // Added for compatibility
+  token?: string; // Added for compatibility
+  user?: User; // Made optional
+  business?: Business;
+  butcheries?: Butchery[];
 }
 
-// Fix: Added MasterCatalogItem for Curator management
-export interface MasterCatalogItem {
+export interface InventoryLog {
   id: string;
-  name: string;
-  type: string;
-  tags: string[];
-  imageUrl: string;
-  uom: 'kg' | 'unit';
-  isVerified: boolean;
+  timestamp: string;
+  userRole?: string;
+  userEmail?: string;
+  action: string;
+  itemName: string;
+  changes?: any;
+  details?: any;
+}
+
+export interface WastageLog {
+  id: string;
+  inventoryItemId: string;
+  itemName: string;
+  quantity: number;
+  reason: 'expired' | 'damaged' | 'theft' | 'other';
+  notes?: string;
+  costLoss: number;
+  reportedBy: string;
+  timestamp: string;
+  butcheryId: string;
 }

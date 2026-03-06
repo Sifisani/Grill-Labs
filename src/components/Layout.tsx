@@ -11,7 +11,9 @@ import {
   X,
   LogOut,
   HelpCircle,
-  BarChart3
+  BarChart3,
+  Trash2,
+  BookOpen
 } from 'lucide-react';
 import { Logo } from './Logo';
 import { AuthContext } from '../services/AuthContext';
@@ -40,8 +42,9 @@ export const Layout: React.FC<LayoutProps> = ({
     { id: 'inventory', label: 'Inventory', icon: Package, requiredPerm: 'inventory_view' },
     { id: 'pos', label: 'Point of Sale', icon: ShoppingCart, requiredPerm: 'pos_access' },
     { id: 'sales', label: 'Sales History', icon: History, requiredPerm: 'sales_view' },
+    { id: 'wastage', label: 'Wastage Logs', icon: Trash2, requiredPerm: 'inventory_manage' },
     { id: 'users', label: 'Team', icon: Users, requiredPerm: 'users_manage' },
-    { id: 'catalog', label: 'Catalog', icon: BarChart3, requiredPerm: 'inventory_manage' }, // Assuming catalog needs inventory manage
+    { id: 'master-catalog', label: 'Master Catalog', icon: BookOpen, requiredPerm: 'inventory_manage' }, 
     // CTO: Settings restricted to Owner only as per request
     { id: 'profile', label: 'Settings', icon: Settings, requiredPerm: 'owner_only' }, 
   ];
