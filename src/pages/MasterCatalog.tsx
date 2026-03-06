@@ -36,9 +36,7 @@ export const MasterCatalog = () => {
         setIsSubmitting(true);
         try {
             if (editingItem) {
-                // Edit Logic (Not implemented in DB yet, but placeholder)
-                // await db.updateMasterCatalogItem(editingItem.id, formData);
-                alert("Edit feature coming soon!");
+                await db.updateMasterCatalogItem(editingItem.id, formData);
             } else {
                 await db.addToMasterCatalog({
                     ...formData,
@@ -119,6 +117,16 @@ export const MasterCatalog = () => {
                                     <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">{item.category}</span>
                                 </div>
                                 <div className="flex space-x-1">
+                                    <button 
+                                        onClick={() => {
+                                            setEditingItem(item);
+                                            setFormData(item);
+                                            setIsModalOpen(true);
+                                        }}
+                                        className="p-1 text-slate-400 hover:text-blue-500 transition-colors"
+                                    >
+                                        <Edit size={16} />
+                                    </button>
                                     <button onClick={() => handleDelete(item.id)} className="p-1 text-slate-400 hover:text-red-500 transition-colors">
                                         <Trash2 size={16} />
                                     </button>

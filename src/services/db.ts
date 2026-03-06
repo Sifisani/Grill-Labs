@@ -872,6 +872,14 @@ class DatabaseService {
               });
           } catch (e: any) {
               console.error("Void Transaction Failed:", e);
+              if (e.code === 'permission-denied') {
+                  console.error("Permission Denied Details:", {
+                      uid: this.auth?.currentUser?.uid,
+                      saleId: saleId,
+                      userRole: user.role,
+                      ownerId: user.ownerId || user.id
+                  });
+              }
               throw e; 
           }
       } else {
@@ -997,6 +1005,16 @@ class DatabaseService {
       return newItem;
   }
 
+  public async updateMasterCatalogItem(id: string, data: Partial<MasterCatalogItem>) {
+      const idx = this.cache.masterCatalog.findIndex((i: any) => i.id === id);
+      if (idx !== -1) {
+          this.cache.masterCatalog[idx] = { ...this.cache.masterCatalog[idx], ...data };
+          this.cache.catalogVersion = (this.cache.catalogVersion || 1) + 1;
+          if (this.useCloud && this.db) { await updateDoc(doc(this.db, COLLS.MASTER_CATALOG, id), data); }
+          this.notify();
+      }
+  }
+
   public async deleteFromMasterCatalog(id: string) {
       const idx = this.cache.masterCatalog.findIndex((i: any) => i.id === id);
       if (idx !== -1) {
@@ -1029,7 +1047,8 @@ class DatabaseService {
           content,
           type: 'system_update',
           timestamp: new Date().toISOString(),
-          isRead: false
+          isRead: false,
+          userId: 'all' // Explicitly set to satisfy type
       };
       await this.write(COLLS.MESSAGES, msg);
   }

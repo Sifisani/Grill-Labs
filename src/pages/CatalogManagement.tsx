@@ -105,7 +105,7 @@ export const CatalogManagement: React.FC = () => {
                       <h4 className="font-black text-slate-800 text-lg leading-tight mb-3">{item.name}</h4>
                       
                       <div className="flex flex-wrap gap-1.5 mt-auto">
-                          {item.tags.map((tag, i) => (
+                          {(item.tags || []).map((tag, i) => (
                               <span key={i} className="text-[8px] font-bold text-slate-400 bg-slate-100 px-2 py-1 rounded-lg">#{tag}</span>
                           ))}
                       </div>
