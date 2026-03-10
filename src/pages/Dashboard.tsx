@@ -11,13 +11,15 @@ interface DashboardProps {
   onNavigateToLowStock?: () => void;
   onSelectButchery?: (id: string) => void;
   onNavigateToSettings?: () => void;
+  onNavigateToActivityAudit?: () => void;
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({ 
     selectedButcheryId, 
     onNavigateToLowStock, 
     onSelectButchery,
-    onNavigateToSettings 
+    onNavigateToSettings,
+    onNavigateToActivityAudit
 }) => {
   const { user } = useContext(AuthContext);
   const [butcheries, setButcheries] = useState<Butchery[]>([]);
@@ -311,8 +313,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
               </div>
 
-              <div className="bg-white p-10 rounded-[3.5rem] shadow-premium border border-slate-100">
-                  <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-8 border-b border-slate-50 pb-4">Real-time Activity Audit</h3>
+              <div 
+                  className="bg-white p-10 rounded-[3.5rem] shadow-premium border border-slate-100 cursor-pointer hover:shadow-2xl transition-all group"
+                  onClick={onNavigateToActivityAudit}
+              >
+                  <div className="flex justify-between items-center mb-8 border-b border-slate-50 pb-4">
+                      <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Real-time Activity Audit</h3>
+                      <i className="fas fa-arrow-right text-slate-300 group-hover:text-primary-500 transition-colors"></i>
+                  </div>
                   <div className="space-y-8">
                       {activities.map(a => (
                           <div key={a.id} className="flex gap-5">

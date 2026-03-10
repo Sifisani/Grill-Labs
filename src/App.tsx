@@ -17,6 +17,7 @@ import { MasterCatalog } from './pages/MasterCatalog';
 import { WastageLogPage } from './pages/WastageLogPage';
 import { HelpCenter } from './pages/HelpCenter';
 import { AdminMonitor } from './pages/AdminMonitor';
+import { ActivityAudit } from './pages/ActivityAudit';
 
 const AppContent = () => {
   const { user, isLoading: isAuthLoading } = useContext(AuthContext);
@@ -75,6 +76,7 @@ const AppContent = () => {
                   onNavigateToLowStock={() => navigateToInventory({ lowStockOnly: true })} 
                   onSelectButchery={setSelectedButcheryId}
                   onNavigateToSettings={() => setCurrentPage('profile')}
+                  onNavigateToActivityAudit={() => setCurrentPage('activity_audit')}
                 />;
       case 'inventory':
         return hasPermission('inventory_view') 
@@ -108,8 +110,18 @@ const AppContent = () => {
         return <HelpCenter />;
       case 'admin': // CTO Route
         return <AdminMonitor />;
+      case 'activity_audit':
+        return user?.role === 'owner' || user?.role === 'developer'
+            ? <ActivityAudit selectedButcheryId={selectedButcheryId} onBack={() => setCurrentPage('dashboard')} />
+            : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       default:
-        return <Dashboard selectedButcheryId={selectedButcheryId} onSelectButchery={setSelectedButcheryId} />;
+        return <Dashboard 
+                  selectedButcheryId={selectedButcheryId} 
+                  onNavigateToLowStock={() => navigateToInventory({ lowStockOnly: true })} 
+                  onSelectButchery={setSelectedButcheryId}
+                  onNavigateToSettings={() => setCurrentPage('profile')}
+                  onNavigateToActivityAudit={() => setCurrentPage('activity_audit')}
+                />;
     }
   };
 

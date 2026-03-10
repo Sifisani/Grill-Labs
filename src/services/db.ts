@@ -380,7 +380,25 @@ class DatabaseService {
           timestamp: new Date().toISOString(),
           ownerId // Critical for cloud queries
       });
+
+      // Add to Dashboard Activity Audit
+      await this.logActivity(data.butcheryId, 'inventory', `Added new item: ${newItem.name}`, user);
+
       return newItem;
+  }
+
+  public async logActivity(butcheryId: string, type: string, message: string, user: User) {
+      const actId = this.generateSortableId('act');
+      await this.write(COLLS.ACTIVITY, {
+          id: actId,
+          butcheryId,
+          type,
+          message,
+          userName: user.firstName || user.email,
+          userRole: user.role,
+          timestamp: new Date().toISOString(),
+          ownerId: user.ownerId || user.id
+      });
   }
 
   public async updateInventoryWithLog(itemId: string, data: Partial<InventoryItem>, user: User, logAction: 'edit' | 'receive_stock') {
@@ -414,6 +432,14 @@ class DatabaseService {
           timestamp: new Date().toISOString(),
           ownerId: user.ownerId || user.id
       });
+
+      // 3. Add to Dashboard Activity Audit
+      let msg = `Updated ${currentItem?.name || 'Item'}`;
+      if (logAction === 'receive_stock') {
+          const added = (data.currentStockLevel || 0) - (currentItem?.currentStockLevel || 0);
+          msg = `Received ${added} ${currentItem?.unit || 'units'} of ${currentItem?.name}`;
+      }
+      await this.logActivity(data.butcheryId || currentItem?.butcheryId || '', 'inventory', msg, user);
   }
 
   public async logInventoryAction(log: any) {
@@ -449,6 +475,9 @@ class DatabaseService {
           timestamp: new Date().toISOString(),
           ownerId: user.ownerId || user.id
       });
+
+      // 3. Add to Dashboard Activity Audit
+      await this.logActivity(currentItem.butcheryId, 'inventory', `Deleted ${currentItem.name} from inventory`, user);
   }
 
   public getInventoryLogs(butcheryId: string): InventoryLog[] {
