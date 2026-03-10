@@ -69,20 +69,24 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   // --- Intelligence Computations ---
   const todayRevenue = useMemo(() => {
-      // CTO FIX: Use local date (en-CA gives YYYY-MM-DD format) to respect timezone
-      // This ensures sales made at 1AM are counted as "Today", not "Yesterday" (UTC)
-      const today = new Date().toLocaleDateString('en-CA');
-      return sales.filter(s => s.timestamp.startsWith(today)).reduce((acc, s) => acc + s.totalAmount, 0);
+      // CTO FIX: Parse timestamps to local Date objects to avoid UTC string mismatch
+      const todayStr = new Date().toDateString();
+      return sales.filter(s => new Date(s.timestamp).toDateString() === todayStr)
+                  .reduce((acc, s) => acc + s.totalAmount, 0);
   }, [sales]);
 
   const projectedMonth = useMemo(() => {
       const now = new Date();
-      const currentMonthPrefix = now.toISOString().slice(0, 7); // "2026-03"
-      const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+      const currentMonth = now.getMonth();
+      const currentYear = now.getFullYear();
+      const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
       const daysSoFar = now.getDate();
       
-      // CTO FIX: Only count sales from THIS month for the projection
-      const monthSales = sales.filter(s => s.timestamp.startsWith(currentMonthPrefix));
+      // CTO FIX: Compare local month/year instead of UTC string prefix
+      const monthSales = sales.filter(s => {
+          const d = new Date(s.timestamp);
+          return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
+      });
       const monthTotal = monthSales.reduce((acc, s) => acc + s.totalAmount, 0);
       
       if (daysSoFar === 0) return 0; // Should not happen, but safety first
@@ -93,18 +97,29 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   const hourlyPulse = useMemo(() => {
       const hours: Record<number, number> = {};
-      // Initialize hours from 8 AM to 8 PM
-      for (let i = 8; i <= 20; i++) hours[i] = 0;
       
-      // CTO FIX: Only show TODAY's hourly activity, not all-time history
-      const today = new Date().toLocaleDateString('en-CA');
-      const todaysSales = sales.filter(s => s.timestamp.startsWith(today));
+      // CTO FIX: Parse timestamps to local Date objects to avoid UTC string mismatch
+      const todayStr = new Date().toDateString();
+      const todaysSales = sales.filter(s => new Date(s.timestamp).toDateString() === todayStr);
+
+      // Find the range of hours to display (default 6 AM to 8 PM, expand if needed)
+      let minHour = 6;
+      let maxHour = 20;
 
       todaysSales.forEach(s => {
           const h = new Date(s.timestamp).getHours();
-          // Only track business hours (8-20)
-          if (hours[h] !== undefined) hours[h] += s.totalAmount;
+          if (h < minHour) minHour = h;
+          if (h > maxHour) maxHour = h;
       });
+
+      // Initialize the dynamic range
+      for (let i = minHour; i <= maxHour; i++) hours[i] = 0;
+
+      todaysSales.forEach(s => {
+          const h = new Date(s.timestamp).getHours();
+          hours[h] += s.totalAmount;
+      });
+      
       return Object.entries(hours).map(([hour, val]) => ({ hour: `${hour}:00`, val }));
   }, [sales]);
 
