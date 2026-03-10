@@ -222,7 +222,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           {/* Main Visual Intelligence */}
           <div className="lg:col-span-8 space-y-8">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                  <div className="bg-white p-10 rounded-[3rem] shadow-premium border border-slate-100 relative overflow-hidden group">
+                  <div className="bg-white p-10 rounded-[3rem] shadow-premium border border-slate-100 relative overflow-hidden group hover:shadow-2xl hover:-translate-y-1 transition-all duration-300">
                       <div className="relative z-10">
                           <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Projected Monthly Revenue</p>
                           <p className="text-5xl font-black text-slate-900 tracking-tighter">R{projectedMonth.toLocaleString(undefined, { maximumFractionDigits: 0 })}</p>
@@ -231,10 +231,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                               <span>AI Forecasting Active</span>
                           </div>
                       </div>
-                      <div className="absolute bottom-0 right-0 w-40 h-40 bg-primary-500/5 blur-[80px] -mr-10 -mb-10"></div>
+                      <div className="absolute bottom-0 right-0 w-40 h-40 bg-primary-500/5 blur-[80px] -mr-10 -mb-10 group-hover:bg-primary-500/10 transition-colors duration-500"></div>
                   </div>
 
-                  <div className="bg-white p-10 rounded-[3rem] shadow-premium border border-slate-100 relative overflow-hidden">
+                  <div className="bg-white p-10 rounded-[3rem] shadow-premium border border-slate-100 relative overflow-hidden hover:shadow-2xl hover:-translate-y-1 transition-all duration-300">
                       <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Today's Performance</p>
                       <p className="text-5xl font-black text-slate-900 tracking-tighter">R{todayRevenue.toLocaleString()}</p>
                       <div className="mt-4 flex items-center gap-2 text-green-500 font-black text-[10px] uppercase">
@@ -248,7 +248,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <MarketPulse />
 
               {/* Hourly Pulse Heatmap */}
-              <div className="bg-white p-10 rounded-[3.5rem] shadow-premium border border-slate-100">
+              <div className="bg-white p-10 rounded-[3.5rem] shadow-premium border border-slate-100 hover:shadow-2xl hover:-translate-y-1 transition-all duration-300">
                   <div className="flex justify-between items-center mb-10">
                       <div>
                         <h3 className="text-lg font-black text-slate-900 uppercase tracking-widest">Business Pulse</h3>
@@ -270,7 +270,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
           {/* Right Sidebar: Operational Audit */}
           <div className="lg:col-span-4 space-y-6">
-              <div className="bg-slate-900 text-white p-10 rounded-[3.5rem] shadow-2xl relative overflow-hidden flex flex-col h-full max-h-[600px]">
+              <div className="bg-slate-900 text-white p-10 rounded-[3.5rem] shadow-2xl relative overflow-hidden flex flex-col h-full max-h-[600px] hover:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)] hover:-translate-y-1 transition-all duration-300">
                   <h3 className="text-xl font-black mb-8 flex items-center gap-3 shrink-0">
                       <i className="fas fa-layer-group text-primary-500"></i> Local Network
                   </h3>
@@ -314,7 +314,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
 
               <div 
-                  className="bg-white p-10 rounded-[3.5rem] shadow-premium border border-slate-100 cursor-pointer hover:shadow-2xl transition-all group"
+                  className="bg-white p-10 rounded-[3.5rem] shadow-premium border border-slate-100 cursor-pointer hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 group"
                   onClick={onNavigateToActivityAudit}
               >
                   <div className="flex justify-between items-center mb-8 border-b border-slate-50 pb-4">
