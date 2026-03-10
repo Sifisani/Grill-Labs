@@ -12,7 +12,7 @@ import {
 } from 'firebase/firestore';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged, Auth } from 'firebase/auth';
 
-const COLLS = {
+export const COLLS = {
     USERS: 'users',
     BUSINESSES: 'businesses',
     BUTCHERIES: 'butcheries',
@@ -37,9 +37,9 @@ class DatabaseService {
   private cloudUnsubscribers: (() => void)[] = [];
   private profileUnsub: (() => void) | null = null;
   public useCloud = false; 
-  private app: FirebaseApp | null = null;
-  private db: Firestore | null = null;
-  private auth: Auth | null = null;
+  public app: FirebaseApp | null = null;
+  public db: Firestore | null = null;
+  public auth: Auth | null = null;
   private currentUid: string | null = null;
   private isHybridLogin = false; // CTO: Flag to protect hybrid sessions from Firebase auth state changes
   
