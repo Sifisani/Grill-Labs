@@ -1025,6 +1025,7 @@ class DatabaseService {
   }
 
   public async addToMasterCatalog(item: any) {
+      if (!this.cache.masterCatalog) this.cache.masterCatalog = [];
       const id = this.generateSortableId('cat');
       const newItem = { id, ...item };
       this.cache.masterCatalog.push(newItem);
@@ -1035,6 +1036,7 @@ class DatabaseService {
   }
 
   public async updateMasterCatalogItem(id: string, data: Partial<MasterCatalogItem>) {
+      if (!this.cache.masterCatalog) this.cache.masterCatalog = [];
       const idx = this.cache.masterCatalog.findIndex((i: any) => i.id === id);
       if (idx !== -1) {
           this.cache.masterCatalog[idx] = { ...this.cache.masterCatalog[idx], ...data };
@@ -1045,6 +1047,7 @@ class DatabaseService {
   }
 
   public async deleteFromMasterCatalog(id: string) {
+      if (!this.cache.masterCatalog) this.cache.masterCatalog = [];
       const idx = this.cache.masterCatalog.findIndex((i: any) => i.id === id);
       if (idx !== -1) {
           this.cache.masterCatalog.splice(idx, 1);
