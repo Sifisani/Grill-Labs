@@ -18,6 +18,7 @@ import { WastageLogPage } from './pages/WastageLogPage';
 import { HelpCenter } from './pages/HelpCenter';
 import { AdminMonitor } from './pages/AdminMonitor';
 import { ActivityAudit } from './pages/ActivityAudit';
+import { Messages } from './pages/Messages';
 
 const AppContent = () => {
   const { user, isLoading: isAuthLoading } = useContext(AuthContext);
@@ -25,6 +26,7 @@ const AppContent = () => {
   const [selectedButcheryId, setSelectedButcheryId] = useState<string>('');
   const [inventoryFilter, setInventoryFilter] = useState<{ lowStockOnly?: boolean }>({});
   const [authView, setAuthView] = useState<'landing' | 'login' | 'privacy' | 'terms' | 'support'>('landing');
+  const [isMessagesOpen, setIsMessagesOpen] = useState(false);
 
   // CTO UPDATE: Removed the blocking 'requiresSetup' logic. 
   // Configuration is now handled via the Dashboard Nudge -> Profile Settings flow.
@@ -107,7 +109,7 @@ const AppContent = () => {
             ? <MasterCatalog />
             : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'support':
-        return <HelpCenter />;
+        return <HelpCenter onOpenChat={() => setIsMessagesOpen(true)} />;
       case 'admin': // CTO Route
         return <AdminMonitor />;
       case 'activity_audit':
@@ -126,7 +128,7 @@ const AppContent = () => {
   };
 
   // If user is developer and explicitly wants to see admin, don't wrap in Standard Layout
-  if (currentPage === 'admin' && user.role === 'developer') {
+  if (currentPage === 'admin' && user?.role === 'developer') {
       return (
         <>
             <div className="fixed top-4 right-4 z-[9999]">
@@ -140,14 +142,17 @@ const AppContent = () => {
   }
 
   return (
-    <Layout 
-      currentPage={currentPage} 
-      setCurrentPage={setCurrentPage} 
-      selectedButcheryId={selectedButcheryId}
-      setSelectedButcheryId={setSelectedButcheryId}
-    >
-      {renderPage()}
-    </Layout>
+    <>
+      <Layout 
+        currentPage={currentPage} 
+        setCurrentPage={setCurrentPage} 
+        selectedButcheryId={selectedButcheryId}
+        setSelectedButcheryId={setSelectedButcheryId}
+      >
+        {renderPage()}
+      </Layout>
+      <Messages isOpen={isMessagesOpen} onClose={() => setIsMessagesOpen(false)} />
+    </>
   );
 };
 

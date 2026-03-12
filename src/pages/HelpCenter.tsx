@@ -1,6 +1,10 @@
 import React from 'react';
 
-export const HelpCenter: React.FC = () => {
+interface HelpCenterProps {
+  onOpenChat: () => void;
+}
+
+export const HelpCenter: React.FC<HelpCenterProps> = ({ onOpenChat }) => {
   return (
     <div className="space-y-8 animate-slide-up pb-20">
       {/* Header Section */}
@@ -30,6 +34,16 @@ export const HelpCenter: React.FC = () => {
                 </p>
                 
                 <div className="space-y-4">
+                    <button onClick={onOpenChat} className="w-full flex items-center gap-4 p-4 rounded-2xl bg-primary-600 hover:bg-primary-500 text-white transition-colors group shadow-lg shadow-primary-900/20">
+                        <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center text-white shadow-sm transition-colors">
+                            <i className="fas fa-comments"></i>
+                        </div>
+                        <div className="text-left">
+                            <div className="text-[10px] font-black uppercase tracking-widest opacity-70">Live Support</div>
+                            <div className="font-bold text-sm">Open Chat Console</div>
+                        </div>
+                    </button>
+
                     <a href="mailto:sifisani@egrogen.com" className="flex items-center gap-4 p-4 rounded-2xl bg-slate-50 hover:bg-primary-50 hover:text-primary-700 transition-colors group border border-slate-100">
                         <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center text-slate-400 group-hover:text-primary-500 shadow-sm transition-colors">
                             <i className="fas fa-envelope"></i>

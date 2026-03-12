@@ -23,6 +23,10 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
   const [broadcasts, setBroadcasts] = useState<Message[]>([]);
   const [chatInput, setChatInput] = useState('');
   
+  // Broadcast State
+  const [broadcastSubject, setBroadcastSubject] = useState('');
+  const [broadcastBody, setBroadcastBody] = useState('');
+  
   // Admin Diagnostics
   const [catalogLogs, setCatalogLogs] = useState<CatalogLog[]>([]);
   
@@ -134,7 +138,19 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
 
   const handleSendBroadcast = async (e: React.FormEvent) => {
       e.preventDefault();
-      // ... same as before
+      if (!broadcastSubject || !broadcastBody) return;
+      
+      setIsSending(true);
+      try {
+          await db.sendBroadcastMessage(broadcastSubject, broadcastBody);
+          setToast({ msg: 'Global Broadcast Sent Successfully', type: 'success' });
+          setBroadcastSubject('');
+          setBroadcastBody('');
+      } catch (err) {
+          setToast({ msg: 'Broadcast Failed', type: 'error' });
+      } finally {
+          setIsSending(false);
+      }
   };
 
   return (
@@ -299,8 +315,46 @@ export const Messages: React.FC<MessagesProps> = ({ isOpen, onClose }) => {
                                 <h3 className="font-black text-blue-900">System Broadcast</h3>
                                 <p className="text-xs text-blue-700 mt-1">Send an announcement to ALL users.</p>
                             </div>
-                            {/* ... (Existing Broadcast Form logic goes here if needed, simplified for brevity as user focused on Chat) ... */}
-                            <div className="text-center text-gray-400 text-xs mt-10">Broadcast feature available in Admin Monitor.</div>
+                            
+                            <form onSubmit={handleSendBroadcast} className="space-y-6">
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 mb-2 uppercase">Subject Line</label>
+                                    <input 
+                                        value={broadcastSubject}
+                                        onChange={e => setBroadcastSubject(e.target.value)}
+                                        className="w-full bg-white border border-gray-200 p-4 rounded-xl text-gray-900 focus:border-blue-500 outline-none shadow-sm" 
+                                        placeholder="e.g. System Maintenance Update"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs font-bold text-gray-500 mb-2 uppercase">Message Body</label>
+                                    <textarea 
+                                        value={broadcastBody}
+                                        onChange={e => setBroadcastBody(e.target.value)}
+                                        className="w-full bg-white border border-gray-200 p-4 rounded-xl text-gray-900 focus:border-blue-500 outline-none h-32 shadow-sm" 
+                                        placeholder="Enter message to all users..."
+                                    ></textarea>
+                                </div>
+                                <button disabled={isSending || !broadcastSubject || !broadcastBody} className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-4 rounded-xl uppercase tracking-widest text-xs transition-colors disabled:opacity-50 shadow-md">
+                                    {isSending ? 'Transmitting...' : 'Send to All Users'}
+                                </button>
+                            </form>
+                            
+                            <div className="mt-8 pt-8 border-t border-gray-100">
+                                <h4 className="font-bold text-gray-900 mb-4">Recent Broadcasts</h4>
+                                <div className="space-y-4">
+                                    {broadcasts.length === 0 && <p className="text-sm text-gray-500 text-center">No recent broadcasts</p>}
+                                    {broadcasts.map(msg => (
+                                        <div key={msg.id} className="bg-gray-50 p-4 rounded-xl border border-gray-100">
+                                            <div className="flex justify-between items-start mb-2">
+                                                <h5 className="font-bold text-sm text-gray-900">{msg.subject}</h5>
+                                                <span className="text-[10px] text-gray-500">{new Date(msg.timestamp).toLocaleDateString()}</span>
+                                            </div>
+                                            <p className="text-xs text-gray-600 line-clamp-2">{msg.content}</p>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
                         </div>
                     ) : (
                         // User Broadcast List
