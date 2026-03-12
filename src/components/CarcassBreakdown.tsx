@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { db } from '../services/db';
-import { InventoryItem } from '../types';
+import { InventoryItem, MasterCatalogItem } from '../types';
 import { Toast } from '../components/Toast';
 import { AuthContext } from '../services/AuthContext';
 
@@ -44,23 +44,51 @@ export const CarcassBreakdown: React.FC<CarcassBreakdownProps> = ({ selectedButc
     const [totalWeight, setTotalWeight] = useState<number>(0);
     const [targetMargin, setTargetMargin] = useState<number>(30);
     
+    const [catalogItems, setCatalogItems] = useState<MasterCatalogItem[]>([]);
+    const [selectedCuts, setSelectedCuts] = useState<any[]>([...YIELD_TEMPLATES['Beef']]);
+    const [isAddingCut, setIsAddingCut] = useState(false);
+
     const [breakdown, setBreakdown] = useState<any[]>([]);
     const [toast, setToast] = useState<any>(null);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
+    useEffect(() => {
+        setCatalogItems(db.getMasterCatalog());
+    }, []);
+
+    const handleAnimalTypeChange = (type: 'Beef' | 'Pork' | 'Lamb') => {
+        setAnimalType(type);
+        setSelectedCuts([...YIELD_TEMPLATES[type]]);
+        setIsAddingCut(false);
+    };
+
+    const handleRemoveCut = (index: number) => {
+        const updated = [...selectedCuts];
+        updated.splice(index, 1);
+        setSelectedCuts(updated);
+    };
+
+    const handleAddCut = (name: string) => {
+        if (!name) return;
+        const newCut = { name, ratio: 0, priceMultiplier: 1.0 };
+        setSelectedCuts([...selectedCuts, newCut]);
+        setIsAddingCut(false);
+    };
+
     // Calculate Breakdown based on inputs
     useEffect(() => {
-        if (totalCost > 0 && totalWeight > 0) {
+        if (totalCost > 0 && totalWeight > 0 && selectedCuts.length > 0) {
             const costPerKg = totalCost / totalWeight;
             const targetRevenue = totalCost * (1 + (targetMargin / 100));
             const targetAvgPrice = targetRevenue / totalWeight;
 
-            const template = YIELD_TEMPLATES[animalType];
+            const totalRatio = selectedCuts.reduce((sum, cut) => sum + (cut.ratio || 0), 0);
             
             // Distribute prices based on multipliers to hit target revenue
-            const calculated = template.map(cut => {
-                const weight = totalWeight * cut.ratio;
-                const suggestedPrice = targetAvgPrice * cut.priceMultiplier;
+            const calculated = selectedCuts.map(cut => {
+                const effectiveRatio = totalRatio > 0 ? (cut.ratio || 0) / totalRatio : 1 / selectedCuts.length;
+                const weight = totalWeight * effectiveRatio;
+                const suggestedPrice = targetAvgPrice * (cut.priceMultiplier || 1.0);
                 
                 return {
                     ...cut,
@@ -71,16 +99,9 @@ export const CarcassBreakdown: React.FC<CarcassBreakdownProps> = ({ selectedButc
                 };
             });
 
-            // Normalize to ensure we hit exact target (adjust highest volume item)
-            const currentTotalRevenue = calculated.reduce((sum, item) => sum + (item.weight * item.price), 0);
-            const diff = targetRevenue - currentTotalRevenue;
-            
-            // Simple adjustment: Spread diff across all prices slightly? 
-            // For MVP, we just show the projected margin based on the multipliers.
-            
             setBreakdown(calculated);
         }
-    }, [totalCost, totalWeight, targetMargin, animalType]);
+    }, [totalCost, totalWeight, targetMargin, selectedCuts]);
 
     const handlePriceChange = (index: number, newPrice: number) => {
         const updated = [...breakdown];
@@ -184,7 +205,7 @@ export const CarcassBreakdown: React.FC<CarcassBreakdownProps> = ({ selectedButc
                                 {['Beef', 'Pork', 'Lamb'].map(type => (
                                     <button 
                                         key={type}
-                                        onClick={() => setAnimalType(type as any)}
+                                        onClick={() => handleAnimalTypeChange(type as any)}
                                         className={`p-6 rounded-[2rem] border-2 transition-all flex flex-col items-center gap-3 ${animalType === type ? 'bg-primary-600 border-primary-600 text-white shadow-xl scale-105' : 'bg-white border-slate-200 text-slate-400 hover:border-slate-300'}`}
                                     >
                                         <i className={`fas ${type === 'Beef' ? 'fa-drumstick-bite' : type === 'Pork' ? 'fa-bacon' : 'fa-bone'} text-3xl`}></i>
@@ -228,8 +249,46 @@ export const CarcassBreakdown: React.FC<CarcassBreakdownProps> = ({ selectedButc
                                 </div>
                             </div>
 
+                            <div className="bg-white p-8 rounded-[2.5rem] shadow-sm border border-slate-100 space-y-6">
+                                <div className="flex justify-between items-center mb-2">
+                                    <h3 className="text-sm font-black text-slate-900 uppercase tracking-widest">Selected Cuts</h3>
+                                    <button onClick={() => setIsAddingCut(true)} className="text-[10px] font-black text-primary-600 uppercase tracking-widest hover:text-primary-700 flex items-center gap-1">
+                                        <i className="fas fa-plus"></i> Customize Cuts
+                                    </button>
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                    {selectedCuts.map((cut, idx) => (
+                                        <div key={idx} className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-2 flex items-center gap-3">
+                                            <span className="text-xs font-bold text-slate-700">{cut.name}</span>
+                                            <button onClick={() => handleRemoveCut(idx)} className="text-slate-400 hover:text-red-500 transition-colors">
+                                                <i className="fas fa-times"></i>
+                                            </button>
+                                        </div>
+                                    ))}
+                                    {selectedCuts.length === 0 && (
+                                        <p className="text-xs text-slate-400 font-bold italic w-full">No cuts selected. Please add cuts to proceed.</p>
+                                    )}
+                                </div>
+                                {isAddingCut && (
+                                    <div className="mt-4 p-5 bg-slate-50 rounded-2xl border border-slate-200 animate-[fadeIn_0.2s]">
+                                        <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Select from Master Catalog</label>
+                                        <select 
+                                            className="w-full bg-white border border-slate-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500 font-bold text-slate-700 text-sm"
+                                            onChange={(e) => handleAddCut(e.target.value)}
+                                            defaultValue=""
+                                        >
+                                            <option value="" disabled>Choose a cut...</option>
+                                            {catalogItems.filter(i => i.category === animalType && !selectedCuts.find(sc => sc.name === i.name)).map(item => (
+                                                <option key={item.id} value={item.name}>{item.name}</option>
+                                            ))}
+                                        </select>
+                                        <button onClick={() => setIsAddingCut(false)} className="mt-4 text-[10px] font-black text-slate-400 uppercase tracking-widest hover:text-slate-600">Cancel</button>
+                                    </div>
+                                )}
+                            </div>
+
                             <button 
-                                disabled={!totalCost || !totalWeight}
+                                disabled={!totalCost || !totalWeight || selectedCuts.length === 0}
                                 onClick={() => setStep(2)}
                                 className="w-full py-6 bg-slate-900 text-white rounded-[2rem] font-black shadow-premium hover:bg-primary-600 transition-all uppercase tracking-widest text-xs disabled:opacity-50 disabled:cursor-not-allowed"
                             >
