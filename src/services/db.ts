@@ -1059,13 +1059,27 @@ class DatabaseService {
 
   // --- ADMIN / DEVELOPER FEATURES ---
 
+  public getAllActivityLogs() {
+      return (this.cache.activity || []).sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  }
+
   public getSystemStats() {
       // In a real cloud env with millions of records, this would be an aggregated cloud function.
       // For the beta/MVP, we calculate from the accessible cache or cloud tunnels.
+      const totalRevenue = this.cache.sales.reduce((sum, sale) => sum + sale.totalAmount, 0);
+      const lowStockAlerts = this.cache.inventory.filter(item => item.currentStock <= item.minStockLevel).length;
+      const totalMessages = this.cache.messages ? this.cache.messages.length : 0;
+      const dbSize = new Blob([JSON.stringify(this.cache)]).size;
+      const dbSizeMb = (dbSize / 1024 / 1024).toFixed(2) + ' MB';
+
       return {
           totalUsers: this.cache.users.length,
           activeBusinesses: this.cache.businesses.length,
           totalTransactions: this.cache.sales.length,
+          totalRevenue,
+          lowStockAlerts,
+          totalMessages,
+          databaseSize: dbSizeMb,
           systemVersion: '2.1.0'
       };
   }

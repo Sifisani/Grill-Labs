@@ -6,7 +6,16 @@ import { Messages } from './Messages';
 
 export const AdminMonitor: React.FC = () => {
   const { user } = useContext(AuthContext);
-  const [stats, setStats] = useState<any>({ totalUsers: 0, activeBusinesses: 0, totalTransactions: 0, systemVersion: '0.0' });
+  const [stats, setStats] = useState<any>({ 
+      totalUsers: 0, 
+      activeBusinesses: 0, 
+      totalTransactions: 0, 
+      totalRevenue: 0,
+      lowStockAlerts: 0,
+      totalMessages: 0,
+      systemVersion: '0.0' 
+  });
+  const [logs, setLogs] = useState<any[]>([]);
   const [serverLoad, setServerLoad] = useState(0);
   
   // Broadcast State
@@ -21,6 +30,7 @@ export const AdminMonitor: React.FC = () => {
   useEffect(() => {
     const load = () => {
         setStats(db.getSystemStats());
+        setLogs(db.getAllActivityLogs().slice(0, 50));
     };
     load();
     const unsub = db.subscribe(load);
@@ -53,6 +63,10 @@ export const AdminMonitor: React.FC = () => {
       }
   };
 
+  const formatCurrency = (amount: number) => {
+      return new Intl.NumberFormat('en-SZ', { style: 'currency', currency: 'SZL' }).format(amount);
+  };
+
   if (user?.role !== 'developer') {
       return (
           <div className="min-h-screen flex items-center justify-center bg-gray-900 text-white">
@@ -77,7 +91,7 @@ export const AdminMonitor: React.FC = () => {
                     <i className="fas fa-terminal mr-3"></i>
                     Grill Labs <span className="text-white">Mainframe</span>
                 </h1>
-                <p className="text-xs text-gray-500 mt-1">System Version: {stats.systemVersion} | Cluster: Eswatini-South</p>
+                <p className="text-xs text-gray-500 mt-1">System Version: {stats.systemVersion} | Cluster: Eswatini-South | DB Size: {stats.databaseSize || '0 MB'}</p>
             </div>
             <div className="flex gap-4">
                  <div className="text-right">
@@ -134,6 +148,42 @@ export const AdminMonitor: React.FC = () => {
                     <div className="mt-4 flex items-center gap-2 text-orange-500 text-xs font-bold">
                         <i className="fas fa-bolt"></i>
                         <span>Real-time</span>
+                    </div>
+                </div>
+
+                <div className="bg-gray-900 border border-gray-800 p-8 rounded-2xl relative overflow-hidden group">
+                    <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
+                        <i className="fas fa-chart-line text-6xl"></i>
+                    </div>
+                    <h3 className="text-gray-500 text-xs font-black uppercase tracking-widest mb-2">Platform Revenue</h3>
+                    <p className="text-4xl font-bold text-white">{formatCurrency(stats.totalRevenue || 0)}</p>
+                    <div className="mt-4 flex items-center gap-2 text-emerald-500 text-xs font-bold">
+                        <i className="fas fa-money-bill-wave"></i>
+                        <span>Processed</span>
+                    </div>
+                </div>
+
+                <div className="bg-gray-900 border border-gray-800 p-8 rounded-2xl relative overflow-hidden group">
+                    <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
+                        <i className="fas fa-exclamation-triangle text-6xl"></i>
+                    </div>
+                    <h3 className="text-gray-500 text-xs font-black uppercase tracking-widest mb-2">Low Stock Alerts</h3>
+                    <p className="text-4xl font-bold text-white">{stats.lowStockAlerts || 0}</p>
+                    <div className="mt-4 flex items-center gap-2 text-red-500 text-xs font-bold">
+                        <i className="fas fa-bell"></i>
+                        <span>Active Warnings</span>
+                    </div>
+                </div>
+
+                <div className="bg-gray-900 border border-gray-800 p-8 rounded-2xl relative overflow-hidden group">
+                    <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
+                        <i className="fas fa-comments text-6xl"></i>
+                    </div>
+                    <h3 className="text-gray-500 text-xs font-black uppercase tracking-widest mb-2">Support Volume</h3>
+                    <p className="text-4xl font-bold text-white">{stats.totalMessages || 0}</p>
+                    <div className="mt-4 flex items-center gap-2 text-purple-500 text-xs font-bold">
+                        <i className="fas fa-inbox"></i>
+                        <span>Total Messages</span>
                     </div>
                 </div>
 
@@ -205,11 +255,15 @@ export const AdminMonitor: React.FC = () => {
                     <span className="text-[10px] text-green-500 font-mono">LIVE TAIL</span>
                 </div>
                 <div className="p-6 font-mono text-xs space-y-2 h-96 overflow-y-auto">
-                    <p className="text-gray-500"><span className="text-blue-500">[INFO]</span> System initialized at {new Date().toISOString()}</p>
-                    <p className="text-gray-500"><span className="text-green-500">[OK]</span> Database connection established (Local/Cloud hybrid)</p>
-                    <p className="text-gray-500"><span className="text-blue-500">[INFO]</span> User session verified: {user.email}</p>
-                    <p className="text-gray-500"><span className="text-green-500">[OK]</span> Analytics engine hot</p>
-                    <p className="text-gray-500"><span className="text-yellow-500">[WARN]</span> Simulated load test active...</p>
+                    {logs.length === 0 && <p className="text-gray-500">No recent system events.</p>}
+                    {logs.map((log, i) => (
+                        <p key={i} className="text-gray-500">
+                            <span className="text-gray-600">[{new Date(log.timestamp).toISOString()}]</span>{' '}
+                            <span className="text-blue-500">[{log.type.toUpperCase()}]</span>{' '}
+                            <span className="text-white">{log.message}</span>{' '}
+                            <span className="text-gray-600">({log.userEmail})</span>
+                        </p>
+                    ))}
                 </div>
             </div>
         )}
