@@ -958,7 +958,7 @@ class DatabaseService {
           ...data,
           itemName: item.name,
           costLoss: item.costPrice * data.quantity,
-          reportedBy: user.id,
+          reportedBy: `${user.firstName} ${user.lastName}`,
           timestamp: new Date().toISOString(),
           ownerId: user.ownerId || user.id
       };
@@ -1066,8 +1066,8 @@ class DatabaseService {
   public getSystemStats() {
       // In a real cloud env with millions of records, this would be an aggregated cloud function.
       // For the beta/MVP, we calculate from the accessible cache or cloud tunnels.
-      const totalRevenue = this.cache.sales.reduce((sum, sale) => sum + sale.totalAmount, 0);
-      const lowStockAlerts = this.cache.inventory.filter(item => item.currentStock <= item.minStockLevel).length;
+      const totalRevenue = this.cache.sales.reduce((sum: number, sale: any) => sum + sale.totalAmount, 0);
+      const lowStockAlerts = this.cache.inventory.filter((item: any) => item.currentStockLevel <= item.minStockLevel).length;
       const totalMessages = this.cache.messages ? this.cache.messages.length : 0;
       const dbSize = new Blob([JSON.stringify(this.cache)]).size;
       const dbSizeMb = (dbSize / 1024 / 1024).toFixed(2) + ' MB';

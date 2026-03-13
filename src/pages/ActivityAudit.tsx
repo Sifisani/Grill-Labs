@@ -36,7 +36,7 @@ export const ActivityAudit: React.FC<ActivityAuditProps> = ({ selectedButcheryId
 
     const filteredActivities = activities.filter(a => {
         const matchesSearch = a.message.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                              a.userName.toLowerCase().includes(searchTerm.toLowerCase());
+                              (a.userName || '').toLowerCase().includes(searchTerm.toLowerCase());
         const matchesType = filterType === 'all' || a.type === filterType;
         return matchesSearch && matchesType;
     });
@@ -131,11 +131,11 @@ export const ActivityAudit: React.FC<ActivityAuditProps> = ({ selectedButcheryId
                                     <td className="p-4">
                                         <div className="flex items-center gap-2">
                                             <div className="w-6 h-6 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-black text-slate-600 uppercase">
-                                                {a.userName.charAt(0)}
+                                                {(a.userName || '?').charAt(0)}
                                             </div>
                                             <div>
-                                                <p className="text-sm font-bold text-slate-700">{a.userName}</p>
-                                                <p className="text-[10px] text-slate-400 uppercase tracking-widest">{a.userRole}</p>
+                                                <p className="text-sm font-bold text-slate-700">{a.userName || 'System'}</p>
+                                                <p className="text-[10px] text-slate-400 uppercase tracking-widest">{a.userRole || 'system'}</p>
                                             </div>
                                         </div>
                                     </td>

@@ -22,6 +22,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
   // View Modes
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isCarcassModalOpen, setIsCarcassModalOpen] = useState(false);
+  const [isWastageModalOpen, setIsWastageModalOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'bulk' | 'audit'>('grid');
   
   const [toast, setToast] = useState<any>(null);
@@ -94,6 +95,39 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
       setSelectedType(item.type);
       setSelectedUom(item.uom);
       setShowSuggestions(false);
+  };
+
+  const handleLogWastage = async (e: React.FormEvent<HTMLFormElement>) => {
+      e.preventDefault();
+      if (!selectedItem || !user) return;
+      
+      const formData = new FormData(e.currentTarget);
+      const quantity = Number(formData.get('quantity'));
+      const reason = formData.get('reason') as string;
+      const notes = formData.get('notes') as string;
+
+      if (quantity <= 0 || quantity > selectedItem.currentStockLevel) {
+          setToast({ msg: 'Invalid wastage quantity', type: 'error' });
+          return;
+      }
+
+      setIsSubmitting(true);
+      try {
+          await db.logWastage({
+              inventoryItemId: selectedItem.id,
+              butcheryId: selectedButcheryId,
+              quantity,
+              reason,
+              notes
+          }, user);
+          setToast({ msg: 'Wastage logged successfully', type: 'success' });
+          setIsWastageModalOpen(false);
+          setItems(db.getInventory(selectedButcheryId));
+      } catch (err: any) {
+          setToast({ msg: err.message || 'Failed to log wastage', type: 'error' });
+      } finally {
+          setIsSubmitting(false);
+      }
   };
 
   const handleSaveItem = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -554,6 +588,55 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
           />
       )}
 
+      {/* Wastage Modal */}
+      {isWastageModalOpen && selectedItem && (
+          <div className="fixed inset-0 z-[110] bg-slate-950/80 backdrop-blur-2xl flex items-center justify-center p-6 animate-[fadeIn_0.3s]">
+              <div className="bg-white rounded-[3rem] p-10 max-w-md w-full shadow-2xl animate-pop relative">
+                  <div className="flex justify-between items-center mb-8">
+                      <div>
+                          <h3 className="text-2xl font-black text-slate-900 tracking-tight">Log Wastage</h3>
+                          <p className="text-slate-400 font-bold text-xs uppercase tracking-widest mt-1">{selectedItem.name}</p>
+                      </div>
+                      <button onClick={() => setIsWastageModalOpen(false)} className="w-10 h-10 rounded-full bg-slate-50 text-slate-400 hover:text-slate-950 transition-colors flex items-center justify-center"><i className="fas fa-times"></i></button>
+                  </div>
+                  
+                  <form onSubmit={handleLogWastage} className="space-y-6">
+                      <div>
+                          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Quantity Lost ({selectedItem.unitOfMeasure})</label>
+                          <input 
+                              name="quantity" type="number" step="0.001" required max={selectedItem.currentStockLevel}
+                              className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-orange-500 font-black text-xl text-slate-800" 
+                              placeholder={`Max: ${selectedItem.currentStockLevel}`}
+                          />
+                      </div>
+                      <div>
+                          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Reason</label>
+                          <select name="reason" required className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-orange-500 font-black text-slate-700">
+                              <option value="expired">Expired / Spoiled</option>
+                              <option value="damaged">Damaged</option>
+                              <option value="theft">Theft</option>
+                              <option value="other">Other</option>
+                          </select>
+                      </div>
+                      <div>
+                          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Additional Notes</label>
+                          <textarea 
+                              name="notes" rows={3}
+                              className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-orange-500 font-bold text-slate-600" 
+                              placeholder="Optional details..."
+                          ></textarea>
+                      </div>
+                      <div className="pt-4 flex gap-4">
+                          <button type="button" onClick={() => setIsWastageModalOpen(false)} className="flex-1 py-4 font-black text-slate-400 hover:text-slate-950 transition-colors uppercase text-xs tracking-widest bg-slate-50 rounded-2xl">Cancel</button>
+                          <button type="submit" disabled={isSubmitting} className="flex-1 bg-orange-500 text-white py-4 rounded-2xl font-black shadow-lg hover:bg-orange-600 transition-all uppercase tracking-widest text-xs">
+                              {isSubmitting ? 'Logging...' : 'Confirm Loss'}
+                          </button>
+                      </div>
+                  </form>
+              </div>
+          </div>
+      )}
+
       {/* Modern SKU Modal */}
       {isModalOpen && (
         <div className="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-2xl flex items-center justify-center p-6 animate-[fadeIn_0.3s]">
@@ -683,13 +766,22 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                   
                   <div className="pt-10 flex gap-6 shrink-0 justify-between">
                     {selectedItem && (
-                        <button 
-                            type="button" 
-                            onClick={handleDeleteItem}
-                            className="px-6 py-5 font-black text-red-400 hover:text-red-600 hover:bg-red-50 rounded-[2rem] transition-colors uppercase text-xs tracking-widest"
-                        >
-                            <i className="fas fa-trash mr-2"></i> Delete
-                        </button>
+                        <div className="flex gap-2">
+                            <button 
+                                type="button" 
+                                onClick={() => setIsWastageModalOpen(true)}
+                                className="px-6 py-5 font-black text-orange-500 hover:text-orange-600 hover:bg-orange-50 rounded-[2rem] transition-colors uppercase text-xs tracking-widest"
+                            >
+                                <i className="fas fa-trash-alt mr-2"></i> Log Wastage
+                            </button>
+                            <button 
+                                type="button" 
+                                onClick={handleDeleteItem}
+                                className="px-6 py-5 font-black text-red-400 hover:text-red-600 hover:bg-red-50 rounded-[2rem] transition-colors uppercase text-xs tracking-widest"
+                            >
+                                <i className="fas fa-times mr-2"></i> Delete
+                            </button>
+                        </div>
                     )}
                     <div className="flex gap-6 flex-1 justify-end">
                         <button type="button" onClick={closeModal} className="px-10 py-5 font-black text-slate-400 hover:text-slate-950 transition-colors uppercase text-xs tracking-widest">Abort</button>
