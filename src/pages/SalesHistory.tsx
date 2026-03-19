@@ -85,9 +85,9 @@ export const SalesHistory: React.FC<{ selectedButcheryId: string }> = ({ selecte
         itemsCount += it.quantity;
 
         // Category Mix
-        if (!catMix[it.type]) catMix[it.type] = { rev: 0, profit: 0 };
-        catMix[it.type].rev += itRev;
-        catMix[it.type].profit += itProfit;
+        if (!catMix[it.category]) catMix[it.category] = { rev: 0, profit: 0 };
+        catMix[it.category].rev += itRev;
+        catMix[it.category].profit += itProfit;
 
         // Item Leaderboard
         if (!itemPerformance[it.inventoryItemId]) {

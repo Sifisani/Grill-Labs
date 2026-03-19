@@ -72,7 +72,7 @@ export interface InventoryBatch {
 export interface LexiconItem {
   name: string;
   category: string;
-  unit: 'kg' | 'unit';
+  unit: 'kg' | 'unit' | 'pack';
   tags: string[];
 }
 

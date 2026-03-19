@@ -34,7 +34,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
   // Modal Form States
   const [nameInput, setNameInput] = useState('');
   const [selectedType, setSelectedType] = useState('Beef');
-  const [selectedUom, setSelectedUom] = useState<'kg' | 'unit'>('kg');
+  const [selectedUom, setSelectedUom] = useState<'kg' | 'unit' | 'pack'>('kg');
   const [costPrice, setCostPrice] = useState<number>(0);
   const [sellingPrice, setSellingPrice] = useState<number>(0);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -209,7 +209,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
       setSelectedItem(item);
       setNameInput(item.name);
       setSelectedType(item.category);
-      setSelectedUom(item.unit || 'kg');
+      setSelectedUom((item.unit as any) || 'kg');
       setCostPrice(item.costPrice);
       setSellingPrice(item.sellingPrice);
       setIsModalOpen(true);
@@ -248,7 +248,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
         i.costPrice.toFixed(2),
         i.sellingPrice.toFixed(2),
         `"${i.supplier}"`,
-        i.lastUpdatedAt || ''
+        i.lastUpdated || ''
     ]);
 
     const csvContent = "data:text/csv;charset=utf-8," 
