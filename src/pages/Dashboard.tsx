@@ -59,7 +59,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           setSales(s);
 
           const inv = db.getInventory(selectedButcheryId);
-          setLowStockCount(inv.filter(i => i.currentStockLevel <= i.minStockLevel).length);
+          setLowStockCount(inv.filter(i => i.currentStock <= i.minStock).length);
           setActivities(db.getActivities(selectedButcheryId, 15));
       }
       setIsLoading(false);

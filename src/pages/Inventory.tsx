@@ -92,8 +92,8 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
 
   const applySuggestion = (item: LexiconItem) => {
       setNameInput(item.name);
-      setSelectedType(item.type);
-      setSelectedUom(item.uom);
+      setSelectedType(item.category);
+      setSelectedUom(item.unit);
       setShowSuggestions(false);
   };
 
@@ -106,7 +106,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
       const reason = formData.get('reason') as string;
       const notes = formData.get('notes') as string;
 
-      if (quantity <= 0 || quantity > selectedItem.currentStockLevel) {
+      if (quantity <= 0 || quantity > selectedItem.currentStock) {
           setToast({ msg: 'Invalid wastage quantity', type: 'error' });
           return;
       }
@@ -157,14 +157,14 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
     const payload = {
         butcheryId: selectedButcheryId,
         name: nameInput,
-        type: selectedType,
-        currentStockLevel: stock,
-        pricePerUnit: sellingPrice,
+        category: selectedType,
+        currentStock: stock,
+        sellingPrice: sellingPrice,
         costPrice: costPrice,
-        minStockLevel: min,
-        maxStockLevel: max,
-        unitOfMeasure: selectedUom,
-        supplierInfo: (formData.get('supplier') as string) || 'General',
+        minStock: min,
+        maxStock: max,
+        unit: selectedUom,
+        supplier: (formData.get('supplier') as string) || 'General',
     };
 
     try {
@@ -208,10 +208,10 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
   const openEdit = (item: InventoryItem) => {
       setSelectedItem(item);
       setNameInput(item.name);
-      setSelectedType(item.type);
-      setSelectedUom(item.unitOfMeasure || 'kg');
+      setSelectedType(item.category);
+      setSelectedUom(item.unit || 'kg');
       setCostPrice(item.costPrice);
-      setSellingPrice(item.pricePerUnit);
+      setSellingPrice(item.sellingPrice);
       setIsModalOpen(true);
   };
 
@@ -222,10 +222,10 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
 
   const filteredItems = useMemo(() => {
     return items.filter(item => {
-      const isGrocery = item.unitOfMeasure === 'unit' || ['Drinks', 'Grocery'].includes(item.type);
+      const isGrocery = item.unit === 'unit' || ['Drinks', 'Grocery'].includes(item.category);
       const matchesTab = activeTab === 'meat' ? !isGrocery : isGrocery;
       const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesLowStock = showLowStockOnly ? item.currentStockLevel <= item.minStockLevel : true;
+      const matchesLowStock = showLowStockOnly ? item.currentStock <= item.minStock : true;
       
       return matchesTab && matchesSearch && matchesLowStock;
     });
@@ -242,12 +242,12 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
     const headers = ['SKU Name', 'Category', 'Current Stock', 'UOM', 'Cost Price', 'Selling Price', 'Supplier', 'Last Updated'];
     const rows = filteredItems.map(i => [
         `"${i.name}"`, // Quote to handle commas in names
-        i.type,
-        i.currentStockLevel,
-        i.unitOfMeasure,
+        i.category,
+        i.currentStock,
+        i.unit,
         i.costPrice.toFixed(2),
-        i.pricePerUnit.toFixed(2),
-        `"${i.supplierInfo}"`,
+        i.sellingPrice.toFixed(2),
+        `"${i.supplier}"`,
         i.lastUpdatedAt || ''
     ]);
 
@@ -301,10 +301,10 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                 <tbody>
                     ${filteredItems.map(i => `
                         <tr>
-                            <td><b>${i.name}</b><br/><span style="color:#888; font-size:10px">${i.supplierInfo || ''}</span></td>
-                            <td>${i.type}</td>
-                            <td>${i.currentStockLevel}</td>
-                            <td>${i.unitOfMeasure}</td>
+                            <td><b>${i.name}</b><br/><span style="color:#888; font-size:10px">${i.supplier || ''}</span></td>
+                            <td>${i.category}</td>
+                            <td>${i.currentStock}</td>
+                            <td>${i.unit}</td>
                             <td><div class="check-box"></div></td>
                         </tr>
                     `).join('')}
@@ -485,17 +485,17 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                           <tr key={item.id} className="hover:bg-slate-50/50 transition-colors">
                               <td className="px-8 py-5">
                                   <p className="font-black text-slate-900 text-sm">{item.name}</p>
-                                  <p className="text-[10px] text-slate-400 font-bold uppercase">{item.type}</p>
+                                  <p className="text-[10px] text-slate-400 font-bold uppercase">{item.category}</p>
                               </td>
                               <td className="px-8 py-5">
                                   <div className="flex items-center justify-center gap-3">
                                       <input 
                                           type="number" 
-                                          defaultValue={item.currentStockLevel}
-                                          onBlur={(e) => user && db.updateInventoryWithLog(item.id, { currentStockLevel: Number(e.target.value) }, user, 'receive_stock')}
+                                          defaultValue={item.currentStock}
+                                          onBlur={(e) => user && db.updateInventoryWithLog(item.id, { currentStock: Number(e.target.value) }, user, 'receive_stock')}
                                           className="w-24 bg-white border border-slate-200 rounded-xl px-3 py-2 text-center font-black text-slate-800 focus:ring-2 focus:ring-primary-500 outline-none"
                                       />
-                                      <span className="text-[10px] font-black text-slate-400 uppercase">{item.unitOfMeasure}</span>
+                                      <span className="text-[10px] font-black text-slate-400 uppercase">{item.unit}</span>
                                   </div>
                               </td>
                               <td className="px-8 py-5 text-right">
@@ -503,14 +503,14 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                                       <span className="text-xs text-slate-400">R</span>
                                       <input 
                                           type="number" 
-                                          defaultValue={item.pricePerUnit}
-                                          onBlur={(e) => user && db.updateInventoryWithLog(item.id, { pricePerUnit: Number(e.target.value) }, user, 'edit')}
+                                          defaultValue={item.sellingPrice}
+                                          onBlur={(e) => user && db.updateInventoryWithLog(item.id, { sellingPrice: Number(e.target.value) }, user, 'edit')}
                                           className="w-24 bg-transparent border-none text-right font-black focus:ring-0 p-0"
                                       />
                                   </div>
                               </td>
                               <td className="px-8 py-5 text-center">
-                                  <StockBadge level={item.currentStockLevel} min={item.minStockLevel} />
+                                  <StockBadge level={item.currentStock} min={item.minStock} />
                               </td>
                           </tr>
                       ))}
@@ -524,17 +524,17 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
             {filteredItems.map((item) => (
                 <div key={item.id} onClick={() => openEdit(item)} className="bg-white rounded-[3rem] shadow-premium border border-slate-100 p-8 flex flex-col hover:shadow-2xl hover:-translate-y-2 transition-all cursor-pointer group relative overflow-hidden">
                     <div className="flex justify-between items-start mb-6 relative z-10">
-                        <div className={`w-16 h-16 rounded-[1.5rem] flex items-center justify-center text-2xl shadow-inner group-hover:scale-110 transition-transform ${catalogService.getColorClasses(item.type)}`}>
-                            <i className={`fas ${catalogService.getIcon(item.type)}`}></i>
+                        <div className={`w-16 h-16 rounded-[1.5rem] flex items-center justify-center text-2xl shadow-inner group-hover:scale-110 transition-transform ${catalogService.getColorClasses(item.category)}`}>
+                            <i className={`fas ${catalogService.getIcon(item.category)}`}></i>
                         </div>
                         <div className="text-right">
                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">Selling Price</p>
-                            <p className="text-2xl font-black text-slate-900 tracking-tighter">R{item.pricePerUnit.toLocaleString()}</p>
+                            <p className="text-2xl font-black text-slate-900 tracking-tighter">R{item.sellingPrice.toLocaleString()}</p>
                         </div>
                     </div>
                     
                     <div className="flex-1 mb-8 relative z-10">
-                        <p className="text-[10px] font-black text-primary-600 uppercase tracking-widest mb-2">{item.type}</p>
+                        <p className="text-[10px] font-black text-primary-600 uppercase tracking-widest mb-2">{item.category}</p>
                         <h3 className="text-xl font-black text-slate-900 leading-tight group-hover:text-primary-600 transition-colors">{item.name}</h3>
                     </div>
 
@@ -542,12 +542,12 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                     <div className="mb-6 relative z-10">
                          <div className="flex justify-between text-[9px] font-black uppercase tracking-widest text-slate-400 mb-1">
                              <span>Stock Saturation</span>
-                             <span>{Math.round((item.currentStockLevel / (item.maxStockLevel || item.minStockLevel * 5 || 100)) * 100)}%</span>
+                             <span>{Math.round((item.currentStock / (item.maxStock || item.minStock * 5 || 100)) * 100)}%</span>
                          </div>
                          <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
                              <div 
-                                className={`h-full rounded-full transition-all duration-500 ${item.currentStockLevel <= item.minStockLevel ? 'bg-red-500' : item.currentStockLevel > (item.maxStockLevel || 100) * 0.8 ? 'bg-green-500' : 'bg-amber-500'}`}
-                                style={{ width: `${Math.min((item.currentStockLevel / (item.maxStockLevel || item.minStockLevel * 5 || 100)) * 100, 100)}%` }}
+                                className={`h-full rounded-full transition-all duration-500 ${item.currentStock <= item.minStock ? 'bg-red-500' : item.currentStock > (item.maxStock || 100) * 0.8 ? 'bg-green-500' : 'bg-amber-500'}`}
+                                style={{ width: `${Math.min((item.currentStock / (item.maxStock || item.minStock * 5 || 100)) * 100, 100)}%` }}
                              ></div>
                          </div>
                     </div>
@@ -556,13 +556,13 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                         <div>
                             <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-2">Available Assets</p>
                             <div className="flex items-baseline gap-1.5">
-                                <span className={`text-2xl font-black tracking-tighter ${item.currentStockLevel <= item.minStockLevel ? 'text-red-500' : 'text-slate-800'}`}>
-                                    {item.currentStockLevel.toFixed(2)}
+                                <span className={`text-2xl font-black tracking-tighter ${item.currentStock <= item.minStock ? 'text-red-500' : 'text-slate-800'}`}>
+                                    {item.currentStock.toFixed(2)}
                                 </span>
-                                <span className="text-[10px] font-black text-slate-400 uppercase">{item.unitOfMeasure || 'kg'}</span>
+                                <span className="text-[10px] font-black text-slate-400 uppercase">{item.unit || 'kg'}</span>
                             </div>
                         </div>
-                        <StockBadge level={item.currentStockLevel} min={item.minStockLevel} />
+                        <StockBadge level={item.currentStock} min={item.minStock} />
                     </div>
                     <div className="absolute top-0 right-0 w-32 h-32 bg-slate-500/5 blur-3xl rounded-full -mr-16 -mt-16 group-hover:bg-primary-500/10 transition-colors"></div>
                 </div>
@@ -602,11 +602,11 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                   
                   <form onSubmit={handleLogWastage} className="space-y-6">
                       <div>
-                          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Quantity Lost ({selectedItem.unitOfMeasure})</label>
+                          <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Quantity Lost ({selectedItem.unit})</label>
                           <input 
-                              name="quantity" type="number" step="0.001" required max={selectedItem.currentStockLevel}
+                              name="quantity" type="number" step="0.001" required max={selectedItem.currentStock}
                               className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-orange-500 font-black text-xl text-slate-800" 
-                              placeholder={`Max: ${selectedItem.currentStockLevel}`}
+                              placeholder={`Max: ${selectedItem.currentStock}`}
                           />
                       </div>
                       <div>
@@ -671,12 +671,12 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                                       {suggestions.map((item, i) => (
                                           <button key={i} type="button" onClick={() => applySuggestion(item)} className="w-full px-8 py-5 flex items-center justify-between hover:bg-primary-50 transition-colors group border-b border-slate-50 last:border-0">
                                               <div className="flex items-center gap-5">
-                                                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-xl ${catalogService.getColorClasses(item.type)}`}>
-                                                      <i className={`fas ${catalogService.getIcon(item.type)}`}></i>
+                                                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-xl ${catalogService.getColorClasses(item.category)}`}>
+                                                      <i className={`fas ${catalogService.getIcon(item.category)}`}></i>
                                                   </div>
                                                   <div className="text-left">
                                                       <p className="font-black text-slate-900 text-sm">{item.name}</p>
-                                                      <p className="text-[10px] text-slate-400 font-bold uppercase">{item.type} &bull; {item.uom}</p>
+                                                      <p className="text-[10px] text-slate-400 font-bold uppercase">{item.category} &bull; {item.unit}</p>
                                                   </div>
                                               </div>
                                               <i className="fas fa-plus-circle text-slate-200 group-hover:text-primary-500 transition-colors"></i>
@@ -704,9 +704,9 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
 
                           {/* CTO UPDATE: Added Max Stock Level for better bar visualization */}
                           <div className="grid grid-cols-3 gap-4">
-                              <div><label className="block text-[10px] font-black text-slate-400 uppercase mb-3 ml-1">Current</label><input name="stock" type="number" step="0.001" required defaultValue={selectedItem?.currentStockLevel || 0} className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 font-black text-slate-800" /></div>
-                              <div><label className="block text-[10px] font-black text-slate-400 uppercase mb-3 ml-1">Min Alert</label><input name="min" type="number" step="0.01" defaultValue={selectedItem?.minStockLevel || 5} required className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 font-black text-slate-800" /></div>
-                              <div><label className="block text-[10px] font-black text-slate-400 uppercase mb-3 ml-1">Max Cap</label><input name="max" type="number" step="0.01" defaultValue={selectedItem?.maxStockLevel || 100} required className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 font-black text-slate-800" /></div>
+                              <div><label className="block text-[10px] font-black text-slate-400 uppercase mb-3 ml-1">Current</label><input name="stock" type="number" step="0.001" required defaultValue={selectedItem?.currentStock || 0} className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 font-black text-slate-800" /></div>
+                              <div><label className="block text-[10px] font-black text-slate-400 uppercase mb-3 ml-1">Min Alert</label><input name="min" type="number" step="0.01" defaultValue={selectedItem?.minStock || 5} required className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 font-black text-slate-800" /></div>
+                              <div><label className="block text-[10px] font-black text-slate-400 uppercase mb-3 ml-1">Max Cap</label><input name="max" type="number" step="0.01" defaultValue={selectedItem?.maxStock || 100} required className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 font-black text-slate-800" /></div>
                           </div>
                       </div>
 
@@ -759,7 +759,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
 
                           <div className="bg-slate-50 rounded-[2rem] p-8 border border-slate-100">
                              <label className="block text-[10px] font-black text-slate-400 uppercase mb-3 ml-1">Supplier / Batch Reference</label>
-                             <input name="supplier" defaultValue={selectedItem?.supplierInfo} className="w-full bg-white border border-slate-200 rounded-xl px-5 py-3 outline-none focus:ring-2 focus:ring-primary-500 font-bold text-slate-600" placeholder="e.g. Highveld Meats..." />
+                             <input name="supplier" defaultValue={selectedItem?.supplier} className="w-full bg-white border border-slate-200 rounded-xl px-5 py-3 outline-none focus:ring-2 focus:ring-primary-500 font-bold text-slate-600" placeholder="e.g. Highveld Meats..." />
                           </div>
                       </div>
                   </div>

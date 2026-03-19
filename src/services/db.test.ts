@@ -52,18 +52,18 @@ describe('Database Service - Money Loop', () => {
     const itemData = {
       butcheryId: 'ceo-branch-1',
       name: 'Test Steak',
-      type: 'Beef',
-      pricePerUnit: 100,
+      category: 'Beef',
+      sellingPrice: 100,
       costPrice: 50,
-      unitOfMeasure: 'kg',
-      currentStockLevel: initialStock,
-      minStockLevel: 2,
+      unit: 'kg',
+      currentStock: initialStock,
+      minStock: 2,
       supplier: 'Test Supplier'
     };
     
     const newItem = await db.addInventoryItem(itemData, user);
     expect(newItem).toBeDefined();
-    expect(newItem.currentStockLevel).toBe(initialStock);
+    expect(newItem.currentStock).toBe(initialStock);
 
     // 3. Create Sale
     const saleQty = 2;
@@ -83,7 +83,7 @@ describe('Database Service - Money Loop', () => {
           priceAtSale: 100,
           costPrice: 50,
           name: newItem.name,
-          type: newItem.type
+          category: newItem.category
         }
       ]
     };
@@ -96,6 +96,6 @@ describe('Database Service - Money Loop', () => {
     const updatedItem = inventory.find(i => i.id === newItem.id);
     
     expect(updatedItem).toBeDefined();
-    expect(updatedItem!.currentStockLevel).toBe(initialStock - saleQty);
+    expect(updatedItem!.currentStock).toBe(initialStock - saleQty);
   });
 });

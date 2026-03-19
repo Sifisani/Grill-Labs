@@ -28,18 +28,18 @@ export const CatalogManagement: React.FC = () => {
     const formData = new FormData(e.currentTarget);
     const tagsString = formData.get('tags') as string;
     const tags = tagsString.split(',').map(t => t.trim().toLowerCase()).filter(t => t !== '');
-    const type = formData.get('type') as string;
+    const category = formData.get('category') as string;
 
     try {
-        // CTO: Use static image based on type to save bandwidth
-        const imageUrl = catalogService.getStaticImage(type);
+        // CTO: Use static image based on category to save bandwidth
+        const imageUrl = catalogService.getStaticImage(category);
         
         await db.addToMasterCatalog({
             name: formData.get('name') as string,
-            type,
+            category,
             tags,
             imageUrl,
-            uom: formData.get('uom') as 'kg' | 'unit',
+            defaultUnit: formData.get('unit') as 'kg' | 'unit',
             isVerified: true
         });
 
@@ -73,6 +73,15 @@ export const CatalogManagement: React.FC = () => {
         </div>
         <div className="flex gap-4">
             <button 
+                onClick={async () => {
+                    await db.migrateInventorySchema();
+                    setToast({ msg: 'Inventory schema migrated successfully.', type: 'success' });
+                }}
+                className="bg-primary-50 text-primary-600 px-6 py-3 rounded-2xl font-black text-xs border border-primary-100 shadow-sm hover:bg-primary-100 transition-all flex items-center gap-2"
+            >
+                <i className="fas fa-database"></i> MIGRATE SCHEMA
+            </button>
+            <button 
                 onClick={() => window.location.reload()}
                 className="bg-white text-slate-900 px-6 py-3 rounded-2xl font-black text-xs border border-slate-200 shadow-sm hover:bg-slate-50 transition-all flex items-center gap-2"
             >
@@ -101,7 +110,7 @@ export const CatalogManagement: React.FC = () => {
                       </button>
                   </div>
                   <div className="px-4 pb-6 flex-1 flex flex-col">
-                      <p className="text-[10px] font-black text-primary-600 uppercase tracking-widest mb-1">{item.type}</p>
+                      <p className="text-[10px] font-black text-primary-600 uppercase tracking-widest mb-1">{item.category}</p>
                       <h4 className="font-black text-slate-800 text-lg leading-tight mb-3">{item.name}</h4>
                       
                       <div className="flex flex-wrap gap-1.5 mt-auto">
@@ -155,7 +164,7 @@ export const CatalogManagement: React.FC = () => {
                         <div>
                             <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Category</label>
                             <select 
-                                name="type" 
+                                name="category" 
                                 value={selectedType}
                                 onChange={(e) => setSelectedType(e.target.value)}
                                 className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold"
@@ -165,7 +174,7 @@ export const CatalogManagement: React.FC = () => {
                         </div>
                         <div>
                             <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1">Default Unit</label>
-                            <select name="uom" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold">
+                            <select name="unit" className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold">
                                 <option value="kg">kilograms (kg)</option>
                                 <option value="unit">units (ea)</option>
                             </select>

@@ -373,7 +373,7 @@ class DatabaseService {
           itemId: newItem.id,
           itemName: newItem.name,
           action: 'create',
-          details: { initialStock: newItem.currentStockLevel, price: newItem.pricePerUnit },
+          details: { initialStock: newItem.currentStock, price: newItem.sellingPrice },
           userId: user.id,
           userEmail: user.email,
           userRole: user.role,
@@ -436,7 +436,7 @@ class DatabaseService {
       // 3. Add to Dashboard Activity Audit
       let msg = `Updated ${currentItem?.name || 'Item'}`;
       if (logAction === 'receive_stock') {
-          const added = (data.currentStockLevel || 0) - (currentItem?.currentStockLevel || 0);
+          const added = (data.currentStock || 0) - (currentItem?.currentStock || 0);
           msg = `Received ${added} ${currentItem?.unit || 'units'} of ${currentItem?.name}`;
       }
       await this.logActivity(data.butcheryId || currentItem?.butcheryId || '', 'inventory', msg, user);
@@ -789,11 +789,11 @@ class DatabaseService {
                      const itemRef = doc(this.db!, COLLS.INVENTORY, item.inventoryItemId);
                      const itemDoc = await transaction.get(itemRef);
                      if (!itemDoc.exists()) throw new Error(`Item ${item.name} not found in cloud.`);
-                     const currentStock = itemDoc.data().currentStockLevel;
+                     const currentStock = itemDoc.data().currentStock;
                      if (currentStock < item.quantity) {
                          throw new Error(`Insufficient stock for ${item.name}. Available: ${currentStock}`);
                      }
-                     transaction.update(itemRef, { currentStockLevel: currentStock - item.quantity });
+                     transaction.update(itemRef, { currentStock: currentStock - item.quantity });
                  }
                  const saleId = this.generateSortableId('sale');
                  const saleRef = doc(this.db!, COLLS.SALES, saleId);
@@ -825,7 +825,7 @@ class DatabaseService {
       for (const item of data.items) {
           const invItem = this.cache.inventory.find((i: any) => i.id === item.inventoryItemId);
           if (invItem) {
-              await this.update(COLLS.INVENTORY, invItem.id, { currentStockLevel: Math.max(0, invItem.currentStockLevel - item.quantity) });
+              await this.update(COLLS.INVENTORY, invItem.id, { currentStock: Math.max(0, invItem.currentStock - item.quantity) });
           }
       }
       return sale as Sale;
@@ -875,9 +875,9 @@ class DatabaseService {
                   // 2. Restore Inventory
                   for (const read of itemReads) {
                       if (read.snapshot.exists()) {
-                          const currentStock = read.snapshot.data().currentStockLevel || 0;
+                          const currentStock = read.snapshot.data().currentStock || 0;
                           transaction.update(read.ref, { 
-                              currentStockLevel: currentStock + read.qty,
+                              currentStock: currentStock + read.qty,
                               lastUpdatedAt: new Date().toISOString(),
                               lastUpdatedBy: user.id
                           });
@@ -925,7 +925,7 @@ class DatabaseService {
       sale.items.forEach((item: any) => {
           const invItem = this.cache.inventory.find((i: any) => i.id === item.inventoryItemId);
           if (invItem) {
-              invItem.currentStockLevel += item.quantity;
+              invItem.currentStock += item.quantity;
           }
       });
 
@@ -966,9 +966,9 @@ class DatabaseService {
       await this.write(COLLS.WASTAGE_LOGS, logData);
 
       // 2. Reduce Stock
-      const newStock = Math.max(0, item.currentStockLevel - data.quantity);
+      const newStock = Math.max(0, item.currentStock - data.quantity);
       await this.update(COLLS.INVENTORY, item.id, { 
-          currentStockLevel: newStock,
+          currentStock: newStock,
           lastUpdatedBy: user.id,
           lastUpdatedAt: new Date().toISOString()
       });
@@ -1059,6 +1059,71 @@ class DatabaseService {
 
   // --- ADMIN / DEVELOPER FEATURES ---
 
+  public async migrateInventorySchema() {
+      if (!this.cache.inventory) return;
+      
+      let migratedCount = 0;
+      for (const item of this.cache.inventory) {
+          let needsUpdate = false;
+          const updatedItem: any = { ...item };
+
+          if ('currentStockLevel' in updatedItem) {
+              updatedItem.currentStock = updatedItem.currentStockLevel;
+              delete updatedItem.currentStockLevel;
+              needsUpdate = true;
+          }
+          if ('minStockLevel' in updatedItem) {
+              updatedItem.minStock = updatedItem.minStockLevel;
+              delete updatedItem.minStockLevel;
+              needsUpdate = true;
+          }
+          if ('maxStockLevel' in updatedItem) {
+              updatedItem.maxStock = updatedItem.maxStockLevel;
+              delete updatedItem.maxStockLevel;
+              needsUpdate = true;
+          }
+          if ('unitOfMeasure' in updatedItem) {
+              updatedItem.unit = updatedItem.unitOfMeasure;
+              delete updatedItem.unitOfMeasure;
+              needsUpdate = true;
+          }
+          if ('uom' in updatedItem) {
+              updatedItem.unit = updatedItem.uom;
+              delete updatedItem.uom;
+              needsUpdate = true;
+          }
+          if ('pricePerUnit' in updatedItem) {
+              updatedItem.sellingPrice = updatedItem.pricePerUnit;
+              delete updatedItem.pricePerUnit;
+              needsUpdate = true;
+          }
+          if ('type' in updatedItem) {
+              updatedItem.category = updatedItem.type;
+              delete updatedItem.type;
+              needsUpdate = true;
+          }
+
+          if (needsUpdate) {
+              const idx = this.cache.inventory.findIndex((i: any) => i.id === item.id);
+              if (idx !== -1) {
+                  this.cache.inventory[idx] = updatedItem;
+                  if (this.useCloud && this.db) {
+                      // We need to update the document in Firestore
+                      // Since we are deleting fields, we should probably just set the whole doc
+                      await setDoc(doc(this.db, COLLS.INVENTORY, item.id), updatedItem);
+                  }
+                  migratedCount++;
+              }
+          }
+      }
+
+      if (migratedCount > 0) {
+          this.saveToStorage();
+          this.notify();
+          console.log(`Migrated ${migratedCount} inventory items to new schema.`);
+      }
+  }
+
   public getAllActivityLogs() {
       return (this.cache.activity || []).sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }
@@ -1067,7 +1132,7 @@ class DatabaseService {
       // In a real cloud env with millions of records, this would be an aggregated cloud function.
       // For the beta/MVP, we calculate from the accessible cache or cloud tunnels.
       const totalRevenue = this.cache.sales.reduce((sum: number, sale: any) => sum + sale.totalAmount, 0);
-      const lowStockAlerts = this.cache.inventory.filter((item: any) => item.currentStockLevel <= item.minStockLevel).length;
+      const lowStockAlerts = this.cache.inventory.filter((item: any) => item.currentStock <= item.minStock).length;
       const totalMessages = this.cache.messages ? this.cache.messages.length : 0;
       const dbSize = new Blob([JSON.stringify(this.cache)]).size;
       const dbSizeMb = (dbSize / 1024 / 1024).toFixed(2) + ' MB';

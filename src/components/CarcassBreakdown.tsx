@@ -141,26 +141,26 @@ export const CarcassBreakdown: React.FC<CarcassBreakdownProps> = ({ selectedButc
                 // Better: Try to match existing items by name & type, else create.
                 
                 const existingItems = db.getInventory(selectedButcheryId);
-                const match = existingItems.find(i => i.name === item.name && i.type === animalType);
+                const match = existingItems.find(i => i.name === item.name && i.category === animalType);
 
                 if (match) {
                     await db.updateInventoryWithLog(match.id, {
-                        currentStockLevel: match.currentStockLevel + item.weight,
+                        currentStock: match.currentStock + item.weight,
                         costPrice: item.cost, // Update weighted average cost? For now, overwrite or simple avg?
                         // Let's keep it simple: Update cost to this batch cost.
-                        pricePerUnit: item.price // Update selling price to suggested? Maybe optional?
+                        sellingPrice: item.price // Update selling price to suggested? Maybe optional?
                     }, user, 'receive_stock');
                 } else {
                     await db.addInventoryItem({
                         butcheryId: selectedButcheryId,
                         name: item.name,
-                        type: animalType,
-                        currentStockLevel: item.weight,
-                        pricePerUnit: item.price,
+                        category: animalType,
+                        currentStock: item.weight,
+                        sellingPrice: item.price,
                         costPrice: item.cost,
-                        minStockLevel: 5,
-                        maxStockLevel: 100,
-                        unitOfMeasure: 'kg',
+                        minStock: 5,
+                        maxStock: 100,
+                        unit: 'kg',
                         supplierInfo: `Carcass Batch ${new Date().toLocaleDateString()}`
                     }, user);
                 }

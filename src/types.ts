@@ -71,46 +71,39 @@ export interface InventoryBatch {
 // Lexicon Item (Local Suggestion)
 export interface LexiconItem {
   name: string;
-  type: string;
-  uom: 'kg' | 'unit';
+  category: string;
+  unit: 'kg' | 'unit';
   tags: string[];
 }
 
 export interface MasterCatalogItem {
   id: string;
   name: string;
-  category: string; // Renamed from 'type' for clarity, but keeping 'type' for backward compat if needed
-  type?: string; 
+  category: string;
   defaultUnit: 'kg' | 'unit' | 'pack';
   description?: string;
   imageUrl?: string;
   tags?: string[];
-  isVerified?: boolean; // For "Official" vs "User Created" items
+  isVerified?: boolean;
 }
 
 export interface InventoryItem {
   id: string;
   butcheryId: string;
-  masterItemId?: string; // Link to Master Catalog
+  masterItemId?: string;
   name: string;
-  category: string; // Renamed from 'type'
-  type: string; // Backward compat - Required
-  currentStock: number; // Renamed from currentStockLevel for brevity
-  currentStockLevel: number; // Backward compat - Required
-  unit: 'kg' | 'unit' | 'pack'; // Renamed from unitOfMeasure
-  unitOfMeasure: 'kg' | 'unit'; // Backward compat - Required
+  category: string;
+  currentStock: number;
+  unit: 'kg' | 'unit' | 'pack';
   costPrice: number;
-  sellingPrice: number; // Renamed from pricePerUnit
-  pricePerUnit: number; // Backward compat - Required
-  minStock: number; // Renamed from minStockLevel
-  minStockLevel: number; // Backward compat - Required
-  maxStockLevel?: number; // Added for compatibility
-  supplier?: string; // Renamed from supplierInfo
-  supplierInfo?: string; // Backward compat
+  sellingPrice: number;
+  minStock: number;
+  maxStock?: number;
+  supplier?: string;
   batches?: InventoryBatch[];
   lastUpdated?: string;
-  lastUpdatedAt?: string; // Added for compatibility
   updatedBy?: string;
+  ownerId?: string;
 }
 
 export interface Sale {
@@ -124,7 +117,7 @@ export interface Sale {
       priceAtSale: number; // Backward compat - Required
       cost: number;
       costPrice?: number; // Added for compatibility
-      type: string; // Added for compatibility - Required
+      category: string; // Added for compatibility - Required
   }[];
   totalAmount: number;
   paymentMethod: 'cash' | 'card' | 'account';

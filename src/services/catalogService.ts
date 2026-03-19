@@ -1,6 +1,6 @@
 
-import { MEAT_LEXICON } from '../constants/lexicon';
-import { LexiconItem } from '../types';
+import { db } from './db';
+import { LexiconItem, MasterCatalogItem } from '../types';
 // Fix: Import catalogDiagnostics to enable search logging
 import { catalogDiagnostics } from './diagnostics';
 
@@ -32,27 +32,36 @@ class CatalogService {
     private MEAT_IMAGE = "https://images.unsplash.com/photo-1607623814075-e51df1bdc82f?auto=format&fit=crop&w=800&q=80";
     private GROCERY_IMAGE = "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=800&q=80";
 
-    public getStaticImage(type: string): string {
+    public getStaticImage(category: string): string {
         const meatTypes = ['Beef', 'Pork', 'Chicken', 'Lamb', 'Sausage'];
-        return meatTypes.includes(type) ? this.MEAT_IMAGE : this.GROCERY_IMAGE;
+        return meatTypes.includes(category) ? this.MEAT_IMAGE : this.GROCERY_IMAGE;
     }
 
-    public getIcon(type: string): string {
-        return this.CATEGORY_ICONS[type] || this.CATEGORY_ICONS['Other'];
+    public getIcon(category: string): string {
+        return this.CATEGORY_ICONS[category] || this.CATEGORY_ICONS['Other'];
     }
 
-    public getColorClasses(type: string): string {
-        return this.CATEGORY_COLORS[type] || this.CATEGORY_COLORS['Other'];
+    public getColorClasses(category: string): string {
+        return this.CATEGORY_COLORS[category] || this.CATEGORY_COLORS['Other'];
     }
 
     public suggest(query: string): LexiconItem[] {
         if (!query || query.length < 1) return [];
         const q = query.toLowerCase();
-        const results = MEAT_LEXICON.filter(item => 
+        
+        // Use Master Catalog from DB instead of hardcoded LEXICON
+        const masterCatalog = db.getMasterCatalog();
+        
+        const results = masterCatalog.filter(item => 
             item.name.toLowerCase().includes(q) || 
-            item.tags.some(t => t.toLowerCase().includes(q)) ||
-            item.type.toLowerCase().includes(q)
-        ).slice(0, 5);
+            (item.tags && item.tags.some(t => t.toLowerCase().includes(q))) ||
+            item.category.toLowerCase().includes(q)
+        ).map(item => ({
+            name: item.name,
+            category: item.category,
+            unit: item.defaultUnit || 'kg',
+            tags: item.tags || []
+        })).slice(0, 5);
 
         // Fix: Add logging for diagnostic visibility
         if (results.length > 0) {

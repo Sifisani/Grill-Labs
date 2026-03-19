@@ -42,8 +42,8 @@ export const MasterCatalog = () => {
                     if (!exists) {
                         await db.addToMasterCatalog({
                             name: item.name,
-                            category: item.type,
-                            defaultUnit: item.uom as any,
+                            category: item.category,
+                            defaultUnit: item.unit as any,
                             tags: item.tags,
                             imageUrl: 'https://picsum.photos/200', // Placeholder
                             isVerified: true

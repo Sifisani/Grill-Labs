@@ -108,25 +108,25 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
     return db.subscribe(load);
   }, [selectedButcheryId]);
 
-  const total = useMemo(() => cart.reduce((acc, item) => acc + (item.pricePerUnit * item.qty), 0), [cart]);
+  const total = useMemo(() => cart.reduce((acc, item) => acc + (item.sellingPrice * item.qty), 0), [cart]);
 
   const categories = useMemo(() => ['All', ...catalogService.getTypes()], []);
 
   const filteredInventory = useMemo(() => {
     return inventory.filter(i => {
       const matchesSearch = i.name.toLowerCase().includes(search.toLowerCase());
-      const matchesCat = activeCategory === 'All' || i.type === activeCategory;
+      const matchesCat = activeCategory === 'All' || i.category === activeCategory;
       return matchesSearch && matchesCat;
     });
   }, [inventory, search, activeCategory]);
 
   const handleItemClick = (item: InventoryItem) => {
-    if (item.currentStockLevel <= 0) {
+    if (item.currentStock <= 0) {
       setToast({ msg: 'Critical: Zero Stock Available', type: 'error' });
       return;
     }
 
-    if (item.unitOfMeasure === 'unit') {
+    if (item.unit === 'unit') {
       addToCart(item, 1);
     } else {
       setWeightModal(item);
@@ -139,7 +139,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
       const existing = prev.find(c => c.id === item.id);
       if (existing) {
         const newQty = existing.qty + qty;
-        if (newQty > item.currentStockLevel) {
+        if (newQty > item.currentStock) {
             setToast({ msg: 'Warning: Exceeds physical stock', type: 'warning' });
             return prev; // Do not add if exceeds stock
         }
@@ -173,10 +173,10 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
       items: cart.map(c => ({ 
         inventoryItemId: c.id, 
         quantity: c.qty, 
-        priceAtSale: c.pricePerUnit, 
+        priceAtSale: c.sellingPrice, 
         costPrice: c.costPrice, 
         name: c.name, 
-        type: c.type 
+        category: c.category 
       }))
     };
 
@@ -254,18 +254,18 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
                     <button 
                         key={item.id}
                         onClick={() => handleItemClick(item)}
-                        disabled={item.currentStockLevel <= 0}
-                        className={`group flex flex-col text-left transition-all active:scale-95 ${item.currentStockLevel <= 0 ? 'opacity-50 grayscale cursor-not-allowed' : ''}`}
+                        disabled={item.currentStock <= 0}
+                        className={`group flex flex-col text-left transition-all active:scale-95 ${item.currentStock <= 0 ? 'opacity-50 grayscale cursor-not-allowed' : ''}`}
                     >
-                        <div className={`aspect-square rounded-[2rem] flex flex-col items-center justify-center relative mb-4 shadow-sm group-hover:shadow-xl transition-all ${catalogService.getColorClasses(item.type)}`}>
-                             <i className={`fas ${catalogService.getIcon(item.type)} text-4xl mb-2 opacity-40 group-hover:opacity-100 transition-opacity`}></i>
-                             <div className={`absolute top-4 right-4 px-2 py-1 rounded-xl text-[8px] font-black border border-white ${item.currentStockLevel < 5 ? 'bg-red-500 text-white animate-pulse' : 'bg-white/90 text-slate-900'}`}>
-                                 {item.currentStockLevel.toFixed(1)}{item.unitOfMeasure === 'kg' ? 'kg' : 'ea'}
+                        <div className={`aspect-square rounded-[2rem] flex flex-col items-center justify-center relative mb-4 shadow-sm group-hover:shadow-xl transition-all ${catalogService.getColorClasses(item.category)}`}>
+                             <i className={`fas ${catalogService.getIcon(item.category)} text-4xl mb-2 opacity-40 group-hover:opacity-100 transition-opacity`}></i>
+                             <div className={`absolute top-4 right-4 px-2 py-1 rounded-xl text-[8px] font-black border border-white ${item.currentStock < 5 ? 'bg-red-500 text-white animate-pulse' : 'bg-white/90 text-slate-900'}`}>
+                                 {item.currentStock.toFixed(1)}{item.unit === 'kg' ? 'kg' : 'ea'}
                              </div>
                         </div>
                         <div className="px-2">
                             <p className="font-black text-slate-800 text-sm leading-tight truncate">{item.name}</p>
-                            <p className="text-lg font-black text-primary-600 mt-1">R{item.pricePerUnit.toFixed(0)}</p>
+                            <p className="text-lg font-black text-primary-600 mt-1">R{item.sellingPrice.toFixed(0)}</p>
                         </div>
                     </button>
                 ))}
@@ -298,15 +298,15 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
                       <div className="flex justify-between items-start mb-2">
                         <div className="truncate pr-4">
                             <p className="font-black text-sm truncate">{item.name}</p>
-                            <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">{item.qty.toFixed(3)}{item.unitOfMeasure} @ R{item.pricePerUnit}/unit</p>
+                            <p className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">{item.qty.toFixed(3)}{item.unit} @ R{item.sellingPrice}/unit</p>
                         </div>
-                        <p className="font-black text-primary-500">R{(item.qty * item.pricePerUnit).toFixed(2)}</p>
+                        <p className="font-black text-primary-500">R{(item.qty * item.sellingPrice).toFixed(2)}</p>
                       </div>
                       <div className="flex justify-between items-center">
                           <div className="flex gap-2">
                               <button onClick={() => removeFromCart(item.id)} className="text-[8px] font-black uppercase text-red-500 hover:text-red-400">Remove</button>
                           </div>
-                          <div className={`w-2 h-2 rounded-full ${item.qty > item.currentStockLevel ? 'bg-red-500 animate-pulse' : 'bg-green-500'}`}></div>
+                          <div className={`w-2 h-2 rounded-full ${item.qty > item.currentStock ? 'bg-red-500 animate-pulse' : 'bg-green-500'}`}></div>
                       </div>
                   </div>
               ))}
@@ -331,7 +331,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
       {weightModal && (
           <div className="fixed inset-0 z-[120] bg-slate-950/80 backdrop-blur-xl flex items-center justify-center p-6 animate-[fadeIn_0.2s]">
               <div className="bg-white rounded-[4rem] p-12 max-w-lg w-full shadow-2xl animate-pop text-center relative overflow-hidden">
-                  <div className={`absolute top-0 inset-x-0 h-2 ${catalogService.getColorClasses(weightModal.type)}`}></div>
+                  <div className={`absolute top-0 inset-x-0 h-2 ${catalogService.getColorClasses(weightModal.category)}`}></div>
                   <h3 className="text-3xl font-black text-slate-900 mb-2">{weightModal.name}</h3>
                   <p className="text-slate-400 font-bold text-xs uppercase tracking-widest mb-8">Scale Input Required (kg)</p>
                   
@@ -347,7 +347,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
                           onKeyDown={e => e.key === 'Enter' && tempWeight && addToCart(weightModal, parseFloat(tempWeight))}
                       />
                       <p className="text-primary-600 font-black text-xl mt-4">
-                        {tempWeight ? `R${(parseFloat(tempWeight) * weightModal.pricePerUnit).toFixed(2)}` : 'R0.00'}
+                        {tempWeight ? `R${(parseFloat(tempWeight) * weightModal.sellingPrice).toFixed(2)}` : 'R0.00'}
                       </p>
                   </div>
 
