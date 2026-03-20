@@ -114,8 +114,10 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
 
   const filteredInventory = useMemo(() => {
     return inventory.filter(i => {
-      const matchesSearch = i.name.toLowerCase().includes(search.toLowerCase());
-      const matchesCat = activeCategory === 'All' || i.category === activeCategory;
+      const itemName = i.name || '';
+      const itemCat = i.category || 'Other';
+      const matchesSearch = itemName.toLowerCase().includes(search.toLowerCase());
+      const matchesCat = activeCategory === 'All' || itemCat === activeCategory;
       return matchesSearch && matchesCat;
     });
   }, [inventory, search, activeCategory]);

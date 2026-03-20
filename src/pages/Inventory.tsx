@@ -222,9 +222,11 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
 
   const filteredItems = useMemo(() => {
     return items.filter(item => {
-      const isGrocery = item.unit === 'unit' || ['Drinks', 'Grocery'].includes(item.category);
+      const itemName = item.name || '';
+      const itemCat = item.category || 'Other';
+      const isGrocery = item.unit === 'unit' || ['Drinks', 'Grocery'].includes(itemCat);
       const matchesTab = activeTab === 'meat' ? !isGrocery : isGrocery;
-      const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesSearch = itemName.toLowerCase().includes(searchQuery.toLowerCase());
       const matchesLowStock = showLowStockOnly ? item.currentStock <= item.minStock : true;
       
       return matchesTab && matchesSearch && matchesLowStock;

@@ -89,10 +89,12 @@ export const MasterCatalog = () => {
         }
     };
 
-    const filteredItems = items.filter(i => 
-        i.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        i.category.toLowerCase().includes(searchTerm.toLowerCase())
-    );
+    const filteredItems = items.filter(i => {
+        const itemName = i.name || '';
+        const itemCat = i.category || 'Other';
+        return itemName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+               itemCat.toLowerCase().includes(searchTerm.toLowerCase());
+    });
 
     return (
         <div className="space-y-6">
