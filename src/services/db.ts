@@ -36,6 +36,10 @@ class DatabaseService {
   private listeners: (() => void)[] = [];
   private cloudUnsubscribers: (() => void)[] = [];
   private profileUnsub: (() => void) | null = null;
+  private masterCatalogUnsub: (() => void) | null = null;
+  private currentOwnerId: string | null = null;
+  private currentRole: string | null = null;
+  private syncStatus: Record<string, boolean> = {};
   public useCloud = false; 
   public app: FirebaseApp | null = null;
   public db: Firestore | null = null;
@@ -114,6 +118,12 @@ class DatabaseService {
                             this.currentUid = null;
                             this.isCloudActive = false;
                             this.isSynced = false;
+                            this.currentOwnerId = null;
+                            this.currentRole = null;
+                            if (this.masterCatalogUnsub) {
+                                this.masterCatalogUnsub();
+                                this.masterCatalogUnsub = null;
+                            }
                             this.clearCloudSync();
                             this.notify();
                         }
@@ -147,7 +157,15 @@ class DatabaseService {
               if (snap.exists()) {
                   const uData = snap.data() as Omit<User, 'id'>;
                   this.updateLocalCache('users', { id: uid, ...uData });
-                  this.setupCloudTunnels(uData.ownerId || uid, uData.role);
+                  
+                  const newOwnerId = uData.ownerId || uid;
+                  const newRole = uData.role;
+                  
+                  if (this.currentOwnerId !== newOwnerId || this.currentRole !== newRole) {
+                      this.currentOwnerId = newOwnerId;
+                      this.currentRole = newRole;
+                      this.setupCloudTunnels(newOwnerId, newRole);
+                  }
               }
           }, (err) => {
               console.warn("Profile Sync Interrupted:", err.message);
@@ -159,18 +177,69 @@ class DatabaseService {
 
   private async syncMasterCatalog() {
       if (!this.db) return;
-      // Sync Master Catalog (Read-Only for most users, Write for Admin/Curator)
-      // We just sync the whole collection for now as it's likely small (< 1000 items)
-      // or we could limit to recently updated.
+      if (this.masterCatalogUnsub) this.masterCatalogUnsub();
+      
       const q = query(collection(this.db, COLLS.MASTER_CATALOG), limit(500));
-      const unsub = onSnapshot(q, (snapshot) => {
+      this.masterCatalogUnsub = onSnapshot(q, (snapshot) => {
           const data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
           this.cache.masterCatalog = data;
           this.notify();
       }, (err) => {
           console.warn("Master Catalog Sync Warning:", err.message);
       });
+  }
+
+  private syncCollection(key: string, q: any) {
+      if (!this.db || this.syncStatus[key]) return;
+      this.syncStatus[key] = true;
+      
+      const unsub = onSnapshot(q, (snapshot: any) => {
+          let data = snapshot.docs.map((doc: any) => ({ id: doc.id, ...doc.data() }));
+          
+          // CTO: Client-side sorting to replace Firestore orderBy
+          if (['inventoryLogs', 'sales', 'activity', 'messages', 'wastageLogs'].includes(key)) {
+              data.sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+          }
+          
+          // CTO: Safety Check - If this is the 'users' tunnel, ensure we don't accidentally wipe the Current User
+          if (key === 'users') {
+              if (this.currentUid) {
+                  const currentUser = this.cache.users.find((u: any) => u.id === this.currentUid);
+                  if (currentUser && !data.find((u: any) => u.id === this.currentUid)) {
+                      data.push(currentUser);
+                  }
+              }
+              
+              // CTO: Merge pending users from Sync Queue
+              const pendingUsers = this.cache.syncQueue
+                  .filter((item: any) => item.type === 'CREATE' && item.coll === COLLS.USERS)
+                  .map((item: any) => item.data);
+              
+              pendingUsers.forEach((pendingUser: any) => {
+                  if (!data.find((u: any) => u.id === pendingUser.id)) {
+                      data.push(pendingUser);
+                  }
+              });
+          }
+
+          this.cache[key] = data;
+          this.isSynced = true;
+          this.notify();
+      }, (err: any) => {
+          console.warn(`Tunnel Sync Warning [${key}]:`, err.message);
+      });
       this.cloudUnsubscribers.push(unsub);
+  }
+
+  public lazySync(key: string) {
+      if (!this.db || !this.currentOwnerId || this.syncStatus[key]) return;
+      let q;
+      if (key === 'sales') q = query(collection(this.db, COLLS.SALES), where('ownerId', '==', this.currentOwnerId), limit(150));
+      else if (key === 'inventoryLogs') q = query(collection(this.db, COLLS.INVENTORY_LOGS), where('ownerId', '==', this.currentOwnerId), limit(100));
+      else if (key === 'activity') q = query(collection(this.db, COLLS.ACTIVITY), where('ownerId', '==', this.currentOwnerId), limit(50));
+      else if (key === 'wastageLogs') q = query(collection(this.db, COLLS.WASTAGE_LOGS), where('ownerId', '==', this.currentOwnerId), limit(100));
+      
+      if (q) this.syncCollection(key, q);
   }
 
   private async setupCloudTunnels(ownerId: string, role: string) {
@@ -179,24 +248,14 @@ class DatabaseService {
       
       const isDev = role === 'developer';
 
-      // Configs tailored for role
-      const configs = [
+      // Core Configs tailored for role
+      const coreConfigs = [
           { coll: COLLS.BUTCHERIES, key: 'butcheries', q: query(collection(this.db, COLLS.BUTCHERIES), where('ownerId', '==', ownerId)) },
           { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
-          // CTO: Sync ALL users for this business (Owner + Staff)
-          // This ensures staff accounts created on Device A appear on Device B for login
           { coll: COLLS.USERS, key: 'users', q: query(collection(this.db, COLLS.USERS), where('ownerId', '==', ownerId)) },
-          
-          // CTO: Removed orderBy from queries to avoid Firestore Composite Index requirements. Sorting is now done client-side.
-          { coll: COLLS.INVENTORY_LOGS, key: 'inventoryLogs', q: query(collection(this.db, COLLS.INVENTORY_LOGS), where('ownerId', '==', ownerId), limit(100)) },
-          { coll: COLLS.SALES, key: 'sales', q: query(collection(this.db, COLLS.SALES), where('ownerId', '==', ownerId), limit(150)) },
-          { coll: COLLS.ACTIVITY, key: 'activity', q: query(collection(this.db, COLLS.ACTIVITY), where('ownerId', '==', ownerId), limit(50)) },
-          { coll: COLLS.WASTAGE_LOGS, key: 'wastageLogs', q: query(collection(this.db, COLLS.WASTAGE_LOGS), where('ownerId', '==', ownerId), limit(100)) },
       ];
 
       // Special Message Tunnel
-      // Developers need to see ALL messages to support users.
-      // Users need to see THEIR messages + BROADCASTS.
       let messageQuery;
       if (isDev) {
           messageQuery = query(collection(this.db, COLLS.MESSAGES), limit(200));
@@ -208,51 +267,14 @@ class DatabaseService {
           );
       }
 
-      configs.push({
+      coreConfigs.push({
           coll: COLLS.MESSAGES,
           key: 'messages',
           q: messageQuery
       });
 
-      configs.forEach(({ key, q }) => {
-          const unsub = onSnapshot(q, (snapshot) => {
-              let data = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-              
-              // CTO: Client-side sorting to replace Firestore orderBy
-              if (['inventoryLogs', 'sales', 'activity', 'messages', 'wastageLogs'].includes(key)) {
-                  data.sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-              }
-              
-              // CTO: Safety Check - If this is the 'users' tunnel, ensure we don't accidentally wipe the Current User
-              // if the query returns empty (e.g. latency). We merge with existing current user if needed.
-              if (key === 'users') {
-                  if (this.currentUid) {
-                      const currentUser = this.cache.users.find((u: any) => u.id === this.currentUid);
-                      if (currentUser && !data.find((u: any) => u.id === this.currentUid)) {
-                          data.push(currentUser);
-                      }
-                  }
-                  
-                  // CTO: Merge pending users from Sync Queue (Fix for "Added user disappears")
-                  // We look for CREATE actions in syncQueue for the 'users' collection
-                  const pendingUsers = this.cache.syncQueue
-                      .filter((item: any) => item.type === 'CREATE' && item.coll === COLLS.USERS)
-                      .map((item: any) => item.data);
-                  
-                  pendingUsers.forEach((pendingUser: any) => {
-                      if (!data.find((u: any) => u.id === pendingUser.id)) {
-                          data.push(pendingUser);
-                      }
-                  });
-              }
-
-              this.cache[key] = data;
-              this.isSynced = true;
-              this.notify();
-          }, (err) => {
-              console.warn(`Tunnel Sync Warning [${key}]:`, err.message);
-          });
-          this.cloudUnsubscribers.push(unsub);
+      coreConfigs.forEach(({ key, q }) => {
+          this.syncCollection(key, q);
       });
   }
 
@@ -481,6 +503,7 @@ class DatabaseService {
   }
 
   public getInventoryLogs(butcheryId: string): InventoryLog[] {
+      this.lazySync('inventoryLogs');
       const butcheryItemIds = this.getInventory(butcheryId).map(i => i.id);
       return (this.cache.inventoryLogs || [])
         .filter((l: any) => butcheryItemIds.includes(l.itemId))
@@ -696,6 +719,7 @@ class DatabaseService {
   public getSales(bid: string): Sale[] { return (this.cache.sales || []).filter((x: any) => x.butcheryId === bid); }
   
   public async getSalesHistory(bid: string, startDate: string): Promise<Sale[]> {
+      this.lazySync('sales');
       return (this.cache.sales || [])
           .filter((s: any) => s.butcheryId === bid && s.timestamp >= startDate)
           .sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
@@ -707,6 +731,7 @@ class DatabaseService {
   public getUsers(ownerId?: string): User[] { return (this.cache.users || []).filter((u: any) => !ownerId || u.ownerId === ownerId || u.id === ownerId); }
 
   public getActivities(bid: string, limitCount: number = 15): SystemActivity[] {
+      this.lazySync('activity');
       return (this.cache.activity || [])
           .filter((a: any) => a.butcheryId === bid)
           .sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
@@ -990,6 +1015,7 @@ class DatabaseService {
   }
 
   public getWastageLogs(butcheryId: string) {
+      this.lazySync('wastageLogs');
       return (this.cache.wastageLogs || [])
           .filter((l: any) => l.butcheryId === butcheryId)
           .sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
@@ -1125,6 +1151,7 @@ class DatabaseService {
   }
 
   public getAllActivityLogs() {
+      this.lazySync('activity');
       return (this.cache.activity || []).sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }
 
@@ -1226,7 +1253,11 @@ class DatabaseService {
       }
   }
 
-  private clearCloudSync() { this.cloudUnsubscribers.forEach(u => u()); this.cloudUnsubscribers = []; }
+  private clearCloudSync() { 
+      this.cloudUnsubscribers.forEach(u => u()); 
+      this.cloudUnsubscribers = []; 
+      this.syncStatus = {};
+  }
   public verifyToken(t: string) { try { const uid = atob(t); return this.cache.users.find((u: any) => u.id === uid) || null; } catch { return null; } }
   public getUserMessages(uid: string): Message[] { return (this.cache.messages || []).filter((m: any) => m.userId === uid || m.recipientGroup === 'all'); }
   public async markMessageRead(mid: string) { await this.update('messages', mid, { isRead: true }); }
