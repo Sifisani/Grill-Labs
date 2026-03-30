@@ -3,105 +3,195 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     
-    // --- CORE AUTH HELPERS ---
-    function isSignedIn() {
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
       return request.auth != null;
     }
     
     function getUserData() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
-    
-    function isOwnerOrStaff(docOwnerId) {
-      let user = getUserData();
-      return isSignedIn() && (
-        request.auth.uid == docOwnerId || 
-        (user.ownerId == docOwnerId) ||
-        user.role == 'developer'
-      );
-    }
 
     function isDeveloper() {
-        return getUserData().role == 'developer';
+      return isAuthenticated() && getUserData().role == 'developer';
     }
 
-    // --- COLLECTION RULES ---
+    function isTenantOwner(ownerId) {
+      return isAuthenticated() && request.auth.uid == ownerId;
+    }
+
+    function isTenantStaff(ownerId) {
+      return isAuthenticated() && getUserData().ownerId == ownerId;
+    }
+
+    function canReadTenantData(ownerId) {
+      return isTenantOwner(ownerId) || isTenantStaff(ownerId) || isDeveloper();
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['id', 'email', 'role']) &&
+             data.id is string && data.id.size() > 0 && data.id.size() < 100 &&
+             data.email is string && data.email.size() > 0 && data.email.size() < 100 &&
+             data.role in ['owner', 'manager', 'staff', 'developer'] &&
+             (!('firstName' in data) || (data.firstName is string && data.firstName.size() <= 50)) &&
+             (!('lastName' in data) || (data.lastName is string && data.lastName.size() <= 50)) &&
+             (!('ownerId' in data) || (data.ownerId is string && data.ownerId.size() <= 100)) &&
+             (!('businessId' in data) || (data.businessId is string && data.businessId.size() <= 100)) &&
+             (!('butcheryId' in data) || (data.butcheryId is string && data.butcheryId.size() <= 100));
+    }
+
+    function isValidBusiness(data) {
+      return data.keys().hasAll(['id', 'name', 'ownerId']) &&
+             data.id is string && data.id.size() > 0 && data.id.size() < 100 &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() < 100;
+    }
+
+    function isValidButchery(data) {
+      return data.keys().hasAll(['id', 'name', 'businessId', 'ownerId']) &&
+             data.id is string && data.id.size() > 0 && data.id.size() < 100 &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.businessId is string && data.businessId.size() > 0 && data.businessId.size() < 100 &&
+             data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() < 100;
+    }
+
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll(['id', 'butcheryId', 'name', 'currentStockLevel', 'pricePerUnit']) &&
+             data.id is string && data.id.size() > 0 && data.id.size() < 100 &&
+             data.butcheryId is string && data.butcheryId.size() > 0 && data.butcheryId.size() < 100 &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.currentStockLevel is number &&
+             data.pricePerUnit is number && data.pricePerUnit >= 0 &&
+             (!('type' in data) || (data.type is string && data.type.size() <= 50)) &&
+             (!('minStockLevel' in data) || data.minStockLevel is number) &&
+             (!('maxStockLevel' in data) || data.maxStockLevel is number) &&
+             (!('costPrice' in data) || (data.costPrice is number && data.costPrice >= 0)) &&
+             (!('unitOfMeasure' in data) || data.unitOfMeasure in ['kg', 'unit']) &&
+             (!('supplierInfo' in data) || (data.supplierInfo is string && data.supplierInfo.size() <= 200)) &&
+             (!('ownerId' in data) || (data.ownerId is string && data.ownerId.size() <= 100)) &&
+             (!('masterItemId' in data) || (data.masterItemId is string && data.masterItemId.size() <= 100));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
 
     match /users/{userId} {
-      allow read: if isSignedIn() && (
+      allow read: if isAuthenticated() && (
         request.auth.uid == userId || 
-        resource.data.ownerId == request.auth.uid ||
+        isTenantOwner(resource.data.ownerId) ||
         isDeveloper()
       );
-      allow write: if isSignedIn() && (
-        request.auth.uid == userId || 
-        isDeveloper() ||
-        (getUserData().role == 'owner' && request.resource.data.ownerId == request.auth.uid) ||
-        (getUserData().role == 'owner' && resource.data.ownerId == request.auth.uid)
-      );
+      
+      // CRITICAL: Prevent privilege escalation. 
+      allow create: if isAuthenticated() && 
+                    isValidUser(request.resource.data) &&
+                    (
+                      // A user can create their own profile (e.g. during signup)
+                      (request.auth.uid == userId && (
+                        request.resource.data.role in ['staff', 'manager'] || 
+                        (request.resource.data.role == 'owner' && request.resource.data.ownerId == request.auth.uid) ||
+                        (request.resource.data.role == 'developer' && request.auth.token.email == "sifisani@gmail.com")
+                      )) ||
+                      // An owner can create a profile for their staff
+                      (isTenantOwner(request.resource.data.ownerId) && request.resource.data.role in ['staff', 'manager'])
+                    );
+
+      // CRITICAL: Prevent users from changing their own role or ownerId after creation
+      allow update: if isAuthenticated() && 
+                    isValidUser(request.resource.data) &&
+                    (
+                      (request.auth.uid == userId && request.resource.data.role == resource.data.role && request.resource.data.ownerId == resource.data.ownerId) ||
+                      isTenantOwner(resource.data.ownerId) ||
+                      isDeveloper()
+                    );
+                    
+      allow delete: if isDeveloper();
     }
 
-    match /master_catalog/{id} {
-      allow read: if isSignedIn();
-      allow write: if isSignedIn() && (
-        getUserData().role == 'owner' || 
-        isDeveloper()
-      );
+    match /master_catalog/{itemId} {
+      allow read: if isAuthenticated();
+      allow write: if isDeveloper(); // Only developers should modify the master catalog
     }
 
-    match /businesses/{id} {
-      allow read: if isOwnerOrStaff(resource.data.ownerId);
-      allow create: if isSignedIn();
-      allow update, delete: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+    match /businesses/{businessId} {
+      allow read: if canReadTenantData(resource.data.ownerId);
+      allow create: if isAuthenticated() && 
+                    isValidBusiness(request.resource.data) && 
+                    request.resource.data.ownerId == request.auth.uid;
+      allow update: if isTenantOwner(resource.data.ownerId) && 
+                    isValidBusiness(request.resource.data) &&
+                    request.resource.data.ownerId == resource.data.ownerId; // ownerId is immutable
+      allow delete: if isTenantOwner(resource.data.ownerId) || isDeveloper();
     }
 
-    match /butcheries/{id} {
-      allow read: if isOwnerOrStaff(resource.data.ownerId);
-      allow create: if isSignedIn() && (
-        request.resource.data.ownerId == request.auth.uid || 
-        getUserData().ownerId == request.resource.data.ownerId
-      );
-      allow update, delete: if isSignedIn() && (
-        resource.data.ownerId == request.auth.uid || 
-        isDeveloper()
-      );
+    match /butcheries/{butcheryId} {
+      allow read: if canReadTenantData(resource.data.ownerId);
+      allow create: if isTenantOwner(request.resource.data.ownerId) && 
+                    isValidButchery(request.resource.data);
+      allow update: if isTenantOwner(resource.data.ownerId) && 
+                    isValidButchery(request.resource.data) &&
+                    request.resource.data.ownerId == resource.data.ownerId;
+      allow delete: if isTenantOwner(resource.data.ownerId) || isDeveloper();
     }
 
-    match /inventory/{id} {
-      allow read: if isOwnerOrStaff(resource.data.ownerId);
-      // Allow updates for stock adjustments (voids/sales) by staff
-      allow create, update, delete: if isOwnerOrStaff(request.resource.data.ownerId);
+    match /inventory/{itemId} {
+      allow read: if canReadTenantData(resource.data.ownerId);
+      allow create: if canReadTenantData(request.resource.data.ownerId) && 
+                    isValidInventoryItem(request.resource.data);
+      allow update: if canReadTenantData(resource.data.ownerId) && 
+                    isValidInventoryItem(request.resource.data) &&
+                    request.resource.data.ownerId == resource.data.ownerId;
+      allow delete: if canReadTenantData(resource.data.ownerId);
     }
 
-    match /sales/{id} {
-      allow read: if isOwnerOrStaff(resource.data.ownerId);
-      // Allow create/update by staff (for sales and voids)
-      allow create: if isOwnerOrStaff(request.resource.data.ownerId);
-      allow update: if isOwnerOrStaff(resource.data.ownerId); 
+    match /sales/{saleId} {
+      allow read: if canReadTenantData(resource.data.ownerId);
+      allow create: if canReadTenantData(request.resource.data.ownerId) &&
+                    request.resource.data.keys().hasAll(['id', 'butcheryId', 'items', 'totalAmount', 'timestamp', 'status']);
+      allow update: if canReadTenantData(resource.data.ownerId) &&
+                    request.resource.data.ownerId == resource.data.ownerId;
+      allow delete: if isTenantOwner(resource.data.ownerId) || isDeveloper();
     }
 
-    match /activity/{id} {
-      allow read: if isOwnerOrStaff(resource.data.ownerId);
-      allow create: if isOwnerOrStaff(request.resource.data.ownerId);
+    match /activity/{activityId} {
+      allow read: if canReadTenantData(resource.data.ownerId);
+      allow create: if canReadTenantData(request.resource.data.ownerId) &&
+                    request.resource.data.keys().hasAll(['id', 'butcheryId', 'message', 'timestamp']);
+      allow update, delete: if isDeveloper(); // Logs should be immutable
     }
 
-    match /inventory_logs/{id} {
-       allow read: if isOwnerOrStaff(resource.data.ownerId);
-       allow create: if isOwnerOrStaff(request.resource.data.ownerId);
+    match /inventory_logs/{logId} {
+       allow read: if canReadTenantData(resource.data.ownerId);
+       allow create: if canReadTenantData(request.resource.data.ownerId) &&
+                     request.resource.data.keys().hasAll(['id', 'inventoryItemId', 'changeAmount', 'timestamp']);
+       allow update, delete: if isDeveloper(); // Logs should be immutable
     }
     
-    match /wastage_logs/{id} {
-       allow read: if isOwnerOrStaff(resource.data.ownerId);
-       allow create: if isOwnerOrStaff(request.resource.data.ownerId);
+    match /wastage_logs/{logId} {
+       allow read: if canReadTenantData(resource.data.ownerId);
+       allow create: if canReadTenantData(request.resource.data.ownerId) &&
+                     request.resource.data.keys().hasAll(['id', 'butcheryId', 'inventoryItemId', 'quantity', 'reason', 'timestamp']);
+       allow update, delete: if isDeveloper(); // Logs should be immutable
     }
 
-    match /messages/{id} {
-      allow read: if isSignedIn() && (
+    match /messages/{messageId} {
+      allow read: if isAuthenticated() && (
         resource.data.userId == request.auth.uid || 
         resource.data.recipientGroup == 'all' ||
         isDeveloper()
       );
-      allow create: if isSignedIn();
+      allow create: if isAuthenticated() && 
+                    request.resource.data.keys().hasAll(['id', 'userId', 'content', 'timestamp']) &&
+                    request.resource.data.userId == request.auth.uid;
+      allow update, delete: if isDeveloper();
     }
   }
 }
