@@ -194,7 +194,39 @@ class DatabaseService {
       this.syncStatus[key] = true;
       
       const unsub = onSnapshot(q, (snapshot: any) => {
-          let data = snapshot.docs.map((doc: any) => ({ id: doc.id, ...doc.data() }));
+          let data = snapshot.docs.map((doc: any) => {
+              const d = doc.data();
+              // Handle schema mismatches for Inventory to prevent undefined errors
+              if (key === 'inventory') {
+                  if ('currentStockLevel' in d && !('currentStock' in d)) d.currentStock = d.currentStockLevel;
+                  if ('pricePerUnit' in d && !('sellingPrice' in d)) d.sellingPrice = d.pricePerUnit;
+                  if ('unitOfMeasure' in d && !('unit' in d)) d.unit = d.unitOfMeasure;
+                  if ('minStockLevel' in d && !('minStock' in d)) d.minStock = d.minStockLevel;
+                  if ('maxStockLevel' in d && !('maxStock' in d)) d.maxStock = d.maxStockLevel;
+                  if ('supplierInfo' in d && !('supplier' in d)) d.supplier = d.supplierInfo;
+                  
+                  // Ensure numeric fields are actually numbers to prevent .toFixed() crashes
+                  d.currentStock = Number(d.currentStock) || 0;
+                  d.sellingPrice = Number(d.sellingPrice) || 0;
+                  d.costPrice = Number(d.costPrice) || 0;
+                  d.minStock = Number(d.minStock) || 0;
+              } else if (key === 'sales') {
+                  d.totalAmount = Number(d.totalAmount) || 0;
+                  d.amountTendered = Number(d.amountTendered) || d.totalAmount;
+                  d.changeGiven = Number(d.changeGiven) || 0;
+                  if (d.items) {
+                      d.items = d.items.map((item: any) => ({
+                          ...item,
+                          quantity: Number(item.quantity) || 0,
+                          priceAtSale: Number(item.priceAtSale) || Number(item.price) || 0
+                      }));
+                  }
+              } else if (key === 'wastageLogs') {
+                  d.quantity = Number(d.quantity) || 0;
+                  d.costLoss = Number(d.costLoss) || 0;
+              }
+              return { id: doc.id, ...d };
+          });
           
           // CTO: Client-side sorting to replace Firestore orderBy
           if (['inventoryLogs', 'sales', 'activity', 'messages', 'wastageLogs'].includes(key)) {
