@@ -264,14 +264,9 @@ class DatabaseService {
   }
 
   public lazySync(key: string) {
-      if (!this.db || !this.currentOwnerId || this.syncStatus[key]) return;
-      let q;
-      if (key === 'sales') q = query(collection(this.db, COLLS.SALES), where('ownerId', '==', this.currentOwnerId), limit(150));
-      else if (key === 'inventoryLogs') q = query(collection(this.db, COLLS.INVENTORY_LOGS), where('ownerId', '==', this.currentOwnerId), limit(100));
-      else if (key === 'activity') q = query(collection(this.db, COLLS.ACTIVITY), where('ownerId', '==', this.currentOwnerId), limit(50));
-      else if (key === 'wastageLogs') q = query(collection(this.db, COLLS.WASTAGE_LOGS), where('ownerId', '==', this.currentOwnerId), limit(100));
-      
-      if (q) this.syncCollection(key, q);
+      // CTO: lazySync is deprecated for historical collections to prevent memory leaks.
+      // We now fetch these on-demand using async methods (getSalesForMonth, getActivities, etc.)
+      return;
   }
 
   private async setupCloudTunnels(ownerId: string, role: string) {
@@ -534,12 +529,15 @@ class DatabaseService {
       await this.logActivity(currentItem.butcheryId, 'inventory', `Deleted ${currentItem.name} from inventory`, user);
   }
 
-  public getInventoryLogs(butcheryId: string): InventoryLog[] {
-      this.lazySync('inventoryLogs');
-      const butcheryItemIds = this.getInventory(butcheryId).map(i => i.id);
-      return (this.cache.inventoryLogs || [])
-        .filter((l: any) => butcheryItemIds.includes(l.itemId))
-        .sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  public async getInventoryLogs(butcheryId: string, limitCount: number = 100): Promise<InventoryLog[]> {
+      if (this.useCloud && this.db) {
+          const q = query(collection(this.db, COLLS.INVENTORY_LOGS), where('ownerId', '==', this.currentOwnerId), orderBy('timestamp', 'desc'), limit(limitCount));
+          const snap = await getDocs(q);
+          const logs = snap.docs.map(d => ({ id: d.id, ...d.data() } as InventoryLog));
+          const butcheryItemIds = this.getInventory(butcheryId).map(i => i.id);
+          return logs.filter(l => butcheryItemIds.includes(l.inventoryItemId));
+      }
+      return [];
   }
 
   // --- Auth & Users ---
@@ -560,8 +558,6 @@ class DatabaseService {
   }
 
   public async login(email: string, pass: string): Promise<LoginResponse> {
-      // 1. Try Standard Firebase Login FIRST (The "Right" Way)
-      // This ensures we have a valid request.auth token for Firestore Rules
       await this.ensureReady();
       if (this.auth) {
         try {
@@ -571,116 +567,12 @@ class DatabaseService {
             this.syncProfileAndInfra(cred.user.uid);
             return { success: true, token: btoa(cred.user.uid) };
         } catch (e: any) {
-            console.warn("Firebase Login Failed, checking local backdoors...", e.message);
-            // Fall through to backdoors...
+            console.warn("Firebase Login Failed:", e.message);
+            return { success: false, error: "Authentication failed. Please check your credentials." };
         }
       }
-
-      // 2. CTO BACKDOOR for Sifisani (CEO) - OFFLINE/RECOVERY MODE ONLY
-      if (email.toLowerCase() === 'sifisani@gmail.com') {
-          const user = {
-            id: 'ceo-sifisani',
-            email: 'sifisani@gmail.com',
-            firstName: 'Sifisani',
-            lastName: 'CEO',
-            role: 'developer',
-            permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
-            ownerId: 'ceo-sifisani',
-            createdAt: new Date().toISOString()
-          } as any;
-          
-          this.currentUid = user.id;
-          this.isSynced = true;
-          
-          // CRITICAL FIX: If we are here, Firebase Auth failed. 
-          // We MUST disable Cloud to prevent "Missing Permissions" errors.
-          // The user is effectively "Offline" or "Local Only".
-          this.useCloud = false; 
-          this.isCloudActive = false;
-          console.warn("Logged in via Backdoor. Cloud Sync DISABLED to prevent permission errors.");
-          
-          if (!this.cache.users.find((u:any) => u.id === user.id)) {
-             this.cache.users.push(user);
-          }
-
-          // Ensure basic business data exists locally
-          const existingBiz = this.cache.businesses.find((b:any) => b.ownerId === user.id);
-          if (!existingBiz) {
-               const newBiz = {
-                   id: 'ceo-biz',
-                   name: 'Sifisani Meats (HQ)',
-                   address: 'Executive Suite 1, Manzini',
-                   contactNumber: '076-CEO-LINE',
-                   ownerId: user.id,
-                   isSetupComplete: true,
-                   costingMethod: 'AVCO'
-               };
-               this.cache.businesses.push(newBiz);
-               
-               const existingBranch = this.cache.butcheries.find((b:any) => b.ownerId === user.id);
-               if (!existingBranch) {
-                   this.cache.butcheries.push({
-                       id: 'ceo-branch-1',
-                       businessId: newBiz.id,
-                       name: 'Sifisani Main Branch',
-                       location: 'Manzini CBD',
-                       ownerId: user.id
-                   });
-               }
-          }
-          return { success: true, token: btoa(user.id), user };
-      }
-
-      // 3. Demo Accounts (Offline Mode)
-      if (email.endsWith('@grilllabs.com')) {
-          const role = email.split('@')[0];
-          const user = { 
-            id: `demo-${role}`, 
-            email, 
-            role: role === 'developer' ? 'developer' : role,
-            firstName: 'Demo', 
-            lastName: role.charAt(0).toUpperCase() + role.slice(1), 
-            permissions: ['inventory_view', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
-            ownerId: `demo-${role}` 
-          } as any;
-
-          this.currentUid = user.id;
-          this.isSynced = true;
-          this.useCloud = false; // Force Offline for Demos
-          this.isCloudActive = false;
-          
-          this.cache.users.push(user);
-          
-          if (role === 'owner' || role === 'developer') {
-             const existingBiz = this.cache.businesses.find((b:any) => b.ownerId === user.id);
-             if (!existingBiz) {
-                 const newBiz = {
-                     id: `demo-biz-${role}`,
-                     name: 'Demo Butchery',
-                     address: '123 Demo Lane',
-                     contactNumber: '000-000-0000',
-                     ownerId: user.id,
-                     isSetupComplete: false
-                 };
-                 this.cache.businesses.push(newBiz);
-                 
-                 const existingBranch = this.cache.butcheries.find((b:any) => b.ownerId === user.id);
-                 if (!existingBranch) {
-                     this.cache.butcheries.push({
-                         id: `demo-butchery-${role}`,
-                         businessId: newBiz.id,
-                         name: 'Main Demo Branch',
-                         location: 'Demo City',
-                         ownerId: user.id
-                     });
-                 }
-             }
-          }
-          
-          return { success: true, token: btoa(user.id), user };
-      }
       
-      return { success: false, error: "Authentication failed. Please check your credentials." };
+      return { success: false, error: "Authentication service unavailable." };
   }
 
   public async registerOwner(data: any): Promise<LoginResponse> {
@@ -748,13 +640,30 @@ class DatabaseService {
 
   public getCurrentUser(): User | null { return this.cache.users.find((u: any) => u.id === this.currentUid) || null; }
   public getInventory(bid: string): InventoryItem[] { return (this.cache.inventory || []).filter((i: any) => i.butcheryId === bid); }
-  public getSales(bid: string): Sale[] { return (this.cache.sales || []).filter((x: any) => x.butcheryId === bid); }
-  
+  public async getSalesForMonth(bid: string, year: number, month: number): Promise<Sale[]> {
+      if (this.useCloud && this.db) {
+          const start = new Date(year, month, 1);
+          const end = new Date(year, month + 1, 0, 23, 59, 59, 999);
+          const q = query(
+              collection(this.db, COLLS.SALES), 
+              where('butcheryId', '==', bid),
+              where('timestamp', '>=', start.toISOString()),
+              where('timestamp', '<=', end.toISOString()),
+              orderBy('timestamp', 'desc')
+          );
+          const snap = await getDocs(q);
+          return snap.docs.map(d => ({ id: d.id, ...d.data() } as Sale));
+      }
+      return [];
+  }
+
   public async getSalesHistory(bid: string, startDate: string): Promise<Sale[]> {
-      this.lazySync('sales');
-      return (this.cache.sales || [])
-          .filter((s: any) => s.butcheryId === bid && s.timestamp >= startDate)
-          .sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+      if (this.useCloud && this.db) {
+          const q = query(collection(this.db, COLLS.SALES), where('butcheryId', '==', bid), where('timestamp', '>=', startDate), orderBy('timestamp', 'desc'));
+          const snap = await getDocs(q);
+          return snap.docs.map(d => ({ id: d.id, ...d.data() } as Sale));
+      }
+      return [];
   }
 
   public getAllButcheriesForUser(user: User): Butchery[] { return (this.cache.butcheries || []).filter((b: any) => b.ownerId === (user.ownerId || user.id)); }
@@ -762,12 +671,13 @@ class DatabaseService {
   public getBusinesses(uid: string): Business[] { return (this.cache.businesses || []).filter((b: any) => b.ownerId === uid); }
   public getUsers(ownerId?: string): User[] { return (this.cache.users || []).filter((u: any) => !ownerId || u.ownerId === ownerId || u.id === ownerId); }
 
-  public getActivities(bid: string, limitCount: number = 15): SystemActivity[] {
-      this.lazySync('activity');
-      return (this.cache.activity || [])
-          .filter((a: any) => a.butcheryId === bid)
-          .sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-          .slice(0, limitCount);
+  public async getActivities(bid: string, limitCount: number = 15): Promise<SystemActivity[]> {
+      if (this.useCloud && this.db) {
+          const q = query(collection(this.db, COLLS.ACTIVITY), where('butcheryId', '==', bid), orderBy('timestamp', 'desc'), limit(limitCount));
+          const snap = await getDocs(q);
+          return snap.docs.map(d => ({ id: d.id, ...d.data() } as SystemActivity));
+      }
+      return [];
   }
 
   public async updateUser(uid: string, data: Partial<User>) {
@@ -775,53 +685,39 @@ class DatabaseService {
   }
 
   public async createUser(data: any, ownerId: string) {
-      // CTO: Use "Secondary App" Pattern to create a user without logging out the current user
-      // This works entirely client-side and bypasses the need for a custom backend server
+      // CTO: Use secure backend endpoint to create user and set custom claims
       try {
-          // 1. Initialize a temporary secondary app
-          const secondaryApp = initializeApp(firebaseConfig, "Secondary");
-          const secondaryAuth = getAuth(secondaryApp);
+          const response = await fetch('/api/create-user', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                  email: data.email,
+                  password: data.passwordHash || data.password,
+                  role: data.role,
+                  ownerId: ownerId,
+                  displayName: `${data.firstName || ''} ${data.lastName || ''}`.trim()
+              })
+          });
 
-          // 2. Create the user on the secondary app
-          const userCredential = await createUserWithEmailAndPassword(secondaryAuth, data.email, data.passwordHash);
-          const newUserUid = userCredential.user.uid;
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || "Failed to create user on server.");
 
-          // 3. Sign out immediately to clean up
-          await signOut(secondaryAuth);
-          
-          // 4. Create the Firestore record using the MAIN app (Owner's session)
-          // The security rules allow this because we are the Owner and we are setting ownerId correctly
           const newUser: User = {
-              id: newUserUid,
+              id: result.uid,
               email: data.email,
+              firstName: data.firstName,
+              lastName: data.lastName,
               role: data.role,
-              permissions: data.permissions,
+              permissions: data.permissions || [],
               ownerId: ownerId,
               createdAt: new Date().toISOString(),
           };
           
           await this.write(COLLS.USERS, newUser);
-          
-          // 5. Delete the secondary app instance to free resources
-          // We use the internal _delete() method if deleteApp is not available or just let it be garbage collected
-          // Ideally we should use deleteApp(secondaryApp) but we need to import it.
-          // For now, let's try to delete it properly.
-          try {
-              // @ts-ignore
-              if (typeof deleteApp === 'function') {
-                  await deleteApp(secondaryApp);
-              } else {
-                  // Fallback for older SDKs or if import missing
-                  (secondaryApp as any).delete?.();
-              }
-          } catch (e) {
-              console.warn("Secondary App Cleanup Warning:", e);
-          }
-          
           return newUser;
 
       } catch (e: any) {
-          console.error("Client-Side User Creation Failed:", e);
+          console.error("Secure User Creation Failed:", e);
           throw new Error(e.message || "Failed to create user account.");
       }
   }
@@ -888,13 +784,9 @@ class DatabaseService {
       return sale as Sale;
   }
 
-  public async voidSale(saleId: string, reason: string, user: User) {
+  public async voidSale(sale: Sale, reason: string, user: User) {
       await this.ensureReady();
       
-      const saleIndex = this.cache.sales.findIndex((s: any) => s.id === saleId);
-      if (saleIndex === -1) throw new Error("Sale not found");
-      const sale = this.cache.sales[saleIndex];
-
       if (sale.status === 'voided') throw new Error("Sale is already voided");
 
       const voidData = {
@@ -911,7 +803,7 @@ class DatabaseService {
           try {
               await runTransaction(this.db, async (transaction) => {
                   // --- PHASE 1: READS ---
-                  const saleRef = doc(this.db!, COLLS.SALES, saleId);
+                  const saleRef = doc(this.db!, COLLS.SALES, sale.id);
                   const saleDoc = await transaction.get(saleRef);
                   
                   if (!saleDoc.exists()) throw new Error("Sale not found in cloud");
@@ -948,12 +840,12 @@ class DatabaseService {
                       id: actId,
                       butcheryId: sale.butcheryId,
                       type: 'admin',
-                      message: `Sale #${saleId.slice(-4)} VOIDED: ${reason}`,
+                      message: `Sale #${sale.id.slice(-4)} VOIDED: ${reason}`,
                       userName: voidData.voidDetails.voidedByName,
                       userRole: user.role,
                       timestamp: new Date().toISOString(),
                       ownerId: user.ownerId || user.id,
-                      metadata: { saleId, originalAmount: sale.totalAmount }
+                      metadata: { saleId: sale.id, originalAmount: sale.totalAmount }
                   });
               });
           } catch (e: any) {
@@ -961,7 +853,7 @@ class DatabaseService {
               if (e.code === 'permission-denied') {
                   console.error("Permission Denied Details:", {
                       uid: this.auth?.currentUser?.uid,
-                      saleId: saleId,
+                      saleId: sale.id,
                       userRole: user.role,
                       ownerId: user.ownerId || user.id
                   });
@@ -970,33 +862,16 @@ class DatabaseService {
           }
       } else {
           // Local / Offline Mode
-          this.addToSyncQueue({ type: 'UPDATE', coll: COLLS.SALES, docId: saleId, data: voidData });
+          this.addToSyncQueue({ type: 'UPDATE', coll: COLLS.SALES, docId: sale.id, data: voidData });
           // Note: We don't queue complex inventory restoration for offline sync yet to avoid complexity.
-          // The local cache update below handles the immediate UI state.
       }
 
-      // Update Local Cache Immediately (Optimistic UI)
-      this.cache.sales[saleIndex] = { ...sale, ...voidData };
-      
       // Restore Local Inventory Cache
       sale.items.forEach((item: any) => {
           const invItem = this.cache.inventory.find((i: any) => i.id === item.inventoryItemId);
           if (invItem) {
               invItem.currentStock += item.quantity;
           }
-      });
-
-      // Add Local Activity Log
-      const actId = `local-act-${Date.now()}`;
-      this.cache.activity.unshift({
-          id: actId,
-          butcheryId: sale.butcheryId,
-          type: 'admin',
-          message: `Sale #${saleId.slice(-4)} VOIDED: ${reason}`,
-          userName: voidData.voidDetails.voidedByName,
-          userRole: user.role,
-          timestamp: new Date().toISOString(),
-          ownerId: user.ownerId || user.id
       });
 
       this.notify();
@@ -1046,11 +921,13 @@ class DatabaseService {
       return logData;
   }
 
-  public getWastageLogs(butcheryId: string) {
-      this.lazySync('wastageLogs');
-      return (this.cache.wastageLogs || [])
-          .filter((l: any) => l.butcheryId === butcheryId)
-          .sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  public async getWastageLogs(butcheryId: string, limitCount: number = 100): Promise<WastageLog[]> {
+      if (this.useCloud && this.db) {
+          const q = query(collection(this.db, COLLS.WASTAGE_LOGS), where('butcheryId', '==', butcheryId), orderBy('timestamp', 'desc'), limit(limitCount));
+          const snap = await getDocs(q);
+          return snap.docs.map(d => ({ id: d.id, ...d.data() } as WastageLog));
+      }
+      return [];
   }
 
   public async logout() { 
@@ -1182,15 +1059,34 @@ class DatabaseService {
       }
   }
 
-  public getAllActivityLogs() {
-      this.lazySync('activity');
-      return (this.cache.activity || []).sort((a: any, b: any) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  public async getAllActivityLogs(): Promise<SystemActivity[]> {
+      if (this.useCloud && this.db) {
+          const q = query(collection(this.db, COLLS.ACTIVITY), where('ownerId', '==', this.currentOwnerId), orderBy('timestamp', 'desc'), limit(100));
+          const snap = await getDocs(q);
+          return snap.docs.map(d => ({ id: d.id, ...d.data() } as SystemActivity));
+      }
+      return [];
   }
 
-  public getSystemStats() {
+  public async getSystemStats() {
       // In a real cloud env with millions of records, this would be an aggregated cloud function.
       // For the beta/MVP, we calculate from the accessible cache or cloud tunnels.
-      const totalRevenue = this.cache.sales.reduce((sum: number, sale: any) => sum + sale.totalAmount, 0);
+      let totalRevenue = 0;
+      let totalTransactions = 0;
+
+      if (this.useCloud && this.db) {
+          try {
+              // Fetch recent sales to estimate or use aggregation if available
+              // For MVP, we'll just fetch the last 500 sales to give a snapshot
+              const q = query(collection(this.db, COLLS.SALES), limit(500));
+              const snap = await getDocs(q);
+              totalTransactions = snap.size;
+              totalRevenue = snap.docs.reduce((sum, doc) => sum + (doc.data().totalAmount || 0), 0);
+          } catch (e) {
+              console.warn("Failed to fetch system stats from cloud", e);
+          }
+      }
+
       const lowStockAlerts = this.cache.inventory.filter((item: any) => item.currentStock <= item.minStock).length;
       const totalMessages = this.cache.messages ? this.cache.messages.length : 0;
       const dbSize = new Blob([JSON.stringify(this.cache)]).size;
@@ -1199,7 +1095,7 @@ class DatabaseService {
       return {
           totalUsers: this.cache.users.length,
           activeBusinesses: this.cache.businesses.length,
-          totalTransactions: this.cache.sales.length,
+          totalTransactions,
           totalRevenue,
           lowStockAlerts,
           totalMessages,
@@ -1244,7 +1140,13 @@ class DatabaseService {
   private saveToStorage() { 
       const payload = {
           version: '2.1.0', // CTO: Bumped version to force schema alignment
-          data: this.cache
+          data: {
+              ...this.cache,
+              sales: [], // CTO: Do not persist historical data to local storage to prevent memory leaks
+              activity: [],
+              inventoryLogs: [],
+              wastageLogs: []
+          }
       };
       localStorage.setItem('grill_db_v2', JSON.stringify(payload)); 
   }

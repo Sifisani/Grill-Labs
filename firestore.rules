@@ -90,26 +90,29 @@ service cloud.firestore {
         isDeveloper()
       );
       
-      // CRITICAL: Prevent privilege escalation. 
+      // CRITICAL: Prevent privilege escalation and tenant hopping.
       allow create: if isAuthenticated() && 
                     isValidUser(request.resource.data) &&
                     (
-                      // A user can create their own profile (e.g. during signup)
-                      (request.auth.uid == userId && (
-                        request.resource.data.role in ['staff', 'manager'] || 
-                        (request.resource.data.role == 'owner' && request.resource.data.ownerId == request.auth.uid) ||
-                        (request.resource.data.role == 'developer' && request.auth.token.email == "sifisani@gmail.com")
-                      )) ||
-                      // An owner can create a profile for their staff
-                      (isTenantOwner(request.resource.data.ownerId) && request.resource.data.role in ['staff', 'manager'])
+                      // 1. An owner creating their own profile during signup
+                      (request.auth.uid == userId && request.resource.data.role == 'owner' && request.resource.data.ownerId == request.auth.uid) ||
+                      // 2. A developer creating their own profile
+                      (request.auth.uid == userId && request.resource.data.role == 'developer' && request.auth.token.email == "sifisani@gmail.com") ||
+                      // 3. An owner creating a profile for their staff (ownerId must match the creator's uid)
+                      (request.auth.uid == request.resource.data.ownerId && request.resource.data.role in ['staff', 'manager'])
                     );
 
       // CRITICAL: Prevent users from changing their own role or ownerId after creation
       allow update: if isAuthenticated() && 
                     isValidUser(request.resource.data) &&
+                    // ownerId can NEVER be changed
+                    request.resource.data.ownerId == resource.data.ownerId &&
                     (
-                      (request.auth.uid == userId && request.resource.data.role == resource.data.role && request.resource.data.ownerId == resource.data.ownerId) ||
-                      isTenantOwner(resource.data.ownerId) ||
+                      // 1. User updating their own profile (cannot change role)
+                      (request.auth.uid == userId && request.resource.data.role == resource.data.role) ||
+                      // 2. Owner updating their staff's profile
+                      (request.auth.uid == resource.data.ownerId) ||
+                      // 3. Developer
                       isDeveloper()
                     );
                     

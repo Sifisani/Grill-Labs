@@ -13,8 +13,9 @@ export const WastageLogPage = ({ selectedButcheryId }: { selectedButcheryId: str
 
     useEffect(() => {
         if (selectedButcheryId) {
-            const loadLogs = () => {
-                setLogs(db.getWastageLogs(selectedButcheryId));
+            const loadLogs = async () => {
+                const fetchedLogs = await db.getWastageLogs(selectedButcheryId);
+                setLogs(fetchedLogs);
             };
             loadLogs();
             const unsub = db.subscribe(loadLogs);

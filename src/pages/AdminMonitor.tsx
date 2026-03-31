@@ -28,9 +28,12 @@ export const AdminMonitor: React.FC = () => {
   const [isMessagesOpen, setIsMessagesOpen] = useState(false);
 
   useEffect(() => {
-    const load = () => {
-        setStats(db.getSystemStats());
-        setLogs(db.getAllActivityLogs().slice(0, 50));
+    const load = async () => {
+        const fetchedStats = await db.getSystemStats();
+        setStats(fetchedStats);
+        
+        const fetchedLogs = await db.getAllActivityLogs();
+        setLogs(fetchedLogs.slice(0, 50));
     };
     load();
     const unsub = db.subscribe(load);

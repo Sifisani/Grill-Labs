@@ -127,9 +127,11 @@ export const SalesHistory: React.FC<{ selectedButcheryId: string }> = ({ selecte
       }
 
       try {
-          await db.voidSale(selectedSaleForVoid.id, voidReason, user);
+          await db.voidSale(selectedSaleForVoid, voidReason, user);
           setToast({ msg: 'Sale voided and inventory restored.', type: 'success' });
           setVoidModalOpen(false);
+          // Update local state
+          setSales(sales.map(s => s.id === selectedSaleForVoid.id ? { ...s, status: 'voided', voidDetails: { reason: voidReason, voidedBy: user.id, voidedByName: user.firstName, timestamp: new Date().toISOString() } } as Sale : s));
       } catch (e: any) {
           console.error("Void Error:", e);
           setToast({ msg: e.message || 'Failed to void sale.', type: 'error' });

@@ -51,12 +51,13 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
 
   // Load Inventory & Logs
   useEffect(() => {
-    const load = () => {
+    const load = async () => {
       if (selectedButcheryId) {
           setItems(db.getInventory(selectedButcheryId));
           // Only fetch logs if we are in audit mode to save resources, or fetch all now?
           // Let's fetch all now for simplicity, but in prod we might lazy load.
-          setLogs(db.getInventoryLogs(selectedButcheryId));
+          const fetchedLogs = await db.getInventoryLogs(selectedButcheryId);
+          setLogs(fetchedLogs);
       }
     };
     load();

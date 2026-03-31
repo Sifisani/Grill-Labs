@@ -38,7 +38,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    const load = () => {
+    const load = async () => {
       if (!user) return;
       setIsLoading(true);
       
@@ -55,12 +55,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
       }
 
       if (selectedButcheryId) {
-          const s = db.getSales(selectedButcheryId);
+          const now = new Date();
+          const s = await db.getSalesForMonth(selectedButcheryId, now.getFullYear(), now.getMonth());
           setSales(s);
 
           const inv = db.getInventory(selectedButcheryId);
           setLowStockCount(inv.filter(i => i.currentStock <= i.minStock).length);
-          setActivities(db.getActivities(selectedButcheryId, 15));
+          
+          const acts = await db.getActivities(selectedButcheryId, 15);
+          setActivities(acts);
       }
       setIsLoading(false);
     };

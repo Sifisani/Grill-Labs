@@ -17,9 +17,10 @@ export const ActivityAudit: React.FC<ActivityAuditProps> = ({ selectedButcheryId
     const [filterType, setFilterType] = useState('all');
 
     useEffect(() => {
-        const load = () => {
+        const load = async () => {
             // Get more activities for the dedicated page (e.g., 100)
-            setActivities(db.getActivities(selectedButcheryId, 100));
+            const acts = await db.getActivities(selectedButcheryId, 100);
+            setActivities(acts);
         };
         load();
         const unsub = db.subscribe(load);
