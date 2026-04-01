@@ -1,6 +1,6 @@
 import { 
   User, Business, Butchery, InventoryItem, 
-  Sale, Message, LoginResponse, MasterCatalogItem, SystemActivity, InventoryLog
+  Sale, Message, LoginResponse, MasterCatalogItem, SystemActivity, InventoryLog, WastageLog
 } from '../types';
 import { firebaseConfig, isCloudConfigured } from './cloudConfig';
 
@@ -535,7 +535,7 @@ class DatabaseService {
           const snap = await getDocs(q);
           const logs = snap.docs.map(d => ({ id: d.id, ...d.data() } as InventoryLog));
           const butcheryItemIds = this.getInventory(butcheryId).map(i => i.id);
-          return logs.filter(l => butcheryItemIds.includes(l.inventoryItemId));
+          return logs.filter(l => l.inventoryItemId && butcheryItemIds.includes(l.inventoryItemId));
       }
       return [];
   }

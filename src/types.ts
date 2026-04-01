@@ -177,6 +177,7 @@ export interface InventoryLog {
   userEmail?: string;
   action: string;
   itemName: string;
+  inventoryItemId?: string;
   changes?: any;
   details?: any;
 }
