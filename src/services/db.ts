@@ -7,7 +7,7 @@ import { firebaseConfig, isCloudConfigured } from './cloudConfig';
 import { initializeApp, FirebaseApp, deleteApp } from 'firebase/app';
 import { 
     getFirestore, collection, addDoc, updateDoc, deleteDoc,
-    doc, onSnapshot, query, where, setDoc, getDocs, or,
+    doc, onSnapshot, query, where, setDoc, getDocs, getDoc, or,
     limit, orderBy, Firestore, runTransaction, serverTimestamp
 } from 'firebase/firestore';
 import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, sendPasswordResetEmail, onAuthStateChanged, Auth } from 'firebase/auth';
@@ -542,17 +542,18 @@ class DatabaseService {
 
   // --- Auth & Users ---
 
-  private async fetchUserFromCloud(email: string): Promise<User | null> {
+  private async fetchUserFromCloudByUid(uid: string): Promise<User | null> {
       if (!this.db || !this.useCloud) return null;
       try {
-          const q = query(collection(this.db, COLLS.USERS), where('email', '==', email));
-          const snap = await getDocs(q);
-          if (!snap.empty) {
-              const doc = snap.docs[0];
-              return { id: doc.id, ...doc.data() } as User;
+          const docRef = doc(this.db, COLLS.USERS, uid);
+          const snap = await getDoc(docRef);
+          if (snap.exists()) {
+              return { id: snap.id, ...snap.data() } as User;
+          } else {
+              console.warn(`[fetchUserFromCloudByUid] User document not found for UID: ${uid}`);
           }
       } catch (e) {
-          console.warn("Cloud user lookup failed:", e);
+          console.error("[fetchUserFromCloudByUid] Cloud user lookup failed:", e);
       }
       return null;
   }
@@ -565,7 +566,39 @@ class DatabaseService {
             this.currentUid = cred.user.uid;
             this.isCloudActive = true;
             this.syncProfileAndInfra(cred.user.uid);
-            return { success: true, token: btoa(cred.user.uid) };
+            
+            // Fetch user to return
+            let user = await this.fetchUserFromCloudByUid(cred.user.uid);
+            
+            // CTO: Heal missing user document if created via backend but failed to write to Firestore
+            if (!user) {
+                const tokenResult = await cred.user.getIdTokenResult();
+                const role = tokenResult.claims.role as string;
+                const ownerId = tokenResult.claims.ownerId as string;
+                
+                if (role && ownerId) {
+                    const healedUser: User = {
+                        id: cred.user.uid,
+                        email: cred.user.email || email,
+                        firstName: cred.user.displayName?.split(' ')[0] || 'Unknown',
+                        lastName: cred.user.displayName?.split(' ').slice(1).join(' ') || '',
+                        role: role as any,
+                        permissions: [], // Default empty, owner can update
+                        ownerId: ownerId,
+                        createdAt: new Date().toISOString()
+                    };
+                    
+                    try {
+                        await this.write(COLLS.USERS, healedUser);
+                        user = healedUser;
+                        console.log("[CTO] Successfully healed missing user document from custom claims.");
+                    } catch (healError) {
+                        console.error("[CTO] Failed to heal user document:", healError);
+                    }
+                }
+            }
+            
+            return { success: true, token: btoa(cred.user.uid), user: user || undefined };
         } catch (e: any) {
             console.warn("Firebase Login Failed:", e.message);
             return { success: false, error: "Authentication failed. Please check your credentials." };

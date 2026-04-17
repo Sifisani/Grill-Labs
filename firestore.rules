@@ -39,7 +39,7 @@ service cloud.firestore {
       return data.keys().hasAll(['id', 'email', 'role']) &&
              data.id is string && data.id.size() > 0 && data.id.size() < 100 &&
              data.email is string && data.email.size() > 0 && data.email.size() < 100 &&
-             data.role in ['owner', 'manager', 'staff', 'developer'] &&
+             data.role in ['owner', 'manager', 'staff', 'cashier', 'developer'] &&
              (!('firstName' in data) || (data.firstName is string && data.firstName.size() <= 50)) &&
              (!('lastName' in data) || (data.lastName is string && data.lastName.size() <= 50)) &&
              (!('ownerId' in data) || (data.ownerId is string && data.ownerId.size() <= 100)) &&
@@ -99,7 +99,9 @@ service cloud.firestore {
                       // 2. A developer creating their own profile
                       (request.auth.uid == userId && request.resource.data.role == 'developer' && request.auth.token.email == "sifisani@gmail.com") ||
                       // 3. An owner creating a profile for their staff (ownerId must match the creator's uid)
-                      (request.auth.uid == request.resource.data.ownerId && request.resource.data.role in ['staff', 'manager'])
+                      (request.auth.uid == request.resource.data.ownerId && request.resource.data.role in ['staff', 'manager', 'cashier']) ||
+                      // 4. A user healing their own profile using custom claims
+                      (request.auth.uid == userId && request.auth.token.role == request.resource.data.role && request.auth.token.ownerId == request.resource.data.ownerId)
                     );
 
       // CRITICAL: Prevent users from changing their own role or ownerId after creation

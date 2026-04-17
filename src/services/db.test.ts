@@ -33,12 +33,19 @@ describe('Database Service - Money Loop', () => {
   beforeEach(() => {
     // Clear local storage and reset db cache
     localStorage.clear();
-    // We need to reset the private cache of the db instance. 
-    // Since it's a singleton and cache is private, we can't access it directly easily.
-    // However, db.init() calls loadFromStorage(). If we clear localStorage, it should reset.
-    // But db.cache is already populated in memory.
-    // We might need to reload the module or add a reset method for testing.
-    // For now, let's just rely on the fact that we are adding unique items.
+    
+    // Mock db.login to bypass Firebase Auth in tests
+    vi.spyOn(db, 'login').mockResolvedValue({
+      success: true,
+      user: {
+        id: 'test-user-id',
+        email: 'sifisani@gmail.com',
+        firstName: 'Test',
+        role: 'owner',
+        permissions: ['inventory_view', 'inventory_manage', 'pos_access', 'sales_view', 'analytics_view', 'users_manage'],
+        createdAt: new Date().toISOString()
+      }
+    });
   });
 
   it('should deduct inventory when a sale is made (Local Mode)', async () => {

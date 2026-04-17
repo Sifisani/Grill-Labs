@@ -101,10 +101,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const login = async (email: string, pass: string) => {
     const res = await db.login(email, pass);
-    if (res.success && res.token && res.user) {
+    if (res.success && res.token) {
       setToken(res.token);
-      setUser(res.user as User);
       localStorage.setItem('token', res.token);
+      
+      const loggedInUser = res.user || db.getCurrentUser();
+      if (loggedInUser) {
+        setUser(loggedInUser as User);
+      } else {
+        console.warn("[AuthContext] Login succeeded but user object is missing from both cloud and local cache.");
+      }
     }
     return res;
   };
