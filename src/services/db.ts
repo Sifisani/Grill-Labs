@@ -679,6 +679,7 @@ class DatabaseService {
           const end = new Date(year, month + 1, 0, 23, 59, 59, 999);
           const q = query(
               collection(this.db, COLLS.SALES), 
+              where('ownerId', '==', this.currentOwnerId),
               where('butcheryId', '==', bid),
               where('timestamp', '>=', start.toISOString()),
               where('timestamp', '<=', end.toISOString()),
@@ -692,7 +693,7 @@ class DatabaseService {
 
   public async getSalesHistory(bid: string, startDate: string): Promise<Sale[]> {
       if (this.useCloud && this.db) {
-          const q = query(collection(this.db, COLLS.SALES), where('butcheryId', '==', bid), where('timestamp', '>=', startDate), orderBy('timestamp', 'desc'));
+          const q = query(collection(this.db, COLLS.SALES), where('ownerId', '==', this.currentOwnerId), where('butcheryId', '==', bid), where('timestamp', '>=', startDate), orderBy('timestamp', 'desc'));
           const snap = await getDocs(q);
           return snap.docs.map(d => ({ id: d.id, ...d.data() } as Sale));
       }
@@ -706,7 +707,7 @@ class DatabaseService {
 
   public async getActivities(bid: string, limitCount: number = 15): Promise<SystemActivity[]> {
       if (this.useCloud && this.db) {
-          const q = query(collection(this.db, COLLS.ACTIVITY), where('butcheryId', '==', bid), orderBy('timestamp', 'desc'), limit(limitCount));
+          const q = query(collection(this.db, COLLS.ACTIVITY), where('ownerId', '==', this.currentOwnerId), where('butcheryId', '==', bid), orderBy('timestamp', 'desc'), limit(limitCount));
           const snap = await getDocs(q);
           return snap.docs.map(d => ({ id: d.id, ...d.data() } as SystemActivity));
       }
@@ -954,14 +955,14 @@ class DatabaseService {
       return logData;
   }
 
-  public async getWastageLogs(butcheryId: string, limitCount: number = 100): Promise<WastageLog[]> {
-      if (this.useCloud && this.db) {
-          const q = query(collection(this.db, COLLS.WASTAGE_LOGS), where('butcheryId', '==', butcheryId), orderBy('timestamp', 'desc'), limit(limitCount));
-          const snap = await getDocs(q);
-          return snap.docs.map(d => ({ id: d.id, ...d.data() } as WastageLog));
-      }
-      return [];
-  }
+    public async getWastageLogs(butcheryId: string, limitCount: number = 100): Promise<WastageLog[]> {
+        if (this.useCloud && this.db) {
+            const q = query(collection(this.db, COLLS.WASTAGE_LOGS), where('ownerId', '==', this.currentOwnerId), where('butcheryId', '==', butcheryId), orderBy('timestamp', 'desc'), limit(limitCount));
+            const snap = await getDocs(q);
+            return snap.docs.map(d => ({ id: d.id, ...d.data() } as WastageLog));
+        }
+        return [];
+    }
 
   public async logout() { 
       // 1. Clear Local Persistence immediately

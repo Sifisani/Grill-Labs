@@ -63,18 +63,18 @@ service cloud.firestore {
     }
 
     function isValidInventoryItem(data) {
-      return data.keys().hasAll(['id', 'butcheryId', 'name', 'currentStockLevel', 'pricePerUnit']) &&
+      return data.keys().hasAll(['id', 'butcheryId', 'name', 'currentStock', 'sellingPrice']) &&
              data.id is string && data.id.size() > 0 && data.id.size() < 100 &&
              data.butcheryId is string && data.butcheryId.size() > 0 && data.butcheryId.size() < 100 &&
              data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
-             data.currentStockLevel is number &&
-             data.pricePerUnit is number && data.pricePerUnit >= 0 &&
-             (!('type' in data) || (data.type is string && data.type.size() <= 50)) &&
-             (!('minStockLevel' in data) || data.minStockLevel is number) &&
-             (!('maxStockLevel' in data) || data.maxStockLevel is number) &&
+             data.currentStock is number &&
+             data.sellingPrice is number && data.sellingPrice >= 0 &&
+             (!('category' in data) || (data.category is string && data.category.size() <= 60)) &&
+             (!('minStock' in data) || data.minStock is number) &&
+             (!('maxStock' in data) || data.maxStock is number) &&
              (!('costPrice' in data) || (data.costPrice is number && data.costPrice >= 0)) &&
-             (!('unitOfMeasure' in data) || data.unitOfMeasure in ['kg', 'unit']) &&
-             (!('supplierInfo' in data) || (data.supplierInfo is string && data.supplierInfo.size() <= 200)) &&
+             (!('unit' in data) || data.unit in ['kg', 'unit', 'pack']) &&
+             (!('supplier' in data) || (data.supplier is string && data.supplier.size() <= 200)) &&
              (!('ownerId' in data) || (data.ownerId is string && data.ownerId.size() <= 100)) &&
              (!('masterItemId' in data) || (data.masterItemId is string && data.masterItemId.size() <= 100));
     }
