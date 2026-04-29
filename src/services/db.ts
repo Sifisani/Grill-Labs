@@ -1112,7 +1112,7 @@ class DatabaseService {
           try {
               // Fetch recent sales to estimate or use aggregation if available
               // For MVP, we'll just fetch the last 500 sales to give a snapshot
-              const q = query(collection(this.db, COLLS.SALES), limit(500));
+              const q = query(collection(this.db, COLLS.SALES), where('ownerId', '==', this.currentOwnerId), limit(500));
               const snap = await getDocs(q);
               totalTransactions = snap.size;
               totalRevenue = snap.docs.reduce((sum, doc) => sum + (doc.data().totalAmount || 0), 0);
