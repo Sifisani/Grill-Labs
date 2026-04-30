@@ -530,13 +530,15 @@ class DatabaseService {
   }
 
   public async getInventoryLogs(butcheryId: string, limitCount: number = 100): Promise<InventoryLog[]> {
-      if (this.useCloud && this.db) {
-          const q = query(collection(this.db, COLLS.INVENTORY_LOGS), where('ownerId', '==', this.currentOwnerId), orderBy('timestamp', 'desc'), limit(limitCount));
-          const snap = await getDocs(q);
-          const logs = snap.docs.map(d => ({ id: d.id, ...d.data() } as InventoryLog));
-          const butcheryItemIds = this.getInventory(butcheryId).map(i => i.id);
-          return logs.filter(l => l.inventoryItemId && butcheryItemIds.includes(l.inventoryItemId));
-      }
+        if (this.useCloud && this.db) {
+            const q = query(collection(this.db, COLLS.INVENTORY_LOGS), where('ownerId', '==', this.currentOwnerId), limit(limitCount * 4));
+            const snap = await getDocs(q);
+            let logs = snap.docs.map(d => ({ id: d.id, ...d.data() } as InventoryLog));
+            const butcheryItemIds = this.getInventory(butcheryId).map(i => i.id);
+            return logs.filter(l => l.inventoryItemId && butcheryItemIds.includes(l.inventoryItemId))
+                       .sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+                       .slice(0, limitCount);
+        }
       return [];
   }
 
@@ -679,23 +681,23 @@ class DatabaseService {
           const end = new Date(year, month + 1, 0, 23, 59, 59, 999);
           const q = query(
               collection(this.db, COLLS.SALES), 
-              where('ownerId', '==', this.currentOwnerId),
-              where('butcheryId', '==', bid),
-              where('timestamp', '>=', start.toISOString()),
-              where('timestamp', '<=', end.toISOString()),
-              orderBy('timestamp', 'desc')
+              where('ownerId', '==', this.currentOwnerId)
           );
           const snap = await getDocs(q);
-          return snap.docs.map(d => ({ id: d.id, ...d.data() } as Sale));
+          let sales = snap.docs.map(d => ({ id: d.id, ...d.data() } as Sale));
+          return sales.filter(s => s.butcheryId === bid && new Date(s.timestamp) >= start && new Date(s.timestamp) <= end)
+                      .sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
       }
       return [];
   }
 
   public async getSalesHistory(bid: string, startDate: string): Promise<Sale[]> {
       if (this.useCloud && this.db) {
-          const q = query(collection(this.db, COLLS.SALES), where('ownerId', '==', this.currentOwnerId), where('butcheryId', '==', bid), where('timestamp', '>=', startDate), orderBy('timestamp', 'desc'));
+          const q = query(collection(this.db, COLLS.SALES), where('ownerId', '==', this.currentOwnerId));
           const snap = await getDocs(q);
-          return snap.docs.map(d => ({ id: d.id, ...d.data() } as Sale));
+          let sales = snap.docs.map(d => ({ id: d.id, ...d.data() } as Sale));
+          return sales.filter(s => s.butcheryId === bid && new Date(s.timestamp) >= new Date(startDate))
+                      .sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
       }
       return [];
   }
@@ -707,9 +709,12 @@ class DatabaseService {
 
   public async getActivities(bid: string, limitCount: number = 15): Promise<SystemActivity[]> {
       if (this.useCloud && this.db) {
-          const q = query(collection(this.db, COLLS.ACTIVITY), where('ownerId', '==', this.currentOwnerId), where('butcheryId', '==', bid), orderBy('timestamp', 'desc'), limit(limitCount));
+          const q = query(collection(this.db, COLLS.ACTIVITY), where('ownerId', '==', this.currentOwnerId));
           const snap = await getDocs(q);
-          return snap.docs.map(d => ({ id: d.id, ...d.data() } as SystemActivity));
+          let acts = snap.docs.map(d => ({ id: d.id, ...d.data() } as SystemActivity));
+          return acts.filter(a => a.butcheryId === bid)
+                     .sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+                     .slice(0, limitCount);
       }
       return [];
   }
@@ -957,9 +962,12 @@ class DatabaseService {
 
     public async getWastageLogs(butcheryId: string, limitCount: number = 100): Promise<WastageLog[]> {
         if (this.useCloud && this.db) {
-            const q = query(collection(this.db, COLLS.WASTAGE_LOGS), where('ownerId', '==', this.currentOwnerId), where('butcheryId', '==', butcheryId), orderBy('timestamp', 'desc'), limit(limitCount));
+            const q = query(collection(this.db, COLLS.WASTAGE_LOGS), where('ownerId', '==', this.currentOwnerId));
             const snap = await getDocs(q);
-            return snap.docs.map(d => ({ id: d.id, ...d.data() } as WastageLog));
+            let logs = snap.docs.map(d => ({ id: d.id, ...d.data() } as WastageLog));
+            return logs.filter(l => l.butcheryId === butcheryId)
+                       .sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+                       .slice(0, limitCount);
         }
         return [];
     }
@@ -1095,9 +1103,10 @@ class DatabaseService {
 
   public async getAllActivityLogs(): Promise<SystemActivity[]> {
       if (this.useCloud && this.db) {
-          const q = query(collection(this.db, COLLS.ACTIVITY), where('ownerId', '==', this.currentOwnerId), orderBy('timestamp', 'desc'), limit(100));
+          const q = query(collection(this.db, COLLS.ACTIVITY), where('ownerId', '==', this.currentOwnerId));
           const snap = await getDocs(q);
-          return snap.docs.map(d => ({ id: d.id, ...d.data() } as SystemActivity));
+          let acts = snap.docs.map(d => ({ id: d.id, ...d.data() } as SystemActivity));
+          return acts.sort((a,b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()).slice(0, 100);
       }
       return [];
   }
