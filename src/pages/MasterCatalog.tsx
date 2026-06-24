@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
-import { db } from '../services/db';
-import { AuthContext } from '../services/AuthContext';
-import { MasterCatalogItem } from '../types';
+import { db } from '@infra/db';
+import { AuthContext } from '@ui/contexts/AuthContext';
+import { MasterCatalogItem } from '@core/domain/types';
 import { MEAT_LEXICON } from '../constants/lexicon';
 import { Search, Plus, Trash2, Edit, CheckCircle, XCircle, Upload, Image as ImageIcon, Database } from 'lucide-react';
 import { motion } from 'framer-motion';

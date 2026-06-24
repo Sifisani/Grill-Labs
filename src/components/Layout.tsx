@@ -16,7 +16,7 @@ import {
   BookOpen
 } from 'lucide-react';
 import { Logo } from './Logo';
-import { AuthContext } from '../services/AuthContext';
+import { AuthContext } from '@ui/contexts/AuthContext';
 
 interface LayoutProps {
   children: React.ReactNode;

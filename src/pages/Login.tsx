@@ -1,5 +1,5 @@
 import React, { useState, useContext, useRef } from 'react';
-import { AuthContext } from '../services/AuthContext';
+import { AuthContext } from '@ui/contexts/AuthContext';
 import { Logo } from '../components/Logo';
 import { AppWalkthrough } from '../components/AppWalkthrough';
 

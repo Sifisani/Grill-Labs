@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useContext } from 'react';
-import { db } from '../services/db';
-import { AuthContext } from '../services/AuthContext';
+import { db } from '@infra/db';
+import { AuthContext } from '@ui/contexts/AuthContext';
 import { Toast } from '../components/Toast';
 import { Messages } from './Messages'; 
 

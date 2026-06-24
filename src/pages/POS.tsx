@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useContext, useRef, useMemo } from 'react';
-import { db } from '../services/db';
-import { InventoryItem, Butchery, Sale } from '../types';
-import { AuthContext } from '../services/AuthContext';
+import { db } from '@infra/db';
+import { InventoryItem, Butchery, Sale } from '@core/domain/types';
+import { AuthContext } from '@ui/contexts/AuthContext';
 import { Toast } from '../components/Toast';
-import { catalogService } from '../services/catalogService';
+import { catalogService } from '@infra/services/catalogService';
 
 interface POSProps {
   selectedButcheryId: string;

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
-import { AuthContext } from '../services/AuthContext';
-import { db } from '../services/db';
-import { User, Business, CostingMethod } from '../types';
+import { AuthContext } from '@ui/contexts/AuthContext';
+import { db } from '@infra/db';
+import { User, Business, CostingMethod } from '@core/domain/types';
 import { Toast } from '../components/Toast';
 
 export const Profile: React.FC = () => {

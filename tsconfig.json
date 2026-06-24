@@ -13,6 +13,13 @@
     "isolatedModules": true,
     "noEmit": true,
     "jsx": "react-jsx",
+    "baseUrl": ".",
+    "paths": {
+      "@core/*": ["src/core/*"],
+      "@ui/*": ["src/ui/*"],
+      "@infra/*": ["src/infra/*"],
+      "@/*": ["src/*"]
+    },
 
     /* Linting */
     "strict": true,

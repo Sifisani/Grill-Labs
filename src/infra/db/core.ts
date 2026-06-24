@@ -2,8 +2,8 @@ import { FirebaseApp, initializeApp } from 'firebase/app';
 import { Firestore, getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, or, limit } from 'firebase/firestore';
 import { Auth, getAuth, onAuthStateChanged } from 'firebase/auth';
 import { COLLS } from './config';
-import { firebaseConfig, isCloudConfigured } from '../cloudConfig';
-import { User } from '../../types';
+import { firebaseConfig, isCloudConfigured } from '../firebase/cloudConfig';
+import { User } from '@core/domain/types';
 
 export class DatabaseCore {
     public cache: any = {

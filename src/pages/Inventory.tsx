@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useContext, useMemo, useRef } from 'react';
-import { db } from '../services/db';
-import { InventoryItem, LexiconItem, InventoryLog } from '../types';
+import { db } from '@infra/db';
+import { InventoryItem, LexiconItem, InventoryLog } from '@core/domain/types';
 import { Toast } from '../components/Toast';
-import { AuthContext } from '../services/AuthContext';
-import { catalogService } from '../services/catalogService';
+import { AuthContext } from '@ui/contexts/AuthContext';
+import { catalogService } from '@infra/services/catalogService';
 
 import { CarcassBreakdown } from '../components/CarcassBreakdown';
 

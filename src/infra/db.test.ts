@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { db } from './db';
-import { InventoryItem, Sale } from '../types';
+import { InventoryItem, Sale } from '@core/domain/types';
 
 // Mock Firebase to force local mode
 vi.mock('firebase/app', () => ({

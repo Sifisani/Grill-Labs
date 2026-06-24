@@ -1,9 +1,9 @@
 
 import React, { useState, useEffect, useRef } from 'react';
-import { db } from '../services/db';
-import { MasterCatalogItem } from '../types';
+import { db } from '@infra/db';
+import { MasterCatalogItem } from '@core/domain/types';
 import { Toast } from '../components/Toast';
-import { catalogService } from '../services/catalogService';
+import { catalogService } from '@infra/services/catalogService';
 
 export const CatalogManagement: React.FC = () => {
   const [catalogItems, setCatalogItems] = useState<MasterCatalogItem[]>([]);

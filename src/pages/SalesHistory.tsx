@@ -1,8 +1,8 @@
 
 import React, { useState, useEffect, useMemo, useContext } from 'react';
-import { db } from '../services/db';
-import { Sale } from '../types';
-import { AuthContext } from '../services/AuthContext';
+import { db } from '@infra/db';
+import { Sale } from '@core/domain/types';
+import { AuthContext } from '@ui/contexts/AuthContext';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, 
   ResponsiveContainer, Cell, PieChart, Pie 

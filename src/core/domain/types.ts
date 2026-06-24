@@ -161,6 +161,20 @@ export interface Message {
   type?: string; // Added for compatibility
 }
 
+export interface RegisterData {
+  name: string; 
+  firstName: string;
+  lastName: string;
+  email: string;
+  password: string;
+  userPhone: string;
+  
+  businessName: string;
+  businessAddress: string;
+  businessPostal: string;
+  businessPhone: string;
+}
+
 export interface LoginResponse {
   success?: boolean; // Added for compatibility
   error?: string; // Added for compatibility

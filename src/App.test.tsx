@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import App from './App';
-import { db } from './services/db';
+import { db } from '@infra/db';
 import React from 'react';
 
 // Mock Firebase

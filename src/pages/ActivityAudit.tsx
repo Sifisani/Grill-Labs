@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
-import { db } from '../services/db';
-import { AuthContext } from '../services/AuthContext';
-import { SystemActivity } from '../types';
+import { db } from '@infra/db';
+import { AuthContext } from '@ui/contexts/AuthContext';
+import { SystemActivity } from '@core/domain/types';
 import { Search, Filter, Clock, User, Tag, ArrowLeft } from 'lucide-react';
 import { motion } from 'framer-motion';
 

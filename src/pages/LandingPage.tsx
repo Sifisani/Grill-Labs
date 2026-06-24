@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { Logo } from '../components/Logo';
-import { AuthContext, AuthContextType } from '../services/AuthContext';
+import { AuthContext, AuthContextType } from '@ui/contexts/AuthContext';
 import { AppWalkthrough } from '../components/AppWalkthrough';
 
 interface LandingPageProps {

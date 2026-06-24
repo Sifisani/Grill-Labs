@@ -12,7 +12,7 @@ import { MetricsService } from './db/metrics';
 
 import { COLLS } from './db/config';
 import { sendPasswordResetEmail } from 'firebase/auth';
-import type { LoginResponse, User, Business, Butchery, InventoryItem, Sale, MasterCatalogItem, SystemActivity, InventoryLog, WastageLog, Message } from '../types';
+import type { LoginResponse, User, Business, Butchery, InventoryItem, Sale, MasterCatalogItem, SystemActivity, InventoryLog, WastageLog, Message } from '@core/domain/types';
 export { COLLS };
 
 class DatabaseFacade {
@@ -52,6 +52,8 @@ class DatabaseFacade {
     public async init() { return this.core.init(); }
     public subscribe(l: () => void) { return this.core.subscribe(l); }
     public notify() { this.core.notify(); }
+    public async write(coll: string, data: any) { return this.core.write(coll, data); }
+    public async update(coll: string, id: string, data: any) { return this.core.update(coll, id, data); }
     
     // --- Auth, Users, Roles ---
     public async login(e: string, p: string) { return this.authSrc.login(e, p); }

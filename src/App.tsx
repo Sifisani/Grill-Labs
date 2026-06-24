@@ -1,27 +1,27 @@
-import React, { useContext, useState, useEffect } from 'react';
-import { AuthProvider, AuthContext } from './services/AuthContext';
-import { db } from './services/db';
-import { Login } from './pages/Login';
-import { Layout } from './components/Layout';
-import { Dashboard } from './pages/Dashboard';
-import { Inventory } from './pages/Inventory';
-import { POS } from './pages/POS';
-import { SalesHistory } from './pages/SalesHistory';
-import { UserManagement } from './pages/UserManagement';
-import { Profile } from './pages/Profile';
-import { LandingPage } from './pages/LandingPage';
-import { PrivacyPolicy } from './pages/PrivacyPolicy';
-import { TermsOfService } from './pages/TermsOfService';
-import { SupportPage } from './pages/SupportPage';
-import { MasterCatalog } from './pages/MasterCatalog';
-import { WastageLogPage } from './pages/WastageLogPage';
-import { HelpCenter } from './pages/HelpCenter';
-import { AdminMonitor } from './pages/AdminMonitor';
-import { ActivityAudit } from './pages/ActivityAudit';
-import { Messages } from './pages/Messages';
+import React, { useState, useEffect } from 'react';
+import { useAuthStore } from '@infra/store/authStore';
+import { db } from '@infra/db';
+import { Login } from '@ui/pages/Login';
+import { Layout } from '@ui/components/Layout';
+import { Dashboard } from '@ui/pages/Dashboard';
+import { Inventory } from '@ui/pages/Inventory';
+import { POS } from '@ui/pages/POS';
+import { SalesHistory } from '@ui/pages/SalesHistory';
+import { UserManagement } from '@ui/pages/UserManagement';
+import { Profile } from '@ui/pages/Profile';
+import { LandingPage } from '@ui/pages/LandingPage';
+import { PrivacyPolicy } from '@ui/pages/PrivacyPolicy';
+import { TermsOfService } from '@ui/pages/TermsOfService';
+import { SupportPage } from '@ui/pages/SupportPage';
+import { MasterCatalog } from '@ui/pages/MasterCatalog';
+import { WastageLogPage } from '@ui/pages/WastageLogPage';
+import { HelpCenter } from '@ui/pages/HelpCenter';
+import { AdminMonitor } from '@ui/pages/AdminMonitor';
+import { ActivityAudit } from '@ui/pages/ActivityAudit';
+import { Messages } from '@ui/pages/Messages';
 
 const AppContent = () => {
-  const { user, isLoading: isAuthLoading } = useContext(AuthContext);
+  const { user, isLoading: isAuthLoading } = useAuthStore();
   const [currentPage, setCurrentPage] = useState<string>('dashboard');
   const [selectedButcheryId, setSelectedButcheryId] = useState<string>('');
   const [inventoryFilter, setInventoryFilter] = useState<{ lowStockOnly?: boolean }>({});
@@ -157,9 +157,11 @@ const AppContent = () => {
 };
 
 export default function App() {
-  return (
-    <AuthProvider>
-      <AppContent />
-    </AuthProvider>
-  );
+  const init = useAuthStore((state) => state.init);
+  
+  useEffect(() => {
+    init();
+  }, [init]);
+
+  return <AppContent />;
 }

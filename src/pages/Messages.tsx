@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useContext, useRef } from 'react';
-import { db } from '../services/db';
-import { AuthContext } from '../services/AuthContext';
-import { Message } from '../types';
+import { db } from '@infra/db';
+import { AuthContext } from '@ui/contexts/AuthContext';
+import { Message } from '@core/domain/types';
 import { Toast } from '../components/Toast';
-import { catalogDiagnostics, CatalogLog } from '../services/diagnostics';
+import { catalogDiagnostics, CatalogLog } from '@core/shared/diagnostics';
 
 interface MessagesProps {
   isOpen: boolean;

@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useContext } from 'react';
-import { db } from '../services/db';
-import { InventoryItem, MasterCatalogItem } from '../types';
+import { db } from '@infra/db';
+import { InventoryItem, MasterCatalogItem } from '@core/domain/types';
 import { Toast } from '../components/Toast';
-import { AuthContext } from '../services/AuthContext';
+import { AuthContext } from '@ui/contexts/AuthContext';
 
 interface CarcassBreakdownProps {
     selectedButcheryId: string;

@@ -1,4 +1,4 @@
-import { LexiconItem } from '../types';
+import { LexiconItem } from '@core/domain/types';
 
 export const LEXICON: LexiconItem[] = [
   { name: 'T-Bone Steak', category: 'Beef', unit: 'kg', tags: ['steak', 'grill', 'premium'] },

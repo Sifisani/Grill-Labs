@@ -1,8 +1,8 @@
 
-import { db } from './db';
-import { LexiconItem, MasterCatalogItem } from '../types';
+import { db } from '@infra/db';
+import { LexiconItem, MasterCatalogItem } from '@core/domain/types';
 // Fix: Import catalogDiagnostics to enable search logging
-import { catalogDiagnostics } from './diagnostics';
+import { catalogDiagnostics } from '@core/shared/diagnostics';
 
 class CatalogService {
     // High-quality Icon Mappings (Layer 5)

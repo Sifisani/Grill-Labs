@@ -1,7 +1,7 @@
 import React, { useState, useContext } from 'react';
-import { db } from '../services/db';
-import { AuthContext } from '../services/AuthContext';
-import { Business, CostingMethod } from '../types';
+import { db } from '@infra/db';
+import { AuthContext } from '@ui/contexts/AuthContext';
+import { Business, CostingMethod } from '@core/domain/types';
 import { Logo } from '../components/Logo';
 
 interface SetupWizardProps {

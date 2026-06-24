@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
-import { db } from '../services/db';
-import { AuthContext } from '../services/AuthContext';
-import { WastageLog } from '../types';
+import { db } from '@infra/db';
+import { AuthContext } from '@ui/contexts/AuthContext';
+import { WastageLog } from '@core/domain/types';
 import { Trash2, Calendar, Search, Filter, AlertTriangle } from 'lucide-react';
 import { motion } from 'framer-motion';
 

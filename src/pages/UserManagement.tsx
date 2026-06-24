@@ -1,9 +1,9 @@
 
 import React, { useState, useEffect, useContext } from 'react';
 import { createPortal } from 'react-dom';
-import { db } from '../services/db';
-import { User, UserRole, Permission } from '../types';
-import { AuthContext } from '../services/AuthContext';
+import { db } from '@infra/db';
+import { User, UserRole, Permission } from '@core/domain/types';
+import { AuthContext } from '@ui/contexts/AuthContext';
 import { Toast } from '../components/Toast';
 
 export const UserManagement: React.FC = () => {

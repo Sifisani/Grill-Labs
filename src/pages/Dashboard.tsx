@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useContext, useMemo } from 'react';
-import { db } from '../services/db';
-import { AuthContext } from '../services/AuthContext';
-import { Butchery, SystemActivity, Sale, Business } from '../types';
+import { db } from '@infra/db';
+import { AuthContext } from '@ui/contexts/AuthContext';
+import { Butchery, SystemActivity, Sale, Business } from '@core/domain/types';
 import { Toast } from '../components/Toast';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
 import { MarketPulse } from '../components/MarketPulse';
