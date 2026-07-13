@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { Logo } from '@ui/components/Logo';
+import React, { useState, useEffect, useContext } from 'react';
+import { Logo } from '../components/Logo';
 import { useAuthStore } from '@infra/store/authStore';
-import { AppWalkthrough } from '@ui/components/AppWalkthrough';
+import { AppWalkthrough } from '../components/AppWalkthrough';
 
 interface LandingPageProps {
   onNavigate: (page: 'landing' | 'login' | 'privacy' | 'terms' | 'support') => void;

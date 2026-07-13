@@ -2,7 +2,7 @@ import React, { useState, useEffect, useContext } from 'react';
 import { useAuthStore } from '@infra/store/authStore';
 import { db } from '@infra/db';
 import { User, Business, CostingMethod } from '@core/domain/types';
-import { Toast } from '@ui/components/Toast';
+import { Toast } from '../components/Toast';
 
 export const Profile: React.FC = () => {
   const { user } = useAuthStore();

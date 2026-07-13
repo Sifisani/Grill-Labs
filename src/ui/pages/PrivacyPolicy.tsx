@@ -1,5 +1,5 @@
 import React from 'react';
-import { Logo } from '@ui/components/Logo';
+import { Logo } from '../components/Logo';
 
 interface PrivacyPolicyProps {
   onBack: () => void;

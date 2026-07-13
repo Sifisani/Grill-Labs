@@ -2,7 +2,7 @@ import React, { useState, useContext } from 'react';
 import { db } from '@infra/db';
 import { useAuthStore } from '@infra/store/authStore';
 import { Business, CostingMethod } from '@core/domain/types';
-import { Logo } from '@ui/components/Logo';
+import { Logo } from '../components/Logo';
 
 interface SetupWizardProps {
   onComplete: () => void;

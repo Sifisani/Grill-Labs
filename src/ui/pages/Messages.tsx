@@ -2,7 +2,7 @@ import React, { useState, useEffect, useContext, useRef } from 'react';
 import { db } from '@infra/db';
 import { useAuthStore } from '@infra/store/authStore';
 import { Message } from '@core/domain/types';
-import { Toast } from '@ui/components/Toast';
+import { Toast } from '../components/Toast';
 import { catalogDiagnostics, CatalogLog } from '@core/shared/diagnostics';
 
 interface MessagesProps {

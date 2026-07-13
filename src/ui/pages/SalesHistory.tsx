@@ -7,7 +7,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, 
   ResponsiveContainer, Cell, PieChart, Pie 
 } from 'recharts';
-import { Toast } from '@ui/components/Toast';
+import { Toast } from '../components/Toast';
 import { AlertTriangle, RotateCcw, X, Check } from 'lucide-react';
 
 const TYPE_COLORS: Record<string, string> = {

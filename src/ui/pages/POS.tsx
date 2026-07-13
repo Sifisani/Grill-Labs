@@ -2,7 +2,7 @@ import React, { useState, useEffect, useContext, useRef, useMemo } from 'react';
 import { db } from '@infra/db';
 import { InventoryItem, Butchery, Sale } from '@core/domain/types';
 import { useAuthStore } from '@infra/store/authStore';
-import { Toast } from '@ui/components/Toast';
+import { Toast } from '../components/Toast';
 import { catalogService } from '@infra/services/catalogService';
 
 interface POSProps {

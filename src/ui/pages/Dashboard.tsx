@@ -2,9 +2,9 @@ import React, { useEffect, useState, useContext, useMemo } from 'react';
 import { db } from '@infra/db';
 import { useAuthStore } from '@infra/store/authStore';
 import { Butchery, SystemActivity, Sale, Business } from '@core/domain/types';
-import { Toast } from '@ui/components/Toast';
+import { Toast } from '../components/Toast';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
-import { MarketPulse } from '@ui/components/MarketPulse';
+import { MarketPulse } from '../components/MarketPulse';
 
 interface DashboardProps {
   selectedButcheryId: string;

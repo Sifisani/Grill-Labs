@@ -57,7 +57,7 @@ const AppContent = () => {
     if (authView === 'terms') return <TermsOfService onBack={() => setAuthView('landing')} />;
     if (authView === 'support') return <SupportPage onBack={() => setAuthView('landing')} />;
     if (authView === 'landing') return <LandingPage onNavigate={setAuthView} />;
-    return <Login onBack={() => setAuthView('landing')} />;
+    return <Login onNavigate={(view) => setAuthView(view as any)} />;
   }
 
   const navigateToInventory = (filters: { lowStockOnly?: boolean }) => {

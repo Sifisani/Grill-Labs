@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { db } from '@infra/db';
 import { User, UserRole, Permission } from '@core/domain/types';
 import { useAuthStore } from '@infra/store/authStore';
-import { Toast } from '@ui/components/Toast';
+import { Toast } from '../components/Toast';
 
 export const UserManagement: React.FC = () => {
   const { user: currentUser } = useAuthStore();

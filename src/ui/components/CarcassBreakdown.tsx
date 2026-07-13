@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { db } from '@infra/db';
 import { InventoryItem, MasterCatalogItem } from '@core/domain/types';
-import { Toast } from '@ui/components/Toast';
+import { Toast } from '../components/Toast';
 import { useAuthStore } from '@infra/store/authStore';
 
 interface CarcassBreakdownProps {

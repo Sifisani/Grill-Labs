@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { db } from '@infra/db';
 import { useAuthStore } from '@infra/store/authStore';
-import { Toast } from '@ui/components/Toast';
+import { Toast } from '../components/Toast';
 import { Messages } from './Messages'; 
 
 export const AdminMonitor: React.FC = () => {

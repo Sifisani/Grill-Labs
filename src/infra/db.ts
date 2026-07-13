@@ -1,14 +1,9 @@
 import { DatabaseCore } from './db/core';
-import { AuthService } from './db/auth';
-import { InventoryService } from './db/inventory';
-import { SalesService } from './db/sales';
-import { UsersService } from './db/users';
-import { TenantService } from './db/tenant';
-import { ActivityService } from './db/activity';
-import { MessagesService } from './db/messages';
-import { WastageService } from './db/wastage';
-import { CatalogService } from './db/catalog';
-import { MetricsService } from './db/metrics';
+import { 
+    AuthService, InventoryService, SalesService, UsersService, 
+    TenantService, ActivityService, MessagesService, WastageService, 
+    CatalogService, MetricsService 
+} from './db/services';
 
 import { COLLS } from './db/config';
 import { sendPasswordResetEmail } from 'firebase/auth';
