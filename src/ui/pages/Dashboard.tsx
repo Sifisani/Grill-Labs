@@ -132,7 +132,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     e.preventDefault();
     if (!user) return;
     if (!parentBusiness) {
-        setToast({ msg: 'Error: Business Context Missing. Please refresh.', type: 'error' });
+        setToast({ msg: 'Business Entity missing. Please set it up in Settings first.', type: 'error' });
         return;
     }
     if (!newBranchName.trim()) {

@@ -51,15 +51,33 @@ export const Profile: React.FC = () => {
       setToast({ msg: 'Personal details updated.', type: 'success' });
   };
 
-  const handleSaveBusiness = (e: React.FormEvent) => {
+  const handleSaveBusiness = async (e: React.FormEvent) => {
       e.preventDefault();
-      if (!business) return;
-      db.updateBusiness(business.id, {
-          name: bizName,
-          address: bizAddress,
-          postalAddress: bizPostal,
-          contactNumber: bizPhone
-      });
+      if (!user) return;
+      const rootOwnerId = user.ownerId || user.id;
+
+      if (!business) {
+          // Create new business
+          const newBizPayload = {
+              name: bizName,
+              address: bizAddress,
+              postalAddress: bizPostal,
+              contactNumber: bizPhone,
+              ownerId: rootOwnerId
+          };
+          const newBiz = await db.write('businesses', newBizPayload);
+          setBusiness(newBiz as Business);
+          if (user.role === 'owner') {
+              await db.updateUser(user.id, { businessId: newBiz.id });
+          }
+      } else {
+          await db.updateBusiness(business.id, {
+              name: bizName,
+              address: bizAddress,
+              postalAddress: bizPostal,
+              contactNumber: bizPhone
+          });
+      }
       setToast({ msg: 'Business profile updated.', type: 'success' });
   };
 

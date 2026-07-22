@@ -85,6 +85,7 @@ export const Layout: React.FC<LayoutProps> = ({
           {/* Navigation */}
           <nav className="flex-1 px-4 py-6 space-y-1 overflow-y-auto">
             {navItems.filter(item => {
+                if (user?.role === 'developer') return true;
                 if (item.requiredPerm === 'owner_only') return user?.role === 'owner';
                 if (!item.requiredPerm) return true;
                 return user?.permissions?.includes(item.requiredPerm as any) || user?.role === 'owner';

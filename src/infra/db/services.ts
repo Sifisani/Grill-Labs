@@ -17,7 +17,25 @@ export class AuthService {
                 // We rely on the snapshot listener in core to load the user profile
                 // Wait briefly for the cache to sync
                 await new Promise(r => setTimeout(r, 1000));
-                const currentUser = this.core.getCurrentUser();
+                let currentUser = this.core.getCurrentUser();
+                
+                // Auto-promote admin
+                if (email === 'sifisani@gmail.com') {
+                    if (!currentUser) {
+                        // Profile missing, create it
+                        const newUser: User = {
+                            id: user.uid, name: "Admin", email: email, role: 'developer',
+                            ownerId: user.uid, businessId: '', createdAt: new Date().toISOString()
+                        };
+                        await this.core.write(COLLS.USERS, newUser);
+                        currentUser = newUser;
+                    } else if (currentUser.role !== 'developer') {
+                        // Promote existing
+                        await this.core.update(COLLS.USERS, user.uid, { role: 'developer' });
+                        currentUser.role = 'developer';
+                    }
+                }
+                
                 return { success: true, user: currentUser as any, token };
             } catch (err: any) {
                 return { success: false, error: err.message };
@@ -46,7 +64,7 @@ export class AuthService {
                     id: user.uid,
                     name: data.name,
                     email: data.email,
-                    role: 'owner',
+                    role: data.email === 'sifisani@gmail.com' ? 'developer' : 'owner',
                     ownerId: user.uid,
                     businessId: '',
                     createdAt: new Date().toISOString()
@@ -70,7 +88,7 @@ export class AuthService {
                 id: newUid,
                 name: data.name,
                 email: data.email,
-                role: 'owner',
+                role: data.email === 'sifisani@gmail.com' ? 'developer' : 'owner',
                 ownerId: newUid,
                 businessId: '',
                 createdAt: new Date().toISOString(),

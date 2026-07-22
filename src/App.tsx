@@ -68,7 +68,7 @@ const AppContent = () => {
   const renderPage = () => {
     // Permission Guard Helper
     const hasPermission = (perm: string) => {
-        return user?.role === 'owner' || user?.permissions?.includes(perm as any);
+        return user?.role === 'developer' || user?.role === 'owner' || user?.permissions?.includes(perm as any);
     };
 
     switch (currentPage) {
@@ -97,7 +97,7 @@ const AppContent = () => {
             ? <UserManagement />
             : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'profile':
-        return user?.role === 'owner' 
+        return user?.role === 'owner' || user?.role === 'developer'
             ? <Profile />
             : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'wastage':
