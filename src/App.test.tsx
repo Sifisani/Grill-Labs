@@ -22,23 +22,27 @@ vi.mock('firebase/auth', () => ({
 }));
 
 // Mock Child Pages
-vi.mock('./pages/Login', () => ({
+vi.mock('@ui/pages/Login', () => ({
   Login: () => <div data-testid="login-page">Login Page</div>
 }));
-vi.mock('./pages/Dashboard', () => ({
+vi.mock('@ui/pages/Dashboard', () => ({
   Dashboard: () => <div data-testid="dashboard-page">Dashboard Page</div>
 }));
-vi.mock('./pages/Inventory', () => ({ Inventory: () => <div>Inventory</div> }));
-vi.mock('./pages/POS', () => ({ POS: () => <div>POS</div> }));
-vi.mock('./pages/SalesHistory', () => ({ SalesHistory: () => <div>SalesHistory</div> }));
-vi.mock('./pages/UserManagement', () => ({ UserManagement: () => <div>UserManagement</div> }));
-vi.mock('./pages/Profile', () => ({ Profile: () => <div>Profile</div> }));
-vi.mock('./pages/LandingPage', () => ({ LandingPage: () => <div>LandingPage</div> }));
-vi.mock('./pages/PrivacyPolicy', () => ({ PrivacyPolicy: () => <div>PrivacyPolicy</div> }));
-vi.mock('./pages/TermsOfService', () => ({ TermsOfService: () => <div>TermsOfService</div> }));
-vi.mock('./pages/SupportPage', () => ({ SupportPage: () => <div>SupportPage</div> }));
-vi.mock('./pages/CatalogManagement', () => ({ CatalogManagement: () => <div>CatalogManagement</div> }));
-vi.mock('./pages/AdminMonitor', () => ({ AdminMonitor: () => <div>AdminMonitor</div> }));
+vi.mock('@ui/pages/Inventory', () => ({ Inventory: () => <div>Inventory</div> }));
+vi.mock('@ui/pages/POS', () => ({ POS: () => <div>POS</div> }));
+vi.mock('@ui/pages/SalesHistory', () => ({ SalesHistory: () => <div>SalesHistory</div> }));
+vi.mock('@ui/pages/UserManagement', () => ({ UserManagement: () => <div>UserManagement</div> }));
+vi.mock('@ui/pages/Profile', () => ({ Profile: () => <div>Profile</div> }));
+vi.mock('@ui/pages/LandingPage', () => ({ LandingPage: () => <div>LandingPage</div> }));
+vi.mock('@ui/pages/PrivacyPolicy', () => ({ PrivacyPolicy: () => <div>PrivacyPolicy</div> }));
+vi.mock('@ui/pages/TermsOfService', () => ({ TermsOfService: () => <div>TermsOfService</div> }));
+vi.mock('@ui/pages/SupportPage', () => ({ SupportPage: () => <div>SupportPage</div> }));
+vi.mock('@ui/pages/MasterCatalog', () => ({ MasterCatalog: () => <div>MasterCatalog</div> }));
+vi.mock('@ui/pages/WastageLogPage', () => ({ WastageLogPage: () => <div>WastageLogPage</div> }));
+vi.mock('@ui/pages/HelpCenter', () => ({ HelpCenter: () => <div>HelpCenter</div> }));
+vi.mock('@ui/pages/AdminMonitor', () => ({ AdminMonitor: () => <div>AdminMonitor</div> }));
+vi.mock('@ui/pages/ActivityAudit', () => ({ ActivityAudit: () => <div>ActivityAudit</div> }));
+vi.mock('@ui/pages/Messages', () => ({ Messages: () => <div>Messages</div> }));
 
 describe('App Routing', () => {
   beforeEach(() => {

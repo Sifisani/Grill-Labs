@@ -207,6 +207,7 @@ export class DatabaseCore {
         this.clearCloudSync();
         const isDev = role === 'developer';
         const coreConfigs = [
+            { coll: COLLS.BUSINESSES, key: 'businesses', q: query(collection(this.db, COLLS.BUSINESSES), where('ownerId', '==', ownerId)) },
             { coll: COLLS.BUTCHERIES, key: 'butcheries', q: query(collection(this.db, COLLS.BUTCHERIES), where('ownerId', '==', ownerId)) },
             { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
             { coll: COLLS.USERS, key: 'users', q: query(collection(this.db, COLLS.USERS), where('ownerId', '==', ownerId)) },
@@ -327,6 +328,10 @@ export class DatabaseCore {
         if (!this.cache.syncQueue) this.cache.syncQueue = [];
         if (!this.cache.wastageLogs) this.cache.wastageLogs = [];
         if (!this.cache.masterCatalog) this.cache.masterCatalog = [];
+        if (!this.cache.businesses) this.cache.businesses = [];
+        if (!this.cache.butcheries) this.cache.butcheries = [];
+        if (!this.cache.users) this.cache.users = [];
+        if (!this.cache.inventory) this.cache.inventory = [];
         this.isSynced = true;
         this.notify();
     }

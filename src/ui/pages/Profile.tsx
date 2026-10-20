@@ -24,29 +24,39 @@ export const Profile: React.FC = () => {
   const [selectedMethod, setSelectedMethod] = useState<CostingMethod | null>(null);
 
   useEffect(() => {
-    if (user) {
-      setFirstName(user.firstName || '');
-      setLastName(user.lastName || '');
-      setPhone(user.phoneNumber || '');
+    if (!user) return;
+    const rootOwnerId = user.ownerId || user.id;
 
-      const businesses = db.getBusinesses(user.id);
+    const load = () => {
+      setFirstName(prev => prev || user.firstName || user.name?.split(' ')[0] || '');
+      setLastName(prev => prev || user.lastName || user.name?.split(' ').slice(1).join(' ') || '');
+      setPhone(prev => prev || user.phoneNumber || '');
+
+      const businesses = db.getBusinesses(rootOwnerId);
       if (businesses.length > 0) {
         const b = businesses[0];
         setBusiness(b);
-        setBizName(b.name);
-        setBizAddress(b.address);
-        setBizPostal(b.postalAddress || '');
-        setBizPhone(b.contactNumber);
+        setBizName(prev => prev || b.name);
+        setBizAddress(prev => prev || b.address);
+        setBizPostal(prev => prev || b.postalAddress || '');
+        setBizPhone(prev => prev || b.contactNumber || '');
         if (b.costingMethod) setSelectedMethod(b.costingMethod);
       }
-    }
+    };
+
+    load();
+    const unsub = db.subscribe(load);
+    return unsub;
   }, [user]);
 
   const handleSavePersonal = (e: React.FormEvent) => {
       e.preventDefault();
       if (!user) return;
       db.updateUser(user.id, {
-          firstName, lastName, phoneNumber: phone
+          firstName, 
+          lastName, 
+          name: `${firstName} ${lastName}`.trim(),
+          phoneNumber: phone
       });
       setToast({ msg: 'Personal details updated.', type: 'success' });
   };
@@ -72,6 +82,13 @@ export const Profile: React.FC = () => {
           }
       } else {
           await db.updateBusiness(business.id, {
+              name: bizName,
+              address: bizAddress,
+              postalAddress: bizPostal,
+              contactNumber: bizPhone
+          });
+          setBusiness({
+              ...business,
               name: bizName,
               address: bizAddress,
               postalAddress: bizPostal,

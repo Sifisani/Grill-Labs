@@ -9,9 +9,19 @@ export type Permission =
   | 'analytics_view' 
   | 'users_manage';
 
+export const ALL_PERMISSIONS: Permission[] = [
+  'inventory_view',
+  'inventory_manage',
+  'pos_access',
+  'sales_view',
+  'analytics_view',
+  'users_manage'
+];
+
 export interface User {
   id: string;
   email: string;
+  name?: string;
   firstName?: string;
   lastName?: string;
   phoneNumber?: string;
@@ -19,7 +29,10 @@ export interface User {
   permissions: Permission[];
   createdAt: string;
   passwordHash?: string;
+  password?: string;
   ownerId?: string;
+  businessId?: string;
+  butcheryId?: string;
   fcmToken?: string;
 }
 
@@ -173,6 +186,7 @@ export interface RegisterData {
   businessAddress: string;
   businessPostal: string;
   businessPhone: string;
+  primaryBranchName?: string;
 }
 
 export interface LoginResponse {

@@ -131,10 +131,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const handleCreateBranch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
-    if (!parentBusiness) {
-        setToast({ msg: 'Business Entity missing. Please set it up in Settings first.', type: 'error' });
-        return;
-    }
     if (!newBranchName.trim()) {
         setToast({ msg: 'Branch name is required', type: 'warning' });
         return;
@@ -143,8 +139,26 @@ export const Dashboard: React.FC<DashboardProps> = ({
     setIsSubmitting(true);
     try {
         const rootOwnerId = user.ownerId || user.id;
+
+        // Auto-heal: If parent business doesn't exist, create it immediately
+        let currentBusiness = parentBusiness;
+        if (!currentBusiness) {
+            const newBizPayload = {
+                name: `${user.firstName || user.name || 'My'} Butchery Enterprise`,
+                address: newBranchLocation || 'Headquarters',
+                contactNumber: user.phoneNumber || '',
+                ownerId: rootOwnerId
+            };
+            const createdBiz = await db.write('businesses', newBizPayload);
+            currentBusiness = createdBiz as Business;
+            setParentBusiness(currentBusiness);
+            if (user.role === 'owner') {
+                await db.updateUser(user.id, { businessId: currentBusiness.id });
+            }
+        }
+
         const newBranch: Omit<Butchery, 'id'> = {
-            businessId: parentBusiness.id,
+            businessId: currentBusiness.id,
             name: newBranchName,
             location: newBranchLocation || 'Main Street',
             ownerId: rootOwnerId
@@ -156,10 +170,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
         setNewBranchName('');
         setNewBranchLocation('');
         
-        // CTO FIX: Force auto-select of the new branch immediately
+        // Auto-select the newly created branch
         if (onSelectButchery && result.id) {
             onSelectButchery(result.id);
-            // Also force a reload of local state if needed, though db.subscribe should handle it
         }
     } catch (err) {
         console.error("Branch creation failed:", err);

@@ -104,5 +104,48 @@ describe('Database Service - Money Loop', () => {
     
     expect(updatedItem).toBeDefined();
     expect(updatedItem!.currentStock).toBe(initialStock - saleQty);
+
+    // 5. Verify Void Restores Inventory
+    await db.voidSale(sale, 'Customer cancelled order', user);
+    const restoredInventory = db.getInventory('ceo-branch-1');
+    const restoredItem = restoredInventory.find(i => i.id === newItem.id);
+    expect(restoredItem).toBeDefined();
+    expect(restoredItem!.currentStock).toBe(initialStock);
+  });
+
+  it('should provision business entity and primary branch upon owner registration', async () => {
+    const regData = {
+      name: 'Gugu Dlamini',
+      firstName: 'Gugu',
+      lastName: 'Dlamini',
+      email: 'gugu@dlamini.com',
+      password: 'password123',
+      userPhone: '+26876123456',
+      businessName: 'Dlamini Prime Meats',
+      businessAddress: 'Mbabane Commercial Center',
+      businessPostal: 'H100',
+      businessPhone: '+26824041234',
+      primaryBranchName: 'Mbabane Central Branch'
+    };
+
+    const regRes = await db.registerOwner(regData);
+    expect(regRes.success).toBe(true);
+    expect(regRes.user).toBeDefined();
+    expect(regRes.user!.firstName).toBe('Gugu');
+    expect(regRes.user!.lastName).toBe('Dlamini');
+    expect(regRes.user!.businessId).toBeTruthy();
+    expect(regRes.user!.butcheryId).toBeTruthy();
+
+    // Verify Business is in cache
+    const businesses = db.getBusinesses(regRes.user!.id);
+    expect(businesses.length).toBeGreaterThan(0);
+    expect(businesses[0].name).toBe('Dlamini Prime Meats');
+    expect(businesses[0].address).toBe('Mbabane Commercial Center');
+
+    // Verify Main Branch is created in cache
+    const branches = db.getAllButcheriesForUser(regRes.user!);
+    expect(branches.length).toBeGreaterThan(0);
+    expect(branches[0].name).toBe('Mbabane Central Branch');
+    expect(branches[0].businessId).toBe(businesses[0].id);
   });
 });

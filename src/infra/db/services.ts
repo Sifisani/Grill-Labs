@@ -1,5 +1,5 @@
 import { DatabaseCore } from './core';
-import { User, LoginResponse, InventoryItem, Sale, Butchery, Business, RegisterData } from '@core/domain/types';
+import { User, LoginResponse, InventoryItem, Sale, Butchery, Business, RegisterData, ALL_PERMISSIONS } from '@core/domain/types';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
 import { COLLS } from './config';
@@ -25,13 +25,14 @@ export class AuthService {
                         // Profile missing, create it
                         const newUser: User = {
                             id: user.uid, name: "Admin", email: email, role: 'developer',
+                            permissions: ALL_PERMISSIONS,
                             ownerId: user.uid, businessId: '', createdAt: new Date().toISOString()
                         };
                         await this.core.write(COLLS.USERS, newUser);
                         currentUser = newUser;
                     } else if (currentUser.role !== 'developer') {
                         // Promote existing
-                        await this.core.update(COLLS.USERS, user.uid, { role: 'developer' });
+                        await this.core.update(COLLS.USERS, user.uid, { role: 'developer', permissions: ALL_PERMISSIONS });
                         currentUser.role = 'developer';
                     }
                 }
@@ -55,25 +56,61 @@ export class AuthService {
 
     async registerOwner(data: RegisterData): Promise<LoginResponse> {
         await this.core.ensureReady();
+        const firstName = data.firstName || data.name?.split(' ')[0] || '';
+        const lastName = data.lastName || data.name?.split(' ').slice(1).join(' ') || '';
+        const fullName = data.name || `${firstName} ${lastName}`.trim() || data.email;
+        const businessName = data.businessName?.trim() || `${firstName || 'My'} Butchery Enterprise`;
+        const businessAddress = data.businessAddress?.trim() || 'Headquarters';
+        const primaryBranchName = data.primaryBranchName?.trim() || 'Main Branch';
+
         if (this.core.auth && this.core.useCloud) {
             try {
                 const cred = await createUserWithEmailAndPassword(this.core.auth, data.email, data.password);
                 const user = cred.user;
+                const role = data.email === 'sifisani@gmail.com' ? 'developer' : 'owner';
                 
+                // 1. Create Business Document
+                const bizId = this.core.generateSortableId('biz');
+                const newBusiness: Business = {
+                    id: bizId,
+                    name: businessName,
+                    address: businessAddress,
+                    contactNumber: data.businessPhone || data.userPhone || '',
+                    postalAddress: data.businessPostal || '',
+                    ownerId: user.uid
+                };
+                await this.core.write(COLLS.BUSINESSES, newBusiness);
+
+                // 2. Create Initial Main Branch
+                const butcheryId = this.core.generateSortableId('branch');
+                const newButchery: Butchery = {
+                    id: butcheryId,
+                    name: primaryBranchName,
+                    businessId: bizId,
+                    location: businessAddress,
+                    ownerId: user.uid
+                };
+                await this.core.write(COLLS.BUTCHERIES, newButchery);
+
+                // 3. Create User Profile
                 const newUser: User = {
                     id: user.uid,
-                    name: data.name,
+                    name: fullName,
+                    firstName,
+                    lastName,
                     email: data.email,
-                    role: data.email === 'sifisani@gmail.com' ? 'developer' : 'owner',
+                    phoneNumber: data.userPhone || '',
+                    role,
+                    permissions: ALL_PERMISSIONS,
                     ownerId: user.uid,
-                    businessId: '',
+                    businessId: bizId,
+                    butcheryId: butcheryId,
                     createdAt: new Date().toISOString()
                 };
 
-                // Create profile in Firestore
                 await this.core.write(COLLS.USERS, newUser);
                 const token = await user.getIdToken();
-                return { success: true, user: newUser, token };
+                return { success: true, user: newUser, token, business: newBusiness, butcheries: [newButchery] };
             } catch (err: any) {
                 return { success: false, error: err.message };
             }
@@ -84,13 +121,44 @@ export class AuthService {
             }
             
             const newUid = this.core.generateSortableId('usr');
+            const role = data.email === 'sifisani@gmail.com' ? 'developer' : 'owner';
+
+            // 1. Create Business Document
+            const bizId = this.core.generateSortableId('biz');
+            const newBusiness: Business = {
+                id: bizId,
+                name: businessName,
+                address: businessAddress,
+                contactNumber: data.businessPhone || data.userPhone || '',
+                postalAddress: data.businessPostal || '',
+                ownerId: newUid
+            };
+            await this.core.write(COLLS.BUSINESSES, newBusiness);
+
+            // 2. Create Initial Main Branch
+            const butcheryId = this.core.generateSortableId('branch');
+            const newButchery: Butchery = {
+                id: butcheryId,
+                name: primaryBranchName,
+                businessId: bizId,
+                location: businessAddress,
+                ownerId: newUid
+            };
+            await this.core.write(COLLS.BUTCHERIES, newButchery);
+
+            // 3. Create User Profile
             const newUser: User = {
                 id: newUid,
-                name: data.name,
+                name: fullName,
+                firstName,
+                lastName,
                 email: data.email,
-                role: data.email === 'sifisani@gmail.com' ? 'developer' : 'owner',
+                phoneNumber: data.userPhone || '',
+                role,
+                permissions: ALL_PERMISSIONS,
                 ownerId: newUid,
-                businessId: '',
+                businessId: bizId,
+                butcheryId: butcheryId,
                 createdAt: new Date().toISOString(),
                 password: data.password // Store password only in local dev mode
             } as any;
@@ -98,7 +166,7 @@ export class AuthService {
             await this.core.write(COLLS.USERS, newUser);
             this.core.currentUid = newUid;
             this.core.isHybridLogin = true;
-            return { success: true, user: newUser, token: btoa(newUid) };
+            return { success: true, user: newUser, token: btoa(newUid), business: newBusiness, butcheries: [newButchery] };
         }
     }
 
@@ -162,12 +230,94 @@ export class SalesService {
     constructor(private core: DatabaseCore) {}
     
     async createSale(data: Partial<Sale>): Promise<Sale> { 
-        const sale = await this.core.write(COLLS.SALES, { ...data, timestamp: new Date().toISOString() });
-        return sale as Sale;
+        const saleTimestamp = data.timestamp || new Date().toISOString();
+        const saleDoc = {
+            ...data,
+            timestamp: saleTimestamp,
+            status: data.status || 'completed'
+        };
+
+        const sale = await this.core.write(COLLS.SALES, saleDoc) as Sale;
+
+        // Money Loop: Deduct stock for sold inventory items
+        if (data.items && Array.isArray(data.items)) {
+            for (const item of data.items) {
+                const itemId = item.inventoryItemId;
+                if (!itemId) continue;
+
+                const invItem = (this.core.cache.inventory || []).find((i: any) => i.id === itemId);
+                if (invItem) {
+                    const currentStock = Number(invItem.currentStock) || 0;
+                    const qty = Number(item.quantity) || 0;
+                    const newStock = Math.round((currentStock - qty) * 10000) / 10000;
+
+                    await this.core.update(COLLS.INVENTORY, invItem.id, { currentStock: newStock });
+
+                    const logPayload: any = {
+                        inventoryItemId: invItem.id,
+                        changeAmount: -qty,
+                        reason: `Sale ${sale.id || ''}`.trim(),
+                        timestamp: saleTimestamp
+                    };
+                    if (data.ownerId || invItem.ownerId) {
+                        logPayload.ownerId = data.ownerId || invItem.ownerId;
+                    }
+                    try {
+                        await this.core.write(COLLS.INVENTORY_LOGS, logPayload);
+                    } catch (e) {
+                        console.warn("Could not write inventory deduction log:", e);
+                    }
+                }
+            }
+        }
+
+        return sale;
     }
     
     async voidSale(sale: Sale, reason: string, user: User): Promise<void> {
-        await this.core.update(COLLS.SALES, sale.id, { status: 'voided', voidReason: reason });
+        const voidTimestamp = new Date().toISOString();
+        const voidDetails = {
+            reason,
+            voidedBy: user.id,
+            voidedByName: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || user.email,
+            timestamp: voidTimestamp
+        };
+
+        await this.core.update(COLLS.SALES, sale.id, { 
+            status: 'voided', 
+            voidReason: reason,
+            voidDetails 
+        });
+
+        // Money Loop: Restore inventory stock on void
+        if (sale.items && Array.isArray(sale.items)) {
+            for (const item of sale.items) {
+                const itemId = item.inventoryItemId;
+                if (!itemId) continue;
+
+                const invItem = (this.core.cache.inventory || []).find((i: any) => i.id === itemId);
+                if (invItem) {
+                    const currentStock = Number(invItem.currentStock) || 0;
+                    const qty = Number(item.quantity) || 0;
+                    const newStock = Math.round((currentStock + qty) * 10000) / 10000;
+
+                    await this.core.update(COLLS.INVENTORY, invItem.id, { currentStock: newStock });
+
+                    const logPayload: any = {
+                        inventoryItemId: invItem.id,
+                        changeAmount: qty,
+                        reason: `Void Sale: ${reason}`,
+                        timestamp: voidTimestamp,
+                        ownerId: user.ownerId || user.id || invItem.ownerId
+                    };
+                    try {
+                        await this.core.write(COLLS.INVENTORY_LOGS, logPayload);
+                    } catch (e) {
+                        console.warn("Could not write inventory restore log:", e);
+                    }
+                }
+            }
+        }
     }
     
     async getSalesForMonth(bid: string, year: number, month: number): Promise<Sale[]> { 
@@ -213,7 +363,8 @@ export class TenantService {
     
     getAllButcheriesForUser(user: User): Butchery[] { 
         if (user.role === 'developer') return this.core.cache.butcheries || [];
-        return (this.core.cache.butcheries || []).filter((b: any) => b.ownerId === user.ownerId);
+        const rootOwnerId = user.ownerId || user.id;
+        return (this.core.cache.butcheries || []).filter((b: any) => b.ownerId === rootOwnerId || b.ownerId === user.id);
     }
     
     getButcheries(ownerId: string): Butchery[] { 
@@ -221,7 +372,7 @@ export class TenantService {
     }
     
     getBusinesses(uid: string): Business[] { 
-        return (this.core.cache.businesses || []).filter((b: any) => b.ownerId === uid);
+        return (this.core.cache.businesses || []).filter((b: any) => b.ownerId === uid || b.id === uid);
     }
 }
 
