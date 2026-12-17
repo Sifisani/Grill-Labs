@@ -1,5 +1,5 @@
 import { FirebaseApp, initializeApp } from 'firebase/app';
-import { Firestore, getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, or, limit } from 'firebase/firestore';
+import { Firestore, getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, or, limit, orderBy, documentId } from 'firebase/firestore';
 import { Auth, getAuth, onAuthStateChanged } from 'firebase/auth';
 import { COLLS } from './config';
 import { firebaseConfig, isCloudConfigured } from '../firebase/cloudConfig';
@@ -216,7 +216,41 @@ export class DatabaseCore {
         let messageQuery = isDev ? query(collection(this.db, COLLS.MESSAGES), limit(200)) : query(collection(this.db, COLLS.MESSAGES), or(where('userId', '==', ownerId), where('recipientGroup', '==', 'all')), limit(50));
         coreConfigs.push({ coll: COLLS.MESSAGES, key: 'messages', q: messageQuery });
 
+        // Log-style collections. Their document IDs are "sortable" (inverse timestamp), so ordering
+        // by document ID returns the newest first. Equality filter + orderBy(documentId()) needs no
+        // composite index.
+        const logConfigs = [
+            { coll: COLLS.SALES, key: 'sales', max: 1000 },
+            { coll: COLLS.ACTIVITY, key: 'activity', max: 300 },
+            { coll: COLLS.INVENTORY_LOGS, key: 'inventoryLogs', max: 300 },
+            { coll: COLLS.WASTAGE_LOGS, key: 'wastageLogs', max: 300 },
+        ];
+        logConfigs.forEach(({ coll, key, max }) => {
+            coreConfigs.push({
+                coll, key,
+                q: query(collection(this.db!, coll), where('ownerId', '==', ownerId), orderBy(documentId()), limit(max))
+            });
+        });
+
         coreConfigs.forEach(({ key, q }) => { this.syncCollection(key, q); });
+    }
+
+    public async delete(coll: string, id: string, cacheKey: string = coll) {
+        await this.ensureReady();
+        if (this.db && this.isCloudActive) {
+            try {
+                await deleteDoc(doc(this.db, coll, id));
+            } catch (e) {
+                console.warn(`Cloud Delete Failed [${coll}/${id}], queuing for sync:`, e);
+                this.addToSyncQueue({ type: 'DELETE', coll, docId: id });
+            }
+        } else {
+            this.addToSyncQueue({ type: 'DELETE', coll, docId: id });
+        }
+        if (Array.isArray(this.cache[cacheKey])) {
+            this.cache[cacheKey] = this.cache[cacheKey].filter((i: any) => i.id !== id);
+        }
+        this.notify();
     }
 
     public updateLocalCache(key: string, item: any) {

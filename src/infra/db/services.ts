@@ -207,14 +207,10 @@ export class InventoryService {
     }
     
     async deleteInventoryItem(id: string, user: User): Promise<void> {
-        // Since delete is not natively in core as a public method easily for cache, we can just mark it or actually we should use standard delete.
-        // Wait, core doesn't have public delete. We will just ignore full deletion for now or implement a quick filter.
         const item = this.core.cache.inventory?.find((i: any) => i.id === id);
         if (item) {
             await this.activitySrc.logActivity(item.butcheryId, 'INVENTORY_DELETE', `Deleted item: ${item.name}`, user);
-            // Quick local cache removal
-            this.core.cache.inventory = this.core.cache.inventory.filter((i: any) => i.id !== id);
-            this.core.notify();
+            await this.core.delete(COLLS.INVENTORY, id);
         }
     }
     
@@ -345,8 +341,7 @@ export class UsersService {
     }
     
     async deleteUser(uid: string): Promise<void> {
-        this.core.cache.users = this.core.cache.users?.filter((u: any) => u.id !== uid) || [];
-        this.core.notify();
+        await this.core.delete(COLLS.USERS, uid);
     }
 }
 
@@ -435,7 +430,7 @@ export class WastageService {
     constructor(private core: DatabaseCore, private activitySrc: ActivityService) {}
     
     async logWastage(data: any, user: User): Promise<void> {
-        await this.core.write(COLLS.WASTAGE, { ...data, timestamp: new Date().toISOString(), ownerId: user.ownerId });
+        await this.core.write(COLLS.WASTAGE_LOGS, { ...data, timestamp: new Date().toISOString(), ownerId: user.ownerId });
         await this.activitySrc.logActivity(data.butcheryId, 'WASTAGE_LOGGED', `Wastage logged: ${data.quantity} units`, user);
     }
     
@@ -470,8 +465,7 @@ export class CatalogService {
     }
     
     async deleteFromMasterCatalog(id: string): Promise<void> {
-        this.core.cache.masterCatalog = this.core.cache.masterCatalog?.filter((c: any) => c.id !== id) || [];
-        this.core.notify();
+        await this.core.delete(COLLS.MASTER_CATALOG, id, 'masterCatalog');
     }
     
     async migrateInventorySchema(): Promise<void> {}
