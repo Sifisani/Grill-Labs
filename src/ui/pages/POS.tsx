@@ -108,7 +108,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
     return db.subscribe(load);
   }, [selectedButcheryId]);
 
-  const total = useMemo(() => cart.reduce((acc, item) => acc + (item.sellingPrice * item.qty), 0), [cart]);
+  const total = useMemo(() => Math.round(cart.reduce((acc, item) => acc + (item.sellingPrice * item.qty), 0) * 100) / 100, [cart]);
 
   const categories = useMemo(() => ['All', ...catalogService.getTypes()], []);
 
@@ -170,7 +170,7 @@ export const POS: React.FC<POSProps> = ({ selectedButcheryId }) => {
       ownerId: user.ownerId || user.id, // CTO: Critical for Cloud Sync
       totalAmount: total,
       amountTendered: parseFloat(amountTendered) || total,
-      changeGiven: Math.max(0, (parseFloat(amountTendered) || total) - total),
+      changeGiven: Math.round(Math.max(0, (parseFloat(amountTendered) || total) - total) * 100) / 100,
       paymentMethod,
       items: cart.map(c => ({ 
         inventoryItemId: c.id, 

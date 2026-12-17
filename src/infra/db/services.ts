@@ -3,6 +3,7 @@ import { User, LoginResponse, InventoryItem, Sale, Butchery, Business, RegisterD
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
 import { COLLS } from './config';
+import { WriteOp, buildStockOps, round2, round4 } from './stockOps';
 
 export class AuthService {
     constructor(private core: DatabaseCore) {}
@@ -226,51 +227,42 @@ export class SalesService {
     constructor(private core: DatabaseCore) {}
     
     async createSale(data: Partial<Sale>): Promise<Sale> { 
-        const saleTimestamp = data.timestamp || new Date().toISOString();
-        const saleDoc = {
+        const timestamp = data.timestamp || new Date().toISOString();
+        const saleId = data.id || this.core.generateSortableId('sale');
+        const total = round2(Number(data.totalAmount) || 0);
+        const saleDoc: any = {
             ...data,
-            timestamp: saleTimestamp,
-            status: data.status || 'completed'
+            id: saleId,
+            timestamp,
+            status: data.status || 'completed',
+            totalAmount: total
         };
+        if (data.amountTendered !== undefined) saleDoc.amountTendered = round2(Number(data.amountTendered) || total);
+        if (data.changeGiven !== undefined) saleDoc.changeGiven = round2(Number(data.changeGiven) || 0);
 
-        const sale = await this.core.write(COLLS.SALES, saleDoc) as Sale;
-
-        // Money Loop: Deduct stock for sold inventory items
-        if (data.items && Array.isArray(data.items)) {
-            for (const item of data.items) {
-                const itemId = item.inventoryItemId;
-                if (!itemId) continue;
-
-                const invItem = (this.core.cache.inventory || []).find((i: any) => i.id === itemId);
-                if (invItem) {
-                    const currentStock = Number(invItem.currentStock) || 0;
-                    const qty = Number(item.quantity) || 0;
-                    const newStock = Math.round((currentStock - qty) * 10000) / 10000;
-
-                    await this.core.update(COLLS.INVENTORY, invItem.id, { currentStock: newStock });
-
-                    const logPayload: any = {
-                        inventoryItemId: invItem.id,
-                        changeAmount: -qty,
-                        reason: `Sale ${sale.id || ''}`.trim(),
-                        timestamp: saleTimestamp
-                    };
-                    if (data.ownerId || invItem.ownerId) {
-                        logPayload.ownerId = data.ownerId || invItem.ownerId;
-                    }
-                    try {
-                        await this.core.write(COLLS.INVENTORY_LOGS, logPayload);
-                    } catch (e) {
-                        console.warn("Could not write inventory deduction log:", e);
-                    }
-                }
-            }
-        }
-
-        return sale;
+        // The sale, every stock deduction and every stock log are saved together or not at all.
+        const ops: WriteOp[] = [
+            { kind: 'set', coll: COLLS.SALES, id: saleId, data: saleDoc },
+            ...buildStockOps({
+                lines: (data.items || []) as any[],
+                inventory: this.core.cache.inventory || [],
+                direction: -1,
+                reason: `Sale ${saleId}`,
+                timestamp,
+                ownerId: data.ownerId,
+                newId: (prefix) => this.core.generateSortableId(prefix)
+            })
+        ];
+        await this.core.commitOps(ops);
+        return saleDoc as Sale;
     }
     
     async voidSale(sale: Sale, reason: string, user: User): Promise<void> {
+        const current = (this.core.cache.sales || []).find((s: any) => s.id === sale.id) || sale;
+        if (current.status === 'voided') {
+            throw new Error('This sale has already been voided.');
+        }
+
         const voidTimestamp = new Date().toISOString();
         const voidDetails = {
             reason,
@@ -279,41 +271,20 @@ export class SalesService {
             timestamp: voidTimestamp
         };
 
-        await this.core.update(COLLS.SALES, sale.id, { 
-            status: 'voided', 
-            voidReason: reason,
-            voidDetails 
-        });
-
-        // Money Loop: Restore inventory stock on void
-        if (sale.items && Array.isArray(sale.items)) {
-            for (const item of sale.items) {
-                const itemId = item.inventoryItemId;
-                if (!itemId) continue;
-
-                const invItem = (this.core.cache.inventory || []).find((i: any) => i.id === itemId);
-                if (invItem) {
-                    const currentStock = Number(invItem.currentStock) || 0;
-                    const qty = Number(item.quantity) || 0;
-                    const newStock = Math.round((currentStock + qty) * 10000) / 10000;
-
-                    await this.core.update(COLLS.INVENTORY, invItem.id, { currentStock: newStock });
-
-                    const logPayload: any = {
-                        inventoryItemId: invItem.id,
-                        changeAmount: qty,
-                        reason: `Void Sale: ${reason}`,
-                        timestamp: voidTimestamp,
-                        ownerId: user.ownerId || user.id || invItem.ownerId
-                    };
-                    try {
-                        await this.core.write(COLLS.INVENTORY_LOGS, logPayload);
-                    } catch (e) {
-                        console.warn("Could not write inventory restore log:", e);
-                    }
-                }
-            }
-        }
+        // Mark the sale voided and put the stock back in one all-or-nothing commit.
+        const ops: WriteOp[] = [
+            { kind: 'update', coll: COLLS.SALES, id: sale.id, data: { status: 'voided', voidReason: reason, voidDetails } },
+            ...buildStockOps({
+                lines: (sale.items || []) as any[],
+                inventory: this.core.cache.inventory || [],
+                direction: 1,
+                reason: `Void Sale: ${reason}`,
+                timestamp: voidTimestamp,
+                ownerId: user.ownerId || user.id,
+                newId: (prefix) => this.core.generateSortableId(prefix)
+            })
+        ];
+        await this.core.commitOps(ops);
     }
     
     async getSalesForMonth(bid: string, year: number, month: number): Promise<Sale[]> { 
@@ -430,7 +401,36 @@ export class WastageService {
     constructor(private core: DatabaseCore, private activitySrc: ActivityService) {}
     
     async logWastage(data: any, user: User): Promise<void> {
-        await this.core.write(COLLS.WASTAGE_LOGS, { ...data, timestamp: new Date().toISOString(), ownerId: user.ownerId });
+        const qty = round4(Number(data.quantity));
+        if (!(qty > 0)) throw new Error('Wastage quantity must be greater than zero.');
+        const invItem = (this.core.cache.inventory || []).find((i: any) => i.id === data.inventoryItemId);
+        if (!invItem) throw new Error('Inventory item not found.');
+
+        const timestamp = new Date().toISOString();
+        const logId = this.core.generateSortableId('doc');
+        const logDoc = {
+            ...data,
+            id: logId,
+            quantity: qty,
+            costLoss: round2(qty * (Number(invItem.costPrice) || 0)),
+            timestamp,
+            ownerId: user.ownerId
+        };
+
+        // The wastage record and the stock deduction are saved together or not at all.
+        const ops: WriteOp[] = [
+            { kind: 'set', coll: COLLS.WASTAGE_LOGS, id: logId, data: logDoc },
+            ...buildStockOps({
+                lines: [{ inventoryItemId: invItem.id, quantity: qty }],
+                inventory: this.core.cache.inventory || [],
+                direction: -1,
+                reason: `Wastage: ${data.reason || 'unspecified'}`,
+                timestamp,
+                ownerId: user.ownerId,
+                newId: (prefix) => this.core.generateSortableId(prefix)
+            })
+        ];
+        await this.core.commitOps(ops);
         await this.activitySrc.logActivity(data.butcheryId, 'WASTAGE_LOGGED', `Wastage logged: ${data.quantity} units`, user);
     }
     

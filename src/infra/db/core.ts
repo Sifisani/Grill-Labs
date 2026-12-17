@@ -1,7 +1,8 @@
 import { FirebaseApp, initializeApp } from 'firebase/app';
-import { Firestore, getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, or, limit, orderBy, documentId } from 'firebase/firestore';
+import { Firestore, getFirestore, collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, or, limit, orderBy, documentId, writeBatch, increment, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 import { Auth, getAuth, onAuthStateChanged } from 'firebase/auth';
 import { COLLS } from './config';
+import { WriteOp, round4 } from './stockOps';
 import { firebaseConfig, isCloudConfigured } from '../firebase/cloudConfig';
 import { User } from '@core/domain/types';
 
@@ -48,7 +49,16 @@ export class DatabaseCore {
             if (isCloudConfigured()) {
                 try {
                     this.app = initializeApp(firebaseConfig);
-                    this.db = getFirestore(this.app);
+                    try {
+                        // Keeps pending writes and cached data on the device, so a sale made while offline
+                        // survives a refresh and syncs when the connection returns.
+                        this.db = initializeFirestore(this.app, {
+                            localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+                        });
+                    } catch (e) {
+                        console.warn('Offline storage unavailable, using standard Firestore:', e);
+                        this.db = getFirestore(this.app);
+                    }
                     this.auth = getAuth(this.app);
                     this.useCloud = true;
 
@@ -235,7 +245,54 @@ export class DatabaseCore {
         coreConfigs.forEach(({ key, q }) => { this.syncCollection(key, q); });
     }
 
-    public async delete(coll: string, id: string, cacheKey: string = coll) {
+    /** Cache keys that differ from the Firestore collection name. */
+    public cacheKeyFor(coll: string): string {
+        const map: Record<string, string> = {
+            [COLLS.INVENTORY_LOGS]: 'inventoryLogs',
+            [COLLS.WASTAGE_LOGS]: 'wastageLogs',
+            [COLLS.MASTER_CATALOG]: 'masterCatalog'
+        };
+        return map[coll] || coll;
+    }
+
+    /**
+     * Applies several writes as ONE all-or-nothing commit (cloud mode), so a sale and its stock
+     * deductions either all happen or none do. Stock changes use relative increments.
+     * If the connection is down the commit is kept on the device and syncs later; we stop
+     * waiting after a few seconds so the cashier is not left with a frozen screen.
+     * A real rejection (e.g. permission denied) is thrown to the caller.
+     * In local mode the writes are applied one by one to the local cache.
+     */
+    public async commitOps(ops: WriteOp[]): Promise<void> {
+        await this.ensureReady();
+        const clean = (d: any) => JSON.parse(JSON.stringify(d));
+
+        if (this.db && this.isCloudActive) {
+            if (ops.length > 490) throw new Error('Too many items in a single transaction.');
+            const batch = writeBatch(this.db);
+            for (const op of ops) {
+                const ref = doc(this.db, op.coll, op.id);
+                if (op.kind === 'set') batch.set(ref, { ...clean(op.data), id: op.id });
+                else if (op.kind === 'update') batch.update(ref, clean(op.data));
+                else batch.update(ref, { [op.field]: increment(op.by) });
+            }
+            const commit = batch.commit();
+            commit.catch(e => console.error('Batch commit failed:', e));
+            await Promise.race([commit, new Promise<void>(resolve => setTimeout(resolve, 6000))]);
+            return;
+        }
+
+        for (const op of ops) {
+            if (op.kind === 'set') await this.write(op.coll, { ...op.data, id: op.id });
+            else if (op.kind === 'update') await this.update(op.coll, op.id, op.data);
+            else {
+                const cur = this.cache[this.cacheKeyFor(op.coll)]?.find((i: any) => i.id === op.id);
+                if (cur) await this.update(op.coll, op.id, { [op.field]: round4((Number(cur[op.field]) || 0) + op.by) });
+            }
+        }
+    }
+
+    public async delete(coll: string, id: string, cacheKey: string = this.cacheKeyFor(coll)) {
         await this.ensureReady();
         if (this.db && this.isCloudActive) {
             try {
@@ -283,8 +340,9 @@ export class DatabaseCore {
             this.addToSyncQueue({ type: 'CREATE', coll, data: finalData, docId });
         }
 
-        if (!this.cache[coll]) this.cache[coll] = [];
-        this.cache[coll].push(finalData);
+        const cacheKey = this.cacheKeyFor(coll);
+        if (!this.cache[cacheKey]) this.cache[cacheKey] = [];
+        this.cache[cacheKey].push(finalData);
         this.notify();
         return finalData;
     }
@@ -301,9 +359,10 @@ export class DatabaseCore {
             this.addToSyncQueue({ type: 'UPDATE', coll, docId: id, data });
         }
 
-        const idx = this.cache[coll]?.findIndex((i:any)=>i.id===id);
-        if (idx !== -1) {
-            this.cache[coll][idx] = { ...this.cache[coll][idx], ...data };
+        const cacheKey = this.cacheKeyFor(coll);
+        const idx = this.cache[cacheKey]?.findIndex((i:any)=>i.id===id);
+        if (idx !== undefined && idx !== -1) {
+            this.cache[cacheKey][idx] = { ...this.cache[cacheKey][idx], ...data };
             this.notify();
         }
     }
