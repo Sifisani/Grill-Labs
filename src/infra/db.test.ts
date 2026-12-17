@@ -113,6 +113,40 @@ describe('Database Service - Money Loop', () => {
     expect(restoredItem!.currentStock).toBe(initialStock);
   });
 
+  it('should reject voiding the same sale twice and not restore stock twice (Local Mode)', async () => {
+    const loginRes = await db.login('sifisani@gmail.com', 'password');
+    const user = loginRes.user!;
+    const item = await db.addInventoryItem({
+      butcheryId: 'ceo-branch-1', name: 'Void Test Rump', category: 'Beef',
+      sellingPrice: 100, costPrice: 50, unit: 'kg', currentStock: 10, minStock: 1, supplier: 'S'
+    }, user);
+    const sale = await db.createSale({
+      butcheryId: 'ceo-branch-1', cashierId: user.id, cashierName: 'T', cashierRole: user.role,
+      ownerId: user.ownerId || user.id, totalAmount: 100, amountTendered: 100, changeGiven: 0,
+      paymentMethod: 'cash',
+      items: [{ inventoryItemId: item.id, quantity: 1, priceAtSale: 100, costPrice: 50, name: item.name, category: 'Beef' }]
+    } as any);
+    await db.voidSale(sale, 'first', user);
+    await expect(db.voidSale(sale, 'second', user)).rejects.toThrow(/already been voided/);
+    const after = db.getInventory('ceo-branch-1').find(i => i.id === item.id);
+    expect(after!.currentStock).toBe(10);
+  });
+
+  it('should reduce stock and record cost when wastage is logged (Local Mode)', async () => {
+    const loginRes = await db.login('sifisani@gmail.com', 'password');
+    const user = loginRes.user!;
+    const item = await db.addInventoryItem({
+      butcheryId: 'ceo-branch-1', name: 'Waste Test Chops', category: 'Pork',
+      sellingPrice: 80, costPrice: 40, unit: 'kg', currentStock: 5, minStock: 1, supplier: 'S'
+    }, user);
+    await db.logWastage({ inventoryItemId: item.id, butcheryId: 'ceo-branch-1', quantity: 1.5, reason: 'Expired', notes: '' }, user);
+    const after = db.getInventory('ceo-branch-1').find(i => i.id === item.id);
+    expect(after!.currentStock).toBe(3.5);
+    const logs = await db.getWastageLogs('ceo-branch-1');
+    expect(logs.find((l: any) => l.inventoryItemId === item.id)?.costLoss).toBe(60);
+    await expect(db.logWastage({ inventoryItemId: item.id, butcheryId: 'ceo-branch-1', quantity: 0, reason: 'x' }, user)).rejects.toThrow();
+  });
+
   it('should provision business entity and primary branch upon owner registration', async () => {
     const regData = {
       name: 'Gugu Dlamini',
