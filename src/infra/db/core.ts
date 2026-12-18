@@ -108,18 +108,9 @@ export class DatabaseCore {
         }
     }
 
+    /** Retired: user accounts are now created only by the secure server API (api/create-user). */
     public async syncLocalUsersToCloud() {
-        if (!this.db || !this.useCloud || !this.currentUid) return;
-        const currentUser = this.getCurrentUser();
-        if (!currentUser || currentUser.role !== 'owner') return;
-
-        const myUsers = this.getUsers(currentUser.id);
-        console.log(`[Sync] Verifying ${myUsers.length} users in cloud...`);
-        for (const user of myUsers) {
-            if (user.id === currentUser.id) continue;
-            try { await this.write(COLLS.USERS, user); } 
-            catch (e) { console.warn(`[Sync] Failed to push user ${user.email}:`, e); }
-        }
+        return;
     }
 
     private async syncProfileAndInfra(uid: string) {
@@ -220,10 +211,14 @@ export class DatabaseCore {
             { coll: COLLS.BUSINESSES, key: 'businesses', q: query(collection(this.db, COLLS.BUSINESSES), where('ownerId', '==', ownerId)) },
             { coll: COLLS.BUTCHERIES, key: 'butcheries', q: query(collection(this.db, COLLS.BUTCHERIES), where('ownerId', '==', ownerId)) },
             { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
-            { coll: COLLS.USERS, key: 'users', q: query(collection(this.db, COLLS.USERS), where('ownerId', '==', ownerId)) },
         ];
 
-        let messageQuery = isDev ? query(collection(this.db, COLLS.MESSAGES), limit(200)) : query(collection(this.db, COLLS.MESSAGES), or(where('userId', '==', ownerId), where('recipientGroup', '==', 'all')), limit(50));
+        // Only owners (and the developer) may list other users; for everyone else the rules would refuse the query.
+        if (role === 'owner' || isDev) {
+            coreConfigs.push({ coll: COLLS.USERS, key: 'users', q: query(collection(this.db, COLLS.USERS), where('ownerId', '==', ownerId)) });
+        }
+
+        let messageQuery = isDev ? query(collection(this.db, COLLS.MESSAGES), limit(200)) : query(collection(this.db, COLLS.MESSAGES), or(where('userId', '==', this.currentUid || ownerId), where('recipientGroup', '==', 'all')), limit(50));
         coreConfigs.push({ coll: COLLS.MESSAGES, key: 'messages', q: messageQuery });
 
         // Log-style collections. Their document IDs are "sortable" (inverse timestamp), so ordering

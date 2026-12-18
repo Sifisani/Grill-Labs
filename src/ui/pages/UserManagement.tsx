@@ -80,21 +80,28 @@ export const UserManagement: React.FC = () => {
 
     if (editingUser) {
         db.updateUser(editingUser.id, {
-            email,
             firstName,
             lastName,
             role: selectedRole,
-            permissions: permissions,
-            ...(password ? { passwordHash: password } : {})
+            permissions: permissions
         });
-        setToast({ msg: 'User updated successfully', type: 'success' });
-        setIsModalOpen(false);
+        if (password) {
+            db.setUserPassword(editingUser.id, password).then(() => {
+                setToast({ msg: 'User updated and password changed', type: 'success' });
+                setIsModalOpen(false);
+            }).catch(err => {
+                setToast({ msg: `Password not changed: ${err.message}`, type: 'error' });
+            });
+        } else {
+            setToast({ msg: 'User updated successfully', type: 'success' });
+            setIsModalOpen(false);
+        }
     } else {
         db.createUser({
           email,
           firstName,
           lastName,
-          passwordHash: password,
+          password,
           role: selectedRole,
           permissions: permissions
         }, currentUser.id).then(() => {
@@ -113,9 +120,12 @@ export const UserManagement: React.FC = () => {
           return;
       }
       if (confirm(`Are you sure you want to delete user ${userToDelete.email}?`)) {
-          db.deleteUser(userToDelete.id);
-          setToast({ msg: 'User deleted successfully', type: 'success' });
-          if (isModalOpen) setIsModalOpen(false);
+          db.deleteUser(userToDelete.id).then(() => {
+              setToast({ msg: 'User deleted successfully', type: 'success' });
+              if (isModalOpen) setIsModalOpen(false);
+          }).catch(err => {
+              setToast({ msg: `Failed to delete user: ${err.message}`, type: 'error' });
+          });
       }
   };
 

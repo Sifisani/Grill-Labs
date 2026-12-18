@@ -66,6 +66,7 @@ class DatabaseFacade {
     public async createUser(data: any, ownerId: string) { return this.usersSrc.createUser(data, ownerId); }
     public async updateUser(uid: string, data: Partial<User>) { return this.usersSrc.updateUser(uid, data); }
     public async deleteUser(uid: string) { return this.usersSrc.deleteUser(uid); }
+    public async setUserPassword(uid: string, password: string) { return this.usersSrc.setUserPassword(uid, password); }
     public getCurrentUser(): User | null { return this.core.getCurrentUser(); }
     public getUsers(ownerId?: string): User[] { return this.core.getUsers(ownerId); }
 

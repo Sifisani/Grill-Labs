@@ -1,6 +1,7 @@
 import express from "express";
 import { createServer as createViteServer } from "vite";
 import * as admin from 'firebase-admin';
+import { createUserHandler, manageUserHandler } from './api/_userAdmin.js';
 
 console.log("Server starting...");
 
@@ -55,46 +56,23 @@ async function startServer() {
         res.json({ status: "ok", adminInitialized: !!admin.apps.length });
       });
 
-      // CTO: Secure User Creation Endpoint
+      // Secure user management: every call must carry the caller's Firebase ID token.
       app.post("/api/create-user", async (req, res) => {
-          try {
-              if (!admin.apps.length) {
-                  // Try to re-init if missing
-                  initFirebaseAdmin();
-                  if (!admin.apps.length) {
-                      return res.status(500).json({ error: "Server Error: Firebase Admin not initialized. Check SERVICE_ACCOUNT_JSON." });
-                  }
-              }
-
-              const { email, password, role, ownerId, displayName } = req.body;
-              
-              if (!email || !password || !role || !ownerId) {
-                  return res.status(400).json({ error: "Missing required fields" });
-              }
-
-              // 1. Create the user in Firebase Auth
-              const userRecord = await admin.auth().createUser({
-                  email,
-                  password,
-                  displayName,
-                  emailVerified: true // Auto-verify since owner created it
-              });
-
-              // 2. Set Custom Claims (Role-Based Access Control)
-              await admin.auth().setCustomUserClaims(userRecord.uid, {
-                  role,
-                  ownerId,
-                  businessId: ownerId // Alias for clarity
-              });
-
-              console.log(`[Auth] Created user ${userRecord.uid} with role ${role}`);
-              res.json({ success: true, uid: userRecord.uid });
-
-          } catch (e: any) {
-              console.error("Create User Failed:", e);
-              // Return the actual error message from Firebase
-              res.status(500).json({ error: e.message || "Unknown error during user creation" });
+          if (!admin.apps.length) initFirebaseAdmin();
+          if (!admin.apps.length) {
+              return res.status(500).json({ error: "Server Error: Firebase Admin not initialized. Check SERVICE_ACCOUNT_JSON." });
           }
+          const result = await createUserHandler(admin, req.body, req.headers.authorization);
+          res.status(result.status).json(result.body);
+      });
+
+      app.post("/api/manage-user", async (req, res) => {
+          if (!admin.apps.length) initFirebaseAdmin();
+          if (!admin.apps.length) {
+              return res.status(500).json({ error: "Server Error: Firebase Admin not initialized. Check SERVICE_ACCOUNT_JSON." });
+          }
+          const result = await manageUserHandler(admin, req.body, req.headers.authorization);
+          res.status(result.status).json(result.body);
       });
 
       // Vite middleware for development

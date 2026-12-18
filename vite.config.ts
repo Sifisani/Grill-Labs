@@ -22,6 +22,9 @@ export default defineConfig(({ mode }) => {
       // Vital: This replaces 'process.env.API_KEY' in the code with the actual value from your environment (Vercel/Local)
       'process.env.API_KEY': JSON.stringify(env.API_KEY || env.VITE_API_KEY || env.VITE_GOOGLE_GENAI_API_KEY || '')
     },
+    server: {
+      hmr: false,
+    },
     build: {
       outDir: 'dist',
     },

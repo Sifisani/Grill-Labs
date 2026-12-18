@@ -302,16 +302,63 @@ export class SalesService {
 
 export class UsersService {
     constructor(private core: DatabaseCore) {}
+
+    /** Online: user accounts are created/changed by the secure server API, never by the browser. */
+    private get usesServerApi(): boolean {
+        return !!(this.core.useCloud && this.core.auth?.currentUser);
+    }
+
+    private async callUserApi(path: string, body: Record<string, any>): Promise<any> {
+        const current = this.core.auth?.currentUser;
+        if (!current) throw new Error('You must be signed in online to manage users.');
+        const token = await current.getIdToken();
+        const res = await fetch(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify(body)
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
+        return json;
+    }
     
     async createUser(data: Partial<User>, ownerId: string): Promise<void> {
-        await this.core.write(COLLS.USERS, { ...data, ownerId });
+        const password = data.password || data.passwordHash || '';
+        if (this.usesServerApi) {
+            await this.callUserApi('/api/create-user', {
+                email: data.email,
+                password,
+                role: data.role,
+                firstName: data.firstName,
+                lastName: data.lastName,
+                permissions: data.permissions,
+                butcheryId: data.butcheryId
+            });
+            return; // the new profile arrives through the live user list
+        }
+        // Local/offline mode only (no cloud login exists in this mode)
+        const { passwordHash, ...rest } = data;
+        await this.core.write(COLLS.USERS, { ...rest, password, ownerId });
     }
     
     async updateUser(uid: string, data: Partial<User>): Promise<void> {
-        await this.core.update(COLLS.USERS, uid, data);
+        const { password, passwordHash, ...safe } = data;
+        await this.core.update(COLLS.USERS, uid, safe);
+    }
+
+    async setUserPassword(uid: string, password: string): Promise<void> {
+        if (this.usesServerApi) {
+            await this.callUserApi('/api/manage-user', { action: 'setPassword', uid, password });
+            return;
+        }
+        await this.core.update(COLLS.USERS, uid, { password });
     }
     
     async deleteUser(uid: string): Promise<void> {
+        if (this.usesServerApi) {
+            await this.callUserApi('/api/manage-user', { action: 'delete', uid });
+            return; // the live user list removes them
+        }
         await this.core.delete(COLLS.USERS, uid);
     }
 }
