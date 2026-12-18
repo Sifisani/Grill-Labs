@@ -1,0 +1,249 @@
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isDeveloper() {
+      return isAuthenticated() && getUserData().role == 'developer';
+    }
+
+    function isTenantOwner(ownerId) {
+      return isAuthenticated() && request.auth.uid == ownerId;
+    }
+
+    function isTenantStaff(ownerId) {
+      return isAuthenticated() && getUserData().ownerId == ownerId;
+    }
+
+    function canReadTenantData(ownerId) {
+      return isTenantOwner(ownerId) || isTenantStaff(ownerId) || isDeveloper();
+    }
+
+    // The admin account must have a VERIFIED email to be treated as the admin.
+    function isAdminEmail() {
+      return request.auth.token.email == "sifisani@gmail.com" && request.auth.token.email_verified == true;
+    }
+
+    // Owner, developer, or staff who were given this permission by the owner.
+    function hasPerm(ownerId, perm) {
+      return isTenantOwner(ownerId) || isDeveloper() ||
+             (isTenantStaff(ownerId) && (perm in getUserData().get('permissions', [])));
+    }
+
+    // Owner, developer, or a user whose role is manager.
+    function isManagerOrAbove(ownerId) {
+      return isTenantOwner(ownerId) || isDeveloper() ||
+             (isTenantStaff(ownerId) && getUserData().role == 'manager');
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['id', 'email', 'role']) &&
+             data.id is string && data.id.size() > 0 && data.id.size() < 100 &&
+             data.email is string && data.email.size() > 0 && data.email.size() < 100 &&
+             data.role in ['owner', 'manager', 'staff', 'cashier', 'developer'] &&
+             (!('firstName' in data) || (data.firstName is string && data.firstName.size() <= 50)) &&
+             (!('lastName' in data) || (data.lastName is string && data.lastName.size() <= 50)) &&
+             (!('ownerId' in data) || (data.ownerId is string && data.ownerId.size() <= 100)) &&
+             (!('businessId' in data) || (data.businessId is string && data.businessId.size() <= 100)) &&
+             (!('butcheryId' in data) || (data.butcheryId is string && data.butcheryId.size() <= 100));
+    }
+
+    function isValidBusiness(data) {
+      return data.keys().hasAll(['id', 'name', 'ownerId']) &&
+             data.id is string && data.id.size() > 0 && data.id.size() < 100 &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() < 100;
+    }
+
+    function isValidButchery(data) {
+      return data.keys().hasAll(['id', 'name', 'businessId', 'ownerId']) &&
+             data.id is string && data.id.size() > 0 && data.id.size() < 100 &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.businessId is string && data.businessId.size() > 0 && data.businessId.size() < 100 &&
+             data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() < 100;
+    }
+
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll(['id', 'butcheryId', 'name', 'currentStock', 'sellingPrice']) &&
+             data.id is string && data.id.size() > 0 && data.id.size() < 100 &&
+             data.butcheryId is string && data.butcheryId.size() > 0 && data.butcheryId.size() < 100 &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.currentStock is number &&
+             data.sellingPrice is number && data.sellingPrice >= 0 &&
+             (!('category' in data) || (data.category is string && data.category.size() <= 60)) &&
+             (!('minStock' in data) || data.minStock is number) &&
+             (!('maxStock' in data) || data.maxStock is number) &&
+             (!('costPrice' in data) || (data.costPrice is number && data.costPrice >= 0)) &&
+             (!('unit' in data) || data.unit in ['kg', 'unit', 'pack']) &&
+             (!('supplier' in data) || (data.supplier is string && data.supplier.size() <= 200)) &&
+             (!('ownerId' in data) || (data.ownerId is string && data.ownerId.size() <= 100)) &&
+             (!('masterItemId' in data) || (data.masterItemId is string && data.masterItemId.size() <= 100));
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isAuthenticated() && (
+        request.auth.uid == userId || 
+        isTenantOwner(resource.data.ownerId) ||
+        isDeveloper()
+      );
+      
+      // CRITICAL: Prevent privilege escalation and tenant hopping.
+      // Staff accounts are created ONLY by the secure server (api/create-user), which bypasses these rules.
+      allow create: if isAuthenticated() && 
+                    isValidUser(request.resource.data) &&
+                    request.resource.data.id == userId &&
+                    request.auth.uid == userId &&
+                    (
+                      // 1. An owner creating their own profile during signup
+                      (request.resource.data.role == 'owner' && request.resource.data.ownerId == request.auth.uid) ||
+                      // 2. The admin creating their own developer profile (verified email only)
+                      (request.resource.data.role == 'developer' && isAdminEmail()) ||
+                      // 3. Staff restoring their own profile from the claims the server gave them
+                      (request.resource.data.role in ['staff', 'manager', 'cashier'] &&
+                       request.auth.token.role == request.resource.data.role &&
+                       request.auth.token.ownerId == request.resource.data.ownerId)
+                    );
+
+      // CRITICAL: Nobody can promote themselves, change their own permissions, or move to another business.
+      allow update: if isAuthenticated() && 
+                    isValidUser(request.resource.data) &&
+                    // ownerId can NEVER be changed
+                    request.resource.data.ownerId == resource.data.ownerId &&
+                    (
+                      // 1. Developer
+                      isDeveloper() ||
+                      // 2. The admin email (verified) can always become a developer
+                      (request.auth.uid == userId && request.resource.data.role == 'developer' && isAdminEmail()) ||
+                      // 3. Anyone updating their own profile: harmless fields only (no role, no permissions)
+                      (request.auth.uid == userId &&
+                       request.resource.data.role == resource.data.role &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['firstName', 'lastName', 'name', 'phoneNumber', 'fcmToken'])) ||
+                      // 4. An owner editing their own profile (role must stay the same)
+                      (request.auth.uid == resource.data.ownerId && userId == request.auth.uid &&
+                       request.resource.data.role == resource.data.role) ||
+                      // 5. An owner editing their staff - may only choose staff-level roles, never developer or owner
+                      (request.auth.uid == resource.data.ownerId && userId != request.auth.uid &&
+                       request.resource.data.role in ['staff', 'manager', 'cashier'])
+                    );
+                    
+      allow delete: if isDeveloper();
+    }
+
+    match /master_catalog/{itemId} {
+      allow read: if isAuthenticated();
+      allow write: if isDeveloper(); // Only developers should modify the master catalog
+    }
+
+    match /businesses/{businessId} {
+      allow read: if canReadTenantData(resource.data.ownerId);
+      allow create: if isAuthenticated() && 
+                    isValidBusiness(request.resource.data) && 
+                    request.resource.data.ownerId == request.auth.uid;
+      allow update: if isTenantOwner(resource.data.ownerId) && 
+                    isValidBusiness(request.resource.data) &&
+                    request.resource.data.ownerId == resource.data.ownerId; // ownerId is immutable
+      allow delete: if isTenantOwner(resource.data.ownerId) || isDeveloper();
+    }
+
+    match /butcheries/{butcheryId} {
+      allow read: if canReadTenantData(resource.data.ownerId);
+      allow create: if isTenantOwner(request.resource.data.ownerId) && 
+                    isValidButchery(request.resource.data);
+      allow update: if isTenantOwner(resource.data.ownerId) && 
+                    isValidButchery(request.resource.data) &&
+                    request.resource.data.ownerId == resource.data.ownerId;
+      allow delete: if isTenantOwner(resource.data.ownerId) || isDeveloper();
+    }
+
+    match /inventory/{itemId} {
+      allow read: if canReadTenantData(resource.data.ownerId);
+      allow create: if hasPerm(request.resource.data.ownerId, 'inventory_manage') && 
+                    isValidInventoryItem(request.resource.data);
+      allow update: if isValidInventoryItem(request.resource.data) &&
+                    request.resource.data.ownerId == resource.data.ownerId &&
+                    (
+                      // Full edits (prices, names, ...) need the inventory permission
+                      hasPerm(resource.data.ownerId, 'inventory_manage') ||
+                      // Everyone else on the team (e.g. a cashier making a sale) may change ONLY the stock level
+                      (canReadTenantData(resource.data.ownerId) &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentStock']))
+                    );
+      allow delete: if hasPerm(resource.data.ownerId, 'inventory_manage');
+    }
+
+    match /sales/{saleId} {
+      allow read: if canReadTenantData(resource.data.ownerId);
+      allow create: if hasPerm(request.resource.data.ownerId, 'pos_access') &&
+                    request.resource.data.keys().hasAll(['id', 'butcheryId', 'items', 'totalAmount', 'timestamp', 'status']) &&
+                    request.resource.data.status == 'completed' &&
+                    request.resource.data.totalAmount is number &&
+                    request.resource.data.totalAmount >= 0 &&
+                    request.resource.data.items is list;
+      // A sale can only ever be changed by voiding it, once, by an owner or manager.
+      allow update: if isManagerOrAbove(resource.data.ownerId) &&
+                    resource.data.get('status', 'completed') != 'voided' &&
+                    request.resource.data.status == 'voided' &&
+                    request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'voidReason', 'voidDetails']);
+      allow delete: if isTenantOwner(resource.data.ownerId) || isDeveloper();
+    }
+
+    match /activity/{activityId} {
+      allow read: if canReadTenantData(resource.data.ownerId);
+      allow create: if canReadTenantData(request.resource.data.ownerId) &&
+                    request.resource.data.keys().hasAll(['id', 'butcheryId', 'message', 'timestamp']);
+      allow update, delete: if isDeveloper(); // Logs should be immutable
+    }
+
+    match /inventory_logs/{logId} {
+       allow read: if canReadTenantData(resource.data.ownerId);
+       allow create: if canReadTenantData(request.resource.data.ownerId) &&
+                     request.resource.data.keys().hasAll(['id', 'inventoryItemId', 'changeAmount', 'timestamp']);
+       allow update, delete: if isDeveloper(); // Logs should be immutable
+    }
+    
+    match /wastage_logs/{logId} {
+       allow read: if canReadTenantData(resource.data.ownerId);
+       allow create: if canReadTenantData(request.resource.data.ownerId) &&
+                     request.resource.data.keys().hasAll(['id', 'butcheryId', 'inventoryItemId', 'quantity', 'reason', 'timestamp']);
+       allow update, delete: if isDeveloper(); // Logs should be immutable
+    }
+
+    match /messages/{messageId} {
+      allow read: if isAuthenticated() && (
+        resource.data.userId == request.auth.uid || 
+        resource.data.recipientGroup == 'all' ||
+        isDeveloper()
+      );
+      // Users may write messages to support as themselves. Only the developer can reply to others or broadcast.
+      allow create: if isAuthenticated() && 
+                    request.resource.data.keys().hasAll(['id', 'content', 'timestamp']) &&
+                    (
+                      isDeveloper() ||
+                      (request.resource.data.get('userId', '') == request.auth.uid &&
+                       !('recipientGroup' in request.resource.data) &&
+                       request.resource.data.get('sender', 'user') != 'admin')
+                    );
+      allow update, delete: if isDeveloper();
+    }
+  }
+}

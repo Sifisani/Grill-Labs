@@ -1,7 +1,7 @@
 import express from "express";
-import { createServer as createViteServer } from "vite";
-import * as admin from 'firebase-admin';
-import { createUserHandler, manageUserHandler } from './api/_userAdmin.js';
+import path from "path";
+import admin from 'firebase-admin';
+import { createUserHandler, manageUserHandler } from './api/_userAdmin.ts';
 
 console.log("Server starting...");
 
@@ -47,7 +47,7 @@ async function startServer() {
       initFirebaseAdmin();
 
       const app = express();
-      const PORT = 3000;
+      const PORT = Number(process.env.PORT) || 3000;
 
       app.use(express.json());
 
@@ -75,15 +75,22 @@ async function startServer() {
           res.status(result.status).json(result.body);
       });
 
-      // Vite middleware for development
+      // Vite middleware for development; static dist serving in production
       if (process.env.NODE_ENV !== "production") {
         console.log("Setting up Vite middleware...");
+        const { createServer: createViteServer } = await import("vite");
         const vite = await createViteServer({
           server: { middlewareMode: true },
           appType: "spa",
         });
         app.use(vite.middlewares);
         console.log("Vite middleware setup complete.");
+      } else {
+        const distDir = path.resolve(process.cwd(), "dist");
+        app.use(express.static(distDir));
+        app.use((_req, res) => {
+          res.sendFile(path.join(distDir, "index.html"));
+        });
       }
 
       app.listen(PORT, "0.0.0.0", () => {

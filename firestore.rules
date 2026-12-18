@@ -1,4 +1,3 @@
-
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -29,6 +28,23 @@ service cloud.firestore {
 
     function canReadTenantData(ownerId) {
       return isTenantOwner(ownerId) || isTenantStaff(ownerId) || isDeveloper();
+    }
+
+    // The admin account must have a VERIFIED email to be treated as the admin.
+    function isAdminEmail() {
+      return request.auth.token.email == "sifisani@gmail.com" && request.auth.token.email_verified == true;
+    }
+
+    // Owner, developer, or staff who were given this permission by the owner.
+    function hasPerm(ownerId, perm) {
+      return isTenantOwner(ownerId) || isDeveloper() ||
+             (isTenantStaff(ownerId) && (perm in getUserData().get('permissions', [])));
+    }
+
+    // Owner, developer, or a user whose role is manager.
+    function isManagerOrAbove(ownerId) {
+      return isTenantOwner(ownerId) || isDeveloper() ||
+             (isTenantStaff(ownerId) && getUserData().role == 'manager');
     }
 
     // ===============================================================
@@ -91,33 +107,42 @@ service cloud.firestore {
       );
       
       // CRITICAL: Prevent privilege escalation and tenant hopping.
+      // Staff accounts are created ONLY by the secure server (api/create-user), which bypasses these rules.
       allow create: if isAuthenticated() && 
                     isValidUser(request.resource.data) &&
+                    request.resource.data.id == userId &&
+                    request.auth.uid == userId &&
                     (
                       // 1. An owner creating their own profile during signup
-                      (request.auth.uid == userId && request.resource.data.role == 'owner' && request.resource.data.ownerId == request.auth.uid) ||
-                      // 2. A developer creating their own profile
-                      (request.auth.uid == userId && request.resource.data.role == 'developer' && request.auth.token.email == "sifisani@gmail.com") ||
-                      // 3. An owner creating a profile for their staff (ownerId must match the creator's uid)
-                      (request.auth.uid == request.resource.data.ownerId && request.resource.data.role in ['staff', 'manager', 'cashier']) ||
-                      // 4. A user healing their own profile using custom claims
-                      (request.auth.uid == userId && request.auth.token.role == request.resource.data.role && request.auth.token.ownerId == request.resource.data.ownerId)
+                      (request.resource.data.role == 'owner' && request.resource.data.ownerId == request.auth.uid) ||
+                      // 2. The admin creating their own developer profile (verified email only)
+                      (request.resource.data.role == 'developer' && isAdminEmail()) ||
+                      // 3. Staff restoring their own profile from the claims the server gave them
+                      (request.resource.data.role in ['staff', 'manager', 'cashier'] &&
+                       request.auth.token.role == request.resource.data.role &&
+                       request.auth.token.ownerId == request.resource.data.ownerId)
                     );
 
-      // CRITICAL: Prevent users from changing their own role or ownerId after creation
+      // CRITICAL: Nobody can promote themselves, change their own permissions, or move to another business.
       allow update: if isAuthenticated() && 
                     isValidUser(request.resource.data) &&
                     // ownerId can NEVER be changed
                     request.resource.data.ownerId == resource.data.ownerId &&
                     (
-                      // 1. User updating their own profile (cannot change role)
-                      (request.auth.uid == userId && request.resource.data.role == resource.data.role) ||
-                      // 1b. The admin email can always become a developer
-                      (request.auth.uid == userId && request.resource.data.role == 'developer' && request.auth.token.email == "sifisani@gmail.com") ||
-                      // 2. Owner updating their staff's profile
-                      (request.auth.uid == resource.data.ownerId) ||
-                      // 3. Developer
-                      isDeveloper()
+                      // 1. Developer
+                      isDeveloper() ||
+                      // 2. The admin email (verified) can always become a developer
+                      (request.auth.uid == userId && request.resource.data.role == 'developer' && isAdminEmail()) ||
+                      // 3. Anyone updating their own profile: harmless fields only (no role, no permissions)
+                      (request.auth.uid == userId &&
+                       request.resource.data.role == resource.data.role &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['firstName', 'lastName', 'name', 'phoneNumber', 'fcmToken'])) ||
+                      // 4. An owner editing their own profile (role must stay the same)
+                      (request.auth.uid == resource.data.ownerId && userId == request.auth.uid &&
+                       request.resource.data.role == resource.data.role) ||
+                      // 5. An owner editing their staff - may only choose staff-level roles, never developer or owner
+                      (request.auth.uid == resource.data.ownerId && userId != request.auth.uid &&
+                       request.resource.data.role in ['staff', 'manager', 'cashier'])
                     );
                     
       allow delete: if isDeveloper();
@@ -151,20 +176,33 @@ service cloud.firestore {
 
     match /inventory/{itemId} {
       allow read: if canReadTenantData(resource.data.ownerId);
-      allow create: if canReadTenantData(request.resource.data.ownerId) && 
+      allow create: if hasPerm(request.resource.data.ownerId, 'inventory_manage') && 
                     isValidInventoryItem(request.resource.data);
-      allow update: if canReadTenantData(resource.data.ownerId) && 
-                    isValidInventoryItem(request.resource.data) &&
-                    request.resource.data.ownerId == resource.data.ownerId;
-      allow delete: if canReadTenantData(resource.data.ownerId);
+      allow update: if isValidInventoryItem(request.resource.data) &&
+                    request.resource.data.ownerId == resource.data.ownerId &&
+                    (
+                      // Full edits (prices, names, ...) need the inventory permission
+                      hasPerm(resource.data.ownerId, 'inventory_manage') ||
+                      // Everyone else on the team (e.g. a cashier making a sale) may change ONLY the stock level
+                      (canReadTenantData(resource.data.ownerId) &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentStock']))
+                    );
+      allow delete: if hasPerm(resource.data.ownerId, 'inventory_manage');
     }
 
     match /sales/{saleId} {
       allow read: if canReadTenantData(resource.data.ownerId);
-      allow create: if canReadTenantData(request.resource.data.ownerId) &&
-                    request.resource.data.keys().hasAll(['id', 'butcheryId', 'items', 'totalAmount', 'timestamp', 'status']);
-      allow update: if canReadTenantData(resource.data.ownerId) &&
-                    request.resource.data.ownerId == resource.data.ownerId;
+      allow create: if hasPerm(request.resource.data.ownerId, 'pos_access') &&
+                    request.resource.data.keys().hasAll(['id', 'butcheryId', 'items', 'totalAmount', 'timestamp', 'status']) &&
+                    request.resource.data.status == 'completed' &&
+                    request.resource.data.totalAmount is number &&
+                    request.resource.data.totalAmount >= 0 &&
+                    request.resource.data.items is list;
+      // A sale can only ever be changed by voiding it, once, by an owner or manager.
+      allow update: if isManagerOrAbove(resource.data.ownerId) &&
+                    resource.data.get('status', 'completed') != 'voided' &&
+                    request.resource.data.status == 'voided' &&
+                    request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'voidReason', 'voidDetails']);
       allow delete: if isTenantOwner(resource.data.ownerId) || isDeveloper();
     }
 
@@ -195,9 +233,15 @@ service cloud.firestore {
         resource.data.recipientGroup == 'all' ||
         isDeveloper()
       );
+      // Users may write messages to support as themselves. Only the developer can reply to others or broadcast.
       allow create: if isAuthenticated() && 
-                    request.resource.data.keys().hasAll(['id', 'userId', 'content', 'timestamp']) &&
-                    request.resource.data.userId == request.auth.uid;
+                    request.resource.data.keys().hasAll(['id', 'content', 'timestamp']) &&
+                    (
+                      isDeveloper() ||
+                      (request.resource.data.get('userId', '') == request.auth.uid &&
+                       !('recipientGroup' in request.resource.data) &&
+                       request.resource.data.get('sender', 'user') != 'admin')
+                    );
       allow update, delete: if isDeveloper();
     }
   }
