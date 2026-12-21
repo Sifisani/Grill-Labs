@@ -6,6 +6,10 @@
  * Passwords are only ever sent to Firebase Auth - they are never written to the database.
  */
 
+import { initializeApp, getApps, cert } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
+
 export const ADMIN_EMAIL = 'sifisani@gmail.com';
 export const MANAGEABLE_ROLES = ['manager', 'staff', 'cashier'];
 export const ALLOWED_PERMISSIONS = [
@@ -16,24 +20,42 @@ export interface ApiResult { status: number; body: Record<string, any>; }
 
 const fail = (status: number, error: string): ApiResult => ({ status, body: { error } });
 
-/** Loads the Firebase Admin SDK the same way in every environment. */
-export function initAdmin(admin: any): boolean {
+/** Short, safe label for an error (never the full message), so problems can be diagnosed from the screen. */
+const errCode = (e: any): string => String(e?.code ?? e?.name ?? 'unknown').slice(0, 60);
+
+/** Handlers never throw: any unexpected crash becomes a readable JSON error instead of a bare 500. */
+async function guard(fn: () => Promise<ApiResult>): Promise<ApiResult> {
     try {
-        if (!admin.apps.length) {
+        return await fn();
+    } catch (e) {
+        console.error('Unexpected error in user API:', e);
+        return fail(500, `Unexpected server error (${errCode(e)}).`);
+    }
+}
+
+/**
+ * Starts the Firebase Admin SDK (once) and returns the two services the handlers need,
+ * or null if it could not start. Uses the modular imports, which work in ESM on Vercel
+ * (the old `import * as admin` form gives `admin.apps === undefined` there and crashes).
+ */
+export function initAdmin(): { auth: () => any; firestore: () => any } | null {
+    try {
+        if (!getApps().length) {
             let serviceAccount = process.env.SERVICE_ACCOUNT_JSON;
             if (serviceAccount) {
                 serviceAccount = serviceAccount.trim();
                 if (serviceAccount.startsWith("'") && serviceAccount.endsWith("'")) serviceAccount = serviceAccount.slice(1, -1);
                 if (serviceAccount.startsWith('"') && serviceAccount.endsWith('"')) serviceAccount = serviceAccount.slice(1, -1);
-                admin.initializeApp({ credential: admin.credential.cert(JSON.parse(serviceAccount)) });
+                initializeApp({ credential: cert(JSON.parse(serviceAccount)) });
             } else {
-                admin.initializeApp();
+                initializeApp();
             }
         }
     } catch (e) {
         console.error('Firebase Admin init failed:', e);
     }
-    return admin.apps.length > 0;
+    if (!getApps().length) return null;
+    return { auth: () => getAuth(), firestore: () => getFirestore() };
 }
 
 interface Caller { uid: string; role: string; tenantOwnerId: string; businessId: string; }
@@ -50,15 +72,28 @@ async function authenticate(admin: any, authHeader: string | undefined, bodyOwne
         return fail(401, 'Your session has expired. Please sign in again.');
     }
 
-    const snap = await admin.firestore().collection('users').doc(decoded.uid).get();
+    let snap: any;
+    try {
+        snap = await admin.firestore().collection('users').doc(decoded.uid).get();
+    } catch (e) {
+        console.error('Could not read caller profile:', e);
+        return fail(500, `Could not read your profile from the database (${errCode(e)}).`);
+    }
     if (!snap.exists) return fail(403, 'Your account profile was not found.');
     const profile = snap.data() || {};
 
-    if (profile.role === 'owner' && (profile.ownerId || decoded.uid) === decoded.uid) {
+    const ownsOwnBusiness = (profile.ownerId || decoded.uid) === decoded.uid;
+
+    if (profile.role === 'owner' && ownsOwnBusiness) {
         return { uid: decoded.uid, role: 'owner', tenantOwnerId: decoded.uid, businessId: profile.businessId || '' };
     }
 
     if (profile.role === 'developer') {
+        // The developer account usually owns its own business too: no ownerId (or its own id) means "my business".
+        if (ownsOwnBusiness && (!bodyOwnerId || bodyOwnerId === decoded.uid)) {
+            return { uid: decoded.uid, role: 'developer', tenantOwnerId: decoded.uid, businessId: profile.businessId || '' };
+        }
+        // Otherwise the developer is acting on another business and must name its owner.
         if (!bodyOwnerId || typeof bodyOwnerId !== 'string') return fail(400, 'ownerId is required.');
         const ownerSnap = await admin.firestore().collection('users').doc(bodyOwnerId).get();
         const ownerProfile = ownerSnap.exists ? ownerSnap.data() : null;
@@ -102,7 +137,11 @@ export function validateNewUser(body: any):
 }
 
 /** POST /api/create-user */
-export async function createUserHandler(admin: any, body: any, authHeader: string | undefined): Promise<ApiResult> {
+export function createUserHandler(admin: any, body: any, authHeader: string | undefined): Promise<ApiResult> {
+    return guard(() => createUserInner(admin, body, authHeader));
+}
+
+async function createUserInner(admin: any, body: any, authHeader: string | undefined): Promise<ApiResult> {
     const caller = await authenticate(admin, authHeader, body?.ownerId);
     if (isResult(caller)) return caller;
 
@@ -119,7 +158,7 @@ export async function createUserHandler(admin: any, body: any, authHeader: strin
         if (e?.code === 'auth/email-already-exists') return fail(409, 'A user with this email address already exists.');
         if (e?.code === 'auth/invalid-password' || e?.code === 'auth/invalid-email') return fail(400, 'Invalid email or password.');
         console.error('createUser failed:', e);
-        return fail(500, 'Could not create the user. Please try again.');
+        return fail(500, `Could not create the login account (${errCode(e)}).`);
     }
 
     try {
@@ -139,17 +178,21 @@ export async function createUserHandler(admin: any, body: any, authHeader: strin
         };
         if (u.butcheryId) profile.butcheryId = u.butcheryId;
         await admin.firestore().collection('users').doc(uid).set(profile);
-    } catch (e) {
+    } catch (e: any) {
         console.error('Profile creation failed, rolling back login account:', e);
         try { await admin.auth().deleteUser(uid); } catch { /* best effort */ }
-        return fail(500, 'Could not create the user. Please try again.');
+        return fail(500, `Could not save the user profile (${errCode(e)}).`);
     }
 
     return { status: 200, body: { success: true, uid } };
 }
 
 /** POST /api/manage-user   { action: 'delete' | 'setPassword', uid, password? } */
-export async function manageUserHandler(admin: any, body: any, authHeader: string | undefined): Promise<ApiResult> {
+export function manageUserHandler(admin: any, body: any, authHeader: string | undefined): Promise<ApiResult> {
+    return guard(() => manageUserInner(admin, body, authHeader));
+}
+
+async function manageUserInner(admin: any, body: any, authHeader: string | undefined): Promise<ApiResult> {
     const caller = await authenticate(admin, authHeader, body?.ownerId);
     if (isResult(caller)) return caller;
 
@@ -168,7 +211,7 @@ export async function manageUserHandler(admin: any, body: any, authHeader: strin
 
     if (action === 'delete') {
         try { await admin.auth().deleteUser(uid); }
-        catch (e: any) { if (e?.code !== 'auth/user-not-found') { console.error('deleteUser failed:', e); return fail(500, 'Could not delete the user.'); } }
+        catch (e: any) { if (e?.code !== 'auth/user-not-found') { console.error('deleteUser failed:', e); return fail(500, `Could not delete the user (${errCode(e)}).`); } }
         await ref.delete();
         return { status: 200, body: { success: true } };
     }
@@ -181,7 +224,7 @@ export async function manageUserHandler(admin: any, body: any, authHeader: strin
     } catch (e: any) {
         if (e?.code === 'auth/user-not-found') return fail(409, 'This user has no login account. Delete them and add them again.');
         console.error('updateUser failed:', e);
-        return fail(500, 'Could not change the password.');
+        return fail(500, `Could not change the password (${errCode(e)}).`);
     }
     return { status: 200, body: { success: true } };
 }

@@ -1,7 +1,7 @@
 import express from "express";
 import path from "path";
 import admin from 'firebase-admin';
-import { createUserHandler, manageUserHandler } from './api/_userAdmin.ts';
+import { initAdmin, createUserHandler, manageUserHandler } from './api/_userAdmin.ts';
 
 console.log("Server starting...");
 
@@ -58,20 +58,20 @@ async function startServer() {
 
       // Secure user management: every call must carry the caller's Firebase ID token.
       app.post("/api/create-user", async (req, res) => {
-          if (!admin.apps.length) initFirebaseAdmin();
-          if (!admin.apps.length) {
+          const adminServices = initAdmin();
+          if (!adminServices) {
               return res.status(500).json({ error: "Server Error: Firebase Admin not initialized. Check SERVICE_ACCOUNT_JSON." });
           }
-          const result = await createUserHandler(admin, req.body, req.headers.authorization);
+          const result = await createUserHandler(adminServices, req.body, req.headers.authorization);
           res.status(result.status).json(result.body);
       });
 
       app.post("/api/manage-user", async (req, res) => {
-          if (!admin.apps.length) initFirebaseAdmin();
-          if (!admin.apps.length) {
+          const adminServices = initAdmin();
+          if (!adminServices) {
               return res.status(500).json({ error: "Server Error: Firebase Admin not initialized. Check SERVICE_ACCOUNT_JSON." });
           }
-          const result = await manageUserHandler(admin, req.body, req.headers.authorization);
+          const result = await manageUserHandler(adminServices, req.body, req.headers.authorization);
           res.status(result.status).json(result.body);
       });
 

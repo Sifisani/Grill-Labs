@@ -317,8 +317,13 @@ export class UsersService {
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
             body: JSON.stringify(body)
         });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
+        const json = await res.json().catch(() => null);
+        if (!json || typeof json !== 'object') {
+            // e.g. the host returned a web page instead of the API (route not deployed) or crashed
+            throw new Error(`The user service is not available on this server (HTTP ${res.status}).`);
+        }
+        if (!res.ok) throw new Error(json.error || `The user service failed (HTTP ${res.status}).`);
+        if (json.success !== true) throw new Error('The user service returned an unexpected response.');
         return json;
     }
     
