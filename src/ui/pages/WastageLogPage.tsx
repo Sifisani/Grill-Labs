@@ -24,13 +24,14 @@ export const WastageLogPage = ({ selectedButcheryId }: { selectedButcheryId: str
     }, [selectedButcheryId]);
 
     const filteredLogs = logs.filter(log => {
-        const matchesSearch = log.itemName.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                              log.notes?.toLowerCase().includes(searchTerm.toLowerCase());
+        const term = searchTerm.toLowerCase();
+        const matchesSearch = (log.itemName || '').toLowerCase().includes(term) || 
+                              (log.notes || '').toLowerCase().includes(term);
         const matchesReason = filterReason === 'all' || log.reason === filterReason;
         return matchesSearch && matchesReason;
     });
 
-    const totalLoss = filteredLogs.reduce((acc, log) => acc + log.costLoss, 0);
+    const totalLoss = filteredLogs.reduce((acc, log) => acc + (Number(log.costLoss) || 0), 0);
 
     return (
         <div className="space-y-6">
@@ -92,7 +93,7 @@ export const WastageLogPage = ({ selectedButcheryId }: { selectedButcheryId: str
                                     {new Date(log.timestamp).toLocaleDateString()}
                                     <span className="block text-xs text-slate-400">{new Date(log.timestamp).toLocaleTimeString()}</span>
                                 </td>
-                                <td className="px-6 py-4 font-medium text-slate-900">{log.itemName}</td>
+                                <td className="px-6 py-4 font-medium text-slate-900">{log.itemName || '(unnamed item)'}</td>
                                 <td className="px-6 py-4 text-sm text-slate-600">{log.quantity}</td>
                                 <td className="px-6 py-4">
                                     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium capitalize
@@ -103,10 +104,10 @@ export const WastageLogPage = ({ selectedButcheryId }: { selectedButcheryId: str
                                     </span>
                                 </td>
                                 <td className="px-6 py-4 text-right font-medium text-red-600">
-                                    R{log.costLoss.toFixed(2)}
+                                    R{(Number(log.costLoss) || 0).toFixed(2)}
                                 </td>
                                 <td className="px-6 py-4 text-sm text-slate-500">
-                                    {log.reportedBy}
+                                    {log.reportedBy || '-'}
                                 </td>
                             </tr>
                         ))}

@@ -464,7 +464,9 @@ export class WastageService {
             ...data,
             id: logId,
             quantity: qty,
+            itemName: invItem.name,
             costLoss: round2(qty * (Number(invItem.costPrice) || 0)),
+            reportedBy: `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || user.email || 'Unknown',
             timestamp,
             ownerId: user.ownerId
         };
