@@ -225,11 +225,18 @@ export class DatabaseCore {
         // by document ID returns the newest first. Equality filter + orderBy(documentId()) needs no
         // composite index.
         const logConfigs = [
-            { coll: COLLS.SALES, key: 'sales', max: 1000 },
             { coll: COLLS.ACTIVITY, key: 'activity', max: 300 },
             { coll: COLLS.INVENTORY_LOGS, key: 'inventoryLogs', max: 300 },
             { coll: COLLS.WASTAGE_LOGS, key: 'wastageLogs', max: 300 },
         ];
+        // Sales: everything from the last 35 days (covers month-to-date and "last 30 days"), not "the latest N".
+        // Sale IDs are 9999999999999 - timestamp, so "newer than X" means "ID smaller than X's ID".
+        const salesWindowStart = Date.now() - 35 * 24 * 60 * 60 * 1000;
+        const salesIdBound = `sale-${9999999999999 - salesWindowStart}-~`;
+        coreConfigs.push({
+            coll: COLLS.SALES, key: 'sales',
+            q: query(collection(this.db!, COLLS.SALES), where('ownerId', '==', ownerId), where(documentId(), '<=', salesIdBound), orderBy(documentId()), limit(5000))
+        });
         logConfigs.forEach(({ coll, key, max }) => {
             coreConfigs.push({
                 coll, key,
@@ -268,18 +275,32 @@ export class DatabaseCore {
             for (const op of ops) {
                 const ref = doc(this.db, op.coll, op.id);
                 if (op.kind === 'set') batch.set(ref, { ...clean(op.data), id: op.id });
-                else if (op.kind === 'update') batch.update(ref, clean(op.data));
+                else if (op.kind === 'update') {
+                    const payload: Record<string, any> = clean(op.data);
+                    (op.increments || []).forEach(i => { payload[i.field] = increment(i.by); });
+                    batch.update(ref, payload);
+                }
                 else batch.update(ref, { [op.field]: increment(op.by) });
             }
             const commit = batch.commit();
             commit.catch(e => console.error('Batch commit failed:', e));
-            await Promise.race([commit, new Promise<void>(resolve => setTimeout(resolve, 6000))]);
+            try {
+                await Promise.race([commit, new Promise<void>(resolve => setTimeout(resolve, 6000))]);
+            } catch (e: any) {
+                if (this.isTransient(e)) { console.warn('Batch commit hit a network problem; the device keeps it pending.', e); return; }
+                throw new Error(this.friendlyError(e));
+            }
             return;
         }
 
         for (const op of ops) {
             if (op.kind === 'set') await this.write(op.coll, { ...op.data, id: op.id });
-            else if (op.kind === 'update') await this.update(op.coll, op.id, op.data);
+            else if (op.kind === 'update') {
+                const payload: Record<string, any> = { ...op.data };
+                const cur = this.cache[this.cacheKeyFor(op.coll)]?.find((i: any) => i.id === op.id);
+                (op.increments || []).forEach(i => { payload[i.field] = round4((Number(cur?.[i.field]) || 0) + i.by); });
+                await this.update(op.coll, op.id, payload);
+            }
             else {
                 const cur = this.cache[this.cacheKeyFor(op.coll)]?.find((i: any) => i.id === op.id);
                 if (cur) await this.update(op.coll, op.id, { [op.field]: round4((Number(cur[op.field]) || 0) + op.by) });
@@ -290,12 +311,8 @@ export class DatabaseCore {
     public async delete(coll: string, id: string, cacheKey: string = this.cacheKeyFor(coll)) {
         await this.ensureReady();
         if (this.db && this.isCloudActive) {
-            try {
-                await deleteDoc(doc(this.db, coll, id));
-            } catch (e) {
-                console.warn(`Cloud Delete Failed [${coll}/${id}], queuing for sync:`, e);
-                this.addToSyncQueue({ type: 'DELETE', coll, docId: id });
-            }
+            const outcome = await this.cloudWrite(`${coll}/${id}`, () => deleteDoc(doc(this.db!, coll, id)));
+            if (outcome === 'retry') this.addToSyncQueue({ type: 'DELETE', coll, docId: id });
         } else {
             this.addToSyncQueue({ type: 'DELETE', coll, docId: id });
         }
@@ -312,6 +329,42 @@ export class DatabaseCore {
         this.notify();
     }
 
+    /** Firestore error codes that mean "the network is the problem", not "the server said no". */
+    private static TRANSIENT_CODES = ['unavailable', 'deadline-exceeded', 'cancelled', 'aborted', 'internal', 'unknown', 'resource-exhausted'];
+
+    private isTransient(e: any): boolean {
+        return !e?.code || DatabaseCore.TRANSIENT_CODES.includes(e.code);
+    }
+
+    private friendlyError(e: any): string {
+        switch (e?.code) {
+            case 'permission-denied': return "You don't have permission to do that.";
+            case 'unauthenticated': return 'Your session has expired. Please sign in again.';
+            case 'invalid-argument': return 'Some of the information is not valid.';
+            case 'not-found': return 'That record no longer exists.';
+            case 'already-exists': return 'That record already exists.';
+            default: return `Could not save (${e?.code || 'unknown error'}).`;
+        }
+    }
+
+    private async cloudWrite(label: string, op: () => Promise<any>): Promise<'ok' | 'pending' | 'retry'> {
+        const write = op();
+        write.catch(e => { if (!this.isTransient(e)) console.error(`Cloud write was refused after waiting [${label}]:`, e); });
+        try {
+            return await Promise.race([
+                write.then(() => 'ok' as const),
+                new Promise<'pending'>(resolve => setTimeout(() => resolve('pending'), 6000))
+            ]);
+        } catch (e: any) {
+            if (this.isTransient(e)) {
+                console.warn(`Cloud write [${label}] hit a network problem, queuing:`, e);
+                return 'retry';
+            }
+            console.error(`Cloud write refused [${label}]:`, e);
+            throw new Error(this.friendlyError(e));
+        }
+    }
+
     public generateSortableId(prefix: string = 'doc'): string {
         const inverseTimestamp = 9999999999999 - Date.now();
         const random = Math.random().toString(36).substr(2, 9);
@@ -324,13 +377,9 @@ export class DatabaseCore {
         const finalData = { ...data, id: docId };
 
         if (this.db && this.isCloudActive) {
-          try {
-            await setDoc(doc(this.db, coll, docId), finalData);
-            return finalData;
-          } catch (e) {
-            console.warn(`Cloud Write Failed [${coll}], queuing for sync:`, e);
-            this.addToSyncQueue({ type: 'CREATE', coll, data: finalData, docId });
-          }
+          const outcome = await this.cloudWrite(`${coll}/${docId}`, () => setDoc(doc(this.db!, coll, docId), finalData));
+          if (outcome !== 'retry') return finalData;
+          this.addToSyncQueue({ type: 'CREATE', coll, data: finalData, docId });
         } else {
             this.addToSyncQueue({ type: 'CREATE', coll, data: finalData, docId });
         }
@@ -345,11 +394,8 @@ export class DatabaseCore {
     public async update(coll: string, id: string, data: any) {
         await this.ensureReady();
         if (this.db && this.isCloudActive) {
-            try { await updateDoc(doc(this.db, coll, id), data); } 
-            catch (e) {
-              console.warn(`Cloud Update Failed [${coll}/${id}], queuing for sync:`, e);
-              this.addToSyncQueue({ type: 'UPDATE', coll, docId: id, data });
-            }
+            const outcome = await this.cloudWrite(`${coll}/${id}`, () => updateDoc(doc(this.db!, coll, id), data));
+            if (outcome === 'retry') this.addToSyncQueue({ type: 'UPDATE', coll, docId: id, data });
         } else {
             this.addToSyncQueue({ type: 'UPDATE', coll, docId: id, data });
         }

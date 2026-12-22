@@ -80,7 +80,8 @@ class DatabaseFacade {
     // --- Inventory & Wastage ---
     public getInventory(bid: string): InventoryItem[] { return this.invSrc.getInventory(bid); }
     public async addInventoryItem(data: any, user: User) { return this.invSrc.addInventoryItem(data, user); }
-    public async updateInventoryWithLog(id: string, data: Partial<InventoryItem>, user: User, logAction: 'edit' | 'receive_stock') { return this.invSrc.updateInventoryWithLog(id, data, user, logAction); }
+    public async updateInventoryWithLog(id: string, data: Partial<InventoryItem> & { stockDelta?: number }, user: User, logAction: 'edit' | 'receive_stock') { return this.invSrc.updateInventoryWithLog(id, data, user, logAction); }
+    public async adjustStock(id: string, delta: number, user: User, reason: 'edit' | 'receive_stock' = 'receive_stock') { return this.invSrc.adjustStock(id, delta, user, reason); }
     public async logInventoryAction(log: any) { return this.invSrc.logInventoryAction(log); }
     public async deleteInventoryItem(id: string, user: User) { return this.invSrc.deleteInventoryItem(id, user); }
     public async getInventoryLogs(bid: string, limitCount = 100): Promise<InventoryLog[]> { return this.invSrc.getInventoryLogs(bid, limitCount); }

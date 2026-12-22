@@ -9,7 +9,7 @@ export const round4 = (n: number): number => Math.round((Number(n) || 0) * 10000
 /** One write inside an all-or-nothing commit. */
 export type WriteOp =
     | { kind: 'set'; coll: string; id: string; data: Record<string, any> }
-    | { kind: 'update'; coll: string; id: string; data: Record<string, any> }
+    | { kind: 'update'; coll: string; id: string; data: Record<string, any>; increments?: { field: string; by: number }[] }
     | { kind: 'increment'; coll: string; id: string; field: string; by: number };
 
 export interface StockLine {

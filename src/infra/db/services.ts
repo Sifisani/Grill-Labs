@@ -195,12 +195,49 @@ export class InventoryService {
         return item as InventoryItem;
     }
     
-    async updateInventoryWithLog(id: string, data: Partial<InventoryItem>, user: User, logAction: string): Promise<void> {
-        await this.core.update(COLLS.INVENTORY, id, data);
+    async updateInventoryWithLog(id: string, data: Partial<InventoryItem> & { stockDelta?: number }, user: User, logAction: string): Promise<void> {
+        const { stockDelta, currentStock, ...fields } = data;
+        const delta = round4(Number(stockDelta) || 0);
         const item = this.core.cache.inventory?.find((i: any) => i.id === id);
-        if (item) {
-             await this.activitySrc.logActivity(item.butcheryId, 'INVENTORY_UPDATE', `Updated item: ${item.name} (${logAction})`, user);
+        const ops: WriteOp[] = [];
+        let logOps: WriteOp[] = [];
+        let stockInc: { field: string; by: number } | undefined;
+
+        if (delta !== 0) {
+            const stockOps = buildStockOps({
+                lines: [{ inventoryItemId: id, quantity: Math.abs(delta) }],
+                inventory: this.core.cache.inventory || [],
+                direction: delta > 0 ? 1 : -1,
+                reason: `Stock adjustment: ${logAction}`,
+                timestamp: new Date().toISOString(),
+                ownerId: user.ownerId || user.id,
+                newId: (prefix) => this.core.generateSortableId(prefix)
+            });
+            const inc = stockOps.find((o): o is Extract<WriteOp, { kind: 'increment' }> => o.kind === 'increment');
+            if (inc) stockInc = { field: inc.field, by: inc.by };
+            logOps = stockOps.filter(o => o.kind !== 'increment');
         }
+
+        if (Object.keys(fields).length > 0 || stockInc) {
+            ops.push({
+                kind: 'update',
+                coll: COLLS.INVENTORY,
+                id,
+                data: fields,
+                ...(stockInc ? { increments: [stockInc] } : {})
+            });
+        }
+        ops.push(...logOps);
+        if (ops.length > 0) await this.core.commitOps(ops);
+
+        if (item) {
+            const stockNote = delta !== 0 ? `, stock ${delta > 0 ? '+' : ''}${delta}` : '';
+            await this.activitySrc.logActivity(item.butcheryId, 'INVENTORY_UPDATE', `Updated item: ${item.name} (${logAction}${stockNote})`, user);
+        }
+    }
+
+    async adjustStock(id: string, delta: number, user: User, reason: string = 'receive_stock'): Promise<void> {
+        await this.updateInventoryWithLog(id, { stockDelta: delta }, user, reason);
     }
     
     async logInventoryAction(log: any): Promise<void> {
@@ -287,9 +324,11 @@ export class SalesService {
         await this.core.commitOps(ops);
     }
     
+    /** Completed sales for a calendar month (voided sales are excluded so revenue is never overstated). */
     async getSalesForMonth(bid: string, year: number, month: number): Promise<Sale[]> { 
         return (this.core.cache.sales || []).filter((s: any) => {
             if (s.butcheryId !== bid) return false;
+            if (s.status === 'voided') return false;
             const d = new Date(s.timestamp);
             return d.getFullYear() === year && d.getMonth() === month;
         });

@@ -145,7 +145,7 @@ export const CarcassBreakdown: React.FC<CarcassBreakdownProps> = ({ selectedButc
 
                 if (match) {
                     await db.updateInventoryWithLog(match.id, {
-                        currentStock: match.currentStock + item.weight,
+                        stockDelta: item.weight, // added on top of whatever the stock is now
                         costPrice: item.cost, // Update weighted average cost? For now, overwrite or simple avg?
                         // Let's keep it simple: Update cost to this batch cost.
                         sellingPrice: item.price // Update selling price to suggested? Maybe optional?

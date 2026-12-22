@@ -170,8 +170,10 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
 
     try {
         if (selectedItem) {
-            // Use new Logging Wrapper
-            await db.updateInventoryWithLog(selectedItem.id, payload, user, 'edit');
+            // Use new Logging Wrapper (send stock difference so concurrent sales aren't overwritten)
+            const { currentStock: _shownStock, ...fields } = payload;
+            const stockDelta = stock - selectedItem.currentStock;
+            await db.updateInventoryWithLog(selectedItem.id, { ...fields, stockDelta }, user, 'edit');
             setToast({ msg: 'SKU updated & audited', type: 'success' });
         } else {
             await db.addInventoryItem(payload, user);
@@ -495,7 +497,15 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                                       <input 
                                           type="number" 
                                           defaultValue={item.currentStock}
-                                          onBlur={(e) => user && db.updateInventoryWithLog(item.id, { currentStock: Number(e.target.value) }, user, 'receive_stock')}
+                                          onFocus={(e) => { e.target.dataset.orig = e.target.value; }}
+                                          onBlur={(e) => {
+                                              if (!user) return;
+                                              const orig = Number(e.target.dataset.orig ?? item.currentStock);
+                                              const delta = Number(e.target.value) - orig;
+                                              if (!delta || Number.isNaN(delta)) return;
+                                              db.adjustStock(item.id, delta, user, 'receive_stock')
+                                                  .catch(err => setToast({ msg: err.message, type: 'error' }));
+                                          }}
                                           className="w-24 bg-white border border-slate-200 rounded-xl px-3 py-2 text-center font-black text-slate-800 focus:ring-2 focus:ring-primary-500 outline-none"
                                       />
                                       <span className="text-[10px] font-black text-slate-400 uppercase">{item.unit}</span>
@@ -507,7 +517,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                                       <input 
                                           type="number" 
                                           defaultValue={item.sellingPrice}
-                                          onBlur={(e) => user && db.updateInventoryWithLog(item.id, { sellingPrice: Number(e.target.value) }, user, 'edit')}
+                                          onBlur={(e) => user && db.updateInventoryWithLog(item.id, { sellingPrice: Number(e.target.value) }, user, 'edit').catch(err => setToast({ msg: err.message, type: 'error' }))}
                                           className="w-24 bg-transparent border-none text-right font-black focus:ring-0 p-0"
                                       />
                                   </div>
