@@ -47,10 +47,24 @@ describe('DatabaseCore.commitOps (cloud mode)', () => {
     expect(batch.update).toHaveBeenCalledWith({ coll: 'inventory', id: 'i1' }, { currentStock: { __increment: -2 } });
   });
 
-  it('throws when the server rejects the commit (e.g. permission denied)', async () => {
-    batch.commit.mockRejectedValue(new Error('permission-denied'));
+  it('throws a readable error when the server rejects the commit (permission denied)', async () => {
+    batch.commit.mockRejectedValue(Object.assign(new Error('x'), { code: 'permission-denied' }));
     const core = cloudCore();
-    await expect(core.commitOps([{ kind: 'set', coll: 'sales', id: 's1', data: {} }])).rejects.toThrow('permission-denied');
+    await expect(core.commitOps([{ kind: 'set', coll: 'sales', id: 's1', data: {} }])).rejects.toThrow("You don't have permission");
+  });
+
+  it('does not throw on a temporary network problem (the device keeps it pending)', async () => {
+    batch.commit.mockRejectedValue(Object.assign(new Error('x'), { code: 'unavailable' }));
+    const core = cloudCore();
+    await expect(core.commitOps([{ kind: 'set', coll: 'sales', id: 's1', data: {} }])).resolves.toBeUndefined();
+  });
+
+  it('applies a field edit and a stock change as ONE update on the item', async () => {
+    batch.commit.mockResolvedValue(undefined);
+    const core = cloudCore();
+    await core.commitOps([{ kind: 'update', coll: 'inventory', id: 'i1', data: { sellingPrice: 55 }, increments: [{ field: 'currentStock', by: -3 }] }]);
+    expect(batch.update).toHaveBeenCalledTimes(1);
+    expect(batch.update).toHaveBeenCalledWith({ coll: 'inventory', id: 'i1' }, { sellingPrice: 55, currentStock: { __increment: -3 } });
   });
 
   it('does not freeze when offline: stops waiting after the timeout and keeps the write pending', async () => {

@@ -147,6 +147,62 @@ describe('Database Service - Money Loop', () => {
     await expect(db.logWastage({ inventoryItemId: item.id, butcheryId: 'ceo-branch-1', quantity: 0, reason: 'x' }, user)).rejects.toThrow();
   });
 
+  it('should not count voided sales in the monthly revenue figures (Dashboard)', async () => {
+    const user = (await db.login('sifisani@gmail.com', 'password')).user!;
+    const item = await db.addInventoryItem({
+      butcheryId: 'ceo-branch-1', name: 'Dash Test Wors', category: 'Beef',
+      sellingPrice: 50, costPrice: 20, unit: 'kg', currentStock: 20, minStock: 1, supplier: 'S'
+    }, user);
+    const mk = (amt: number) => db.createSale({
+      butcheryId: 'ceo-branch-1', cashierId: user.id, cashierName: 'T', cashierRole: user.role,
+      ownerId: user.ownerId || user.id, totalAmount: amt, amountTendered: amt, changeGiven: 0, paymentMethod: 'cash',
+      items: [{ inventoryItemId: item.id, quantity: 1, priceAtSale: amt, costPrice: 20, name: item.name, category: 'Beef' }]
+    } as any);
+    const keep = await mk(50);
+    const voided = await mk(70);
+    await db.voidSale(voided, 'customer returned', user);
+    const now = new Date();
+    const month = await db.getSalesForMonth('ceo-branch-1', now.getFullYear(), now.getMonth());
+    const ids = month.map(s => s.id);
+    expect(ids).toContain(keep.id);
+    expect(ids).not.toContain(voided.id);
+  });
+
+  it('should never overwrite stock with an old number when an item is edited', async () => {
+    const user = (await db.login('sifisani@gmail.com', 'password')).user!;
+    const item = await db.addInventoryItem({
+      butcheryId: 'ceo-branch-1', name: 'Edit Race Ribs', category: 'Pork',
+      sellingPrice: 90, costPrice: 40, unit: 'kg', currentStock: 10, minStock: 1, supplier: 'S'
+    }, user);
+    // someone opened the edit form when stock was 10; meanwhile 4 kg were sold
+    await db.createSale({
+      butcheryId: 'ceo-branch-1', cashierId: user.id, cashierName: 'T', cashierRole: user.role,
+      ownerId: user.ownerId || user.id, totalAmount: 360, amountTendered: 360, changeGiven: 0, paymentMethod: 'cash',
+      items: [{ inventoryItemId: item.id, quantity: 4, priceAtSale: 90, costPrice: 40, name: item.name, category: 'Pork' }]
+    } as any);
+    // they save a price change; the form still carries the old stock number
+    await db.updateInventoryWithLog(item.id, { sellingPrice: 95, currentStock: 10 } as any, user, 'edit');
+    const after = db.getInventory('ceo-branch-1').find(i => i.id === item.id)!;
+    expect(after.sellingPrice).toBe(95);
+    expect(after.currentStock).toBe(6); // the 4 kg sale is NOT erased
+  });
+
+  it('should apply a stock adjustment as a change on top of current stock and record it', async () => {
+    const user = (await db.login('sifisani@gmail.com', 'password')).user!;
+    const item = await db.addInventoryItem({
+      butcheryId: 'ceo-branch-1', name: 'Adjust Test Lamb', category: 'Lamb',
+      sellingPrice: 120, costPrice: 60, unit: 'kg', currentStock: 5, minStock: 1, supplier: 'S'
+    }, user);
+    await db.adjustStock(item.id, 7.5, user, 'receive_stock');
+    await db.updateInventoryWithLog(item.id, { name: 'Adjust Test Lamb Leg', stockDelta: -2 }, user, 'edit');
+    const after = db.getInventory('ceo-branch-1').find(i => i.id === item.id)!;
+    expect(after.currentStock).toBe(10.5);
+    expect(after.name).toBe('Adjust Test Lamb Leg');
+    const logs = await db.getInventoryLogs('ceo-branch-1');
+    const mine = logs.filter((l: any) => l.inventoryItemId === item.id).map((l: any) => l.changeAmount).sort((a: number, b: number) => a - b);
+    expect(mine).toEqual([-2, 7.5]);
+  });
+
   it('should provision business entity and primary branch upon owner registration', async () => {
     const regData = {
       name: 'Gugu Dlamini',

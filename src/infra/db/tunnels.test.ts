@@ -41,4 +41,15 @@ describe('cloud listeners by role', () => {
     const msgWhere = whereCalls.find(c => c[0] === 'userId');
     expect(msgWhere).toEqual(['userId', '==', 'cashier-1']);
   });
+
+  it('loads the last 35 days of sales by date, not a fixed count', async () => {
+    await setup('owner', 'owner-1', 'owner-1');
+    const range = whereCalls.find(c => c[1] === '<=' && typeof c[2] === 'string' && c[2].startsWith('sale-'));
+    expect(range).toBeTruthy();
+    const inverse = Number(String(range![2]).split('-')[1]);
+    const windowStart = 9999999999999 - inverse;
+    const days = (Date.now() - windowStart) / 86400000;
+    expect(days).toBeGreaterThan(34.9);
+    expect(days).toBeLessThan(35.1);
+  });
 });

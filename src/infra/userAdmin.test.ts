@@ -101,10 +101,18 @@ describe('createUserHandler', () => {
     expect(r.status).toBe(500);
     expect(c.auth.deleteUser).toHaveBeenCalledWith('new-uid');
   });
-  it('requires an owner id from the developer and checks it is a real owner', async () => {
-    expect((await createUserHandler(ctx.admin, good, 'Bearer dev-1')).status).toBe(400);
-    expect((await createUserHandler(ctx.admin, { ...good, ownerId: 'cashier-1' }, 'Bearer dev-1')).status).toBe(400);
-    expect((await createUserHandler(ctx.admin, { ...good, ownerId: 'owner-2' }, 'Bearer dev-1')).status).toBe(200);
+  it('lets the developer create staff in their OWN business without naming an owner', async () => {
+    const c = fakeAdmin({ ...docs, 'dev-own': { id: 'dev-own', role: 'developer', ownerId: 'dev-own', businessId: 'biz-d' } });
+    const r = await createUserHandler(c.admin, good, 'Bearer dev-own');
+    expect(r.status).toBe(200);
+    expect(c.store['new-uid']).toMatchObject({ ownerId: 'dev-own', role: 'cashier', businessId: 'biz-d' });
+  });
+  it("lets the developer act on another business only if they name a real owner", async () => {
+    expect((await createUserHandler(ctx.admin, good, 'Bearer dev-1')).status).toBe(200); // dev-1 owns itself
+    const other = fakeAdmin({ ...docs, 'dev-x': { id: 'dev-x', role: 'developer', ownerId: 'someone-else' } });
+    expect((await createUserHandler(other.admin, good, 'Bearer dev-x')).status).toBe(400);
+    expect((await createUserHandler(other.admin, { ...good, ownerId: 'cashier-1' }, 'Bearer dev-x')).status).toBe(400);
+    expect((await createUserHandler(other.admin, { ...good, ownerId: 'owner-2' }, 'Bearer dev-x')).status).toBe(200);
   });
 });
 
