@@ -203,6 +203,50 @@ describe('Database Service - Money Loop', () => {
     expect(mine).toEqual([-2, 7.5]);
   });
 
+  it('should record who did an action and their role in the activity log', async () => {
+    const user = (await db.login('sifisani@gmail.com', 'password')).user!;
+    await db.logActivity('ceo-branch-1', 'INVENTORY_UPDATE', 'Audit identity check', user);
+    const entry: any = (await db.getActivities('ceo-branch-1', 50)).find((a: any) => a.message === 'Audit identity check');
+    expect(entry).toBeTruthy();
+    expect((entry.userName || '').length).toBeGreaterThan(0);
+    expect(entry.userRole).toBe(user.role);
+  });
+
+  it('should show every sale and void, with who voided it, in the audit feed', async () => {
+    const user = (await db.login('sifisani@gmail.com', 'password')).user!;
+    const item = await db.addInventoryItem({
+      butcheryId: 'ceo-branch-1', name: 'Feed Test Boerewors', category: 'Beef',
+      sellingPrice: 40, costPrice: 15, unit: 'kg', currentStock: 10, minStock: 1, supplier: 'S'
+    }, user);
+    const sale = await db.createSale({
+      butcheryId: 'ceo-branch-1', cashierId: user.id, cashierName: 'Feed Cashier', cashierRole: 'cashier',
+      ownerId: user.ownerId || user.id, totalAmount: 123.45, amountTendered: 123.45, changeGiven: 0, paymentMethod: 'card',
+      items: [{ inventoryItemId: item.id, quantity: 1, priceAtSale: 123.45, costPrice: 15, name: item.name, category: 'Beef' }]
+    } as any);
+    await db.voidSale(sale, 'customer changed mind', user);
+    const feed: any[] = await db.getAuditFeed('ceo-branch-1', 200);
+    const saleEntry = feed.find(e => e.id === `sale-${sale.id}`);
+    const voidEntry = feed.find(e => e.id === `void-${sale.id}`);
+    expect(saleEntry.message).toBe('Sale R123.45 - 1 item (card)');
+    expect(saleEntry.userName).toBe('Feed Cashier');
+    expect(voidEntry.message).toBe('Voided sale R123.45 - customer changed mind');
+    expect((voidEntry.userName || '').length).toBeGreaterThan(0);
+  });
+
+  it('should record a sign-in and stamp the last-seen time used to show who is online', async () => {
+    const user = (await db.login('sifisani@gmail.com', 'password')).user!;
+    // in the real app the signed-in person's profile is in the user list; this test harness needs it added
+    (db as any).core.cache.users = [{ ...user }];
+    await db.recordLogin(user);
+    const feed: any[] = await db.getAuditFeed(user.butcheryId || 'ceo-branch-1', 200);
+    expect(feed.some(e => e.type === 'LOGIN')).toBe(true);
+    await db.touchPresence(user);
+    const me: any = db.getUsers().find(u => u.id === user.id);
+    expect(me?.lastLoginAt).toBeTruthy();
+    expect(me?.lastSeenAt).toBeTruthy();
+    expect(Date.now() - new Date(me.lastSeenAt).getTime()).toBeLessThan(60000);
+  });
+
   it('should provision business entity and primary branch upon owner registration', async () => {
     const regData = {
       name: 'Gugu Dlamini',
