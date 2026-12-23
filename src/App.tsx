@@ -41,6 +41,18 @@ const AppContent = () => {
       }
   }, [user, selectedButcheryId]);
 
+  // Presence: tell the system this person's app is open (about once a minute, only while the screen is visible),
+  // so owners can see who is online.
+  useEffect(() => {
+      if (!user) return;
+      const beat = () => {
+          if (document.visibilityState === 'visible') db.touchPresence(user).catch(() => { /* presence is best-effort */ });
+      };
+      const first = setTimeout(beat, 5000);
+      const timer = setInterval(beat, 60000);
+      return () => { clearTimeout(first); clearInterval(timer); };
+  }, [user?.id]);
+
   if (isAuthLoading) {
       return (
         <div className="min-h-screen bg-gray-900 flex flex-col items-center justify-center text-white space-y-6">
@@ -110,8 +122,10 @@ const AppContent = () => {
             : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'support':
         return <HelpCenter onOpenChat={() => setIsMessagesOpen(true)} />;
-      case 'admin': // CTO Route
-        return <AdminMonitor />;
+      case 'admin': // CTO Route (developer only)
+        return user?.role === 'developer'
+            ? <AdminMonitor />
+            : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'activity_audit':
         return user?.role === 'owner' || user?.role === 'developer'
             ? <ActivityAudit selectedButcheryId={selectedButcheryId} onBack={() => setCurrentPage('dashboard')} />

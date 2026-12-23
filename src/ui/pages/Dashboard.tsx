@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useContext, useMemo } from 'react';
 import { db } from '@infra/db';
+import { canViewFinancials, isOwnerOrDeveloper } from '@core/domain/access';
+import { categoryOf } from '@core/domain/audit';
 import { useAuthStore } from '@infra/store/authStore';
 import { Butchery, SystemActivity, Sale, Business } from '@core/domain/types';
 import { Toast } from '../components/Toast';
@@ -62,7 +64,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
           const inv = db.getInventory(selectedButcheryId);
           setLowStockCount(inv.filter(i => i.currentStock <= i.minStock).length);
           
-          const acts = await db.getActivities(selectedButcheryId, 15);
+          // Owners only: the live activity feed (sales, voids, stock changes, logins ...)
+          const acts = isOwnerOrDeveloper(user) ? await db.getAuditFeed(selectedButcheryId, 8) : [];
           setActivities(acts);
       }
       setIsLoading(false);
@@ -72,12 +75,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
     return unsub;
   }, [user, selectedButcheryId]);
 
+  // What this person may see: money figures need "View Analytics"; running the business is for owners.
+  const showFinancials = canViewFinancials(user);
+  const isOwner = isOwnerOrDeveloper(user);
+
   // --- Intelligence Computations ---
   const todayRevenue = useMemo(() => {
       // CTO FIX: Parse timestamps to local Date objects to avoid UTC string mismatch
       const todayStr = new Date().toDateString();
       return sales.filter(s => new Date(s.timestamp).toDateString() === todayStr)
                   .reduce((acc, s) => acc + s.totalAmount, 0);
+  }, [sales]);
+
+  const todaySaleCount = useMemo(() => {
+      const todayStr = new Date().toDateString();
+      return sales.filter(s => new Date(s.timestamp).toDateString() === todayStr).length;
   }, [sales]);
 
   const projectedMonth = useMemo(() => {
@@ -211,7 +223,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       </header>
 
       {/* CTO FEATURE: Onboarding Nudge - Financial Logic */}
-      {parentBusiness && !parentBusiness.costingMethod && (
+      {isOwner && parentBusiness && !parentBusiness.costingMethod && (
           <div className="bg-amber-500 text-white p-8 rounded-[2rem] shadow-glow-orange flex flex-col md:flex-row items-center justify-between gap-6 animate-pop">
               <div className="flex items-center gap-6">
                   <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center text-2xl shrink-0">
@@ -237,6 +249,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           {/* Main Visual Intelligence */}
           <div className="lg:col-span-8 space-y-8">
+              {!showFinancials && (
+                  <div className="bg-white p-10 rounded-[3rem] shadow-premium border border-slate-100">
+                      <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Stock Alerts</p>
+                      <p className="text-5xl font-black text-slate-900 tracking-tighter">{lowStockCount}</p>
+                      <p className="mt-2 text-slate-500 text-sm font-medium">item{lowStockCount === 1 ? '' : 's'} at or below minimum stock</p>
+                      {lowStockCount > 0 && onNavigateToLowStock && (
+                          <button onClick={onNavigateToLowStock} className="mt-6 px-6 py-3 bg-slate-900 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-700 transition">
+                              View low stock
+                          </button>
+                      )}
+                  </div>
+              )}
+              {showFinancials && (<>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                   <div className="bg-white p-10 rounded-[3rem] shadow-premium border border-slate-100 relative overflow-hidden group hover:shadow-2xl hover:-translate-y-1 transition-all duration-300">
                       <div className="relative z-10">
@@ -244,7 +269,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           <p className="text-5xl font-black text-slate-900 tracking-tighter">R{projectedMonth.toLocaleString(undefined, { maximumFractionDigits: 0 })}</p>
                           <div className="mt-4 flex items-center gap-2 text-primary-600 font-black text-[10px] uppercase">
                               <i className="fas fa-magic"></i>
-                              <span>AI Forecasting Active</span>
+                              <span>Based on this month's daily average</span>
                           </div>
                       </div>
                       <div className="absolute bottom-0 right-0 w-40 h-40 bg-primary-500/5 blur-[80px] -mr-10 -mb-10 group-hover:bg-primary-500/10 transition-colors duration-500"></div>
@@ -254,8 +279,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Today's Performance</p>
                       <p className="text-5xl font-black text-slate-900 tracking-tighter">R{todayRevenue.toLocaleString()}</p>
                       <div className="mt-4 flex items-center gap-2 text-green-500 font-black text-[10px] uppercase">
-                          <i className="fas fa-arrow-up"></i>
-                          <span>+15% Target Pace</span>
+                          <i className="fas fa-receipt"></i>
+                          <span>{todaySaleCount} sale{todaySaleCount === 1 ? '' : 's'} today</span>
                       </div>
                   </div>
               </div>
@@ -282,6 +307,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       </ResponsiveContainer>
                   </div>
               </div>
+              </>)}
           </div>
 
           {/* Right Sidebar: Operational Audit */}
@@ -297,12 +323,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
                               <i className="fas fa-store-slash text-3xl mb-3 text-slate-500"></i>
                               <p className="text-sm font-bold text-slate-300">No Active Branches</p>
                               <p className="text-[10px] text-slate-500 uppercase tracking-widest mt-1">System requires at least one branch</p>
-                              <button 
+                              {isOwner && (<button 
                                 onClick={() => setIsAddingBranch(true)}
                                 className="mt-4 px-6 py-2 bg-primary-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-primary-500 transition-colors"
                               >
                                 Initialize Main Branch
-                              </button>
+                              </button>)}
                           </div>
                       ) : (
                           butcheries.map(b => (
@@ -322,13 +348,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       )}
                   </div>
 
+                  {isOwner && (
                   <div className="mt-8 pt-6 border-t border-slate-800 shrink-0">
                       <button onClick={() => setIsAddingBranch(true)} className="w-full py-5 border-2 border-dashed border-slate-700 rounded-[2rem] text-slate-500 font-black text-[10px] tracking-widest uppercase hover:border-primary-500 hover:text-primary-500 transition-all flex items-center justify-center gap-3">
                           <i className="fas fa-plus"></i> Expand Enterprise
                       </button>
                   </div>
+                  )}
               </div>
 
+              {isOwner && (
               <div 
                   className="bg-white p-10 rounded-[3.5rem] shadow-premium border border-slate-100 cursor-pointer hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 group"
                   onClick={onNavigateToActivityAudit}
@@ -340,8 +369,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   <div className="space-y-8">
                       {activities.map(a => (
                           <div key={a.id} className="flex gap-5">
-                              <div className={`w-10 h-10 rounded-2xl shrink-0 flex items-center justify-center text-xs font-black shadow-sm ${a.type === 'sale' ? 'bg-green-50 text-green-600' : 'bg-slate-50 text-slate-400'}`}>
-                                  {a.type === 'sale' ? <i className="fas fa-shopping-cart"></i> : <i className="fas fa-user-edit"></i>}
+                              <div className={`w-10 h-10 rounded-2xl shrink-0 flex items-center justify-center text-xs font-black shadow-sm ${categoryOf(a.type) === 'sales' ? 'bg-green-50 text-green-600' : 'bg-slate-50 text-slate-400'}`}>
+                                  {categoryOf(a.type) === 'sales' ? <i className="fas fa-shopping-cart"></i> : <i className="fas fa-user-edit"></i>}
                               </div>
                               <div>
                                   <p className="text-xs font-black text-slate-800 leading-tight">{a.message}</p>
@@ -352,6 +381,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       {activities.length === 0 && <p className="text-xs text-slate-400 italic">No recent activity logged.</p>}
                   </div>
               </div>
+              )}
           </div>
       </div>
 

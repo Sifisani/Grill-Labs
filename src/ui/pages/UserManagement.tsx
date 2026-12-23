@@ -85,8 +85,10 @@ export const UserManagement: React.FC = () => {
             role: selectedRole,
             permissions: permissions
         });
+        db.logActivity('all', 'USER_UPDATE', `Updated team member ${editingUser.email} (${selectedRole})`, currentUser).catch(() => {});
         if (password) {
             db.setUserPassword(editingUser.id, password).then(() => {
+                db.logActivity('all', 'USER_PASSWORD', `Changed the password for ${editingUser.email}`, currentUser).catch(() => {});
                 setToast({ msg: 'User updated and password changed', type: 'success' });
                 setIsModalOpen(false);
             }).catch(err => {
@@ -105,6 +107,7 @@ export const UserManagement: React.FC = () => {
           role: selectedRole,
           permissions: permissions
         }, currentUser.id).then(() => {
+            db.logActivity('all', 'USER_CREATE', `Added team member ${email} as ${selectedRole}`, currentUser).catch(() => {});
             setToast({ msg: 'User added successfully', type: 'success' });
             setIsModalOpen(false);
         }).catch(err => {
@@ -121,6 +124,7 @@ export const UserManagement: React.FC = () => {
       }
       if (confirm(`Are you sure you want to delete user ${userToDelete.email}?`)) {
           db.deleteUser(userToDelete.id).then(() => {
+              db.logActivity('all', 'USER_DELETE', `Removed team member ${userToDelete.email}`, currentUser as User).catch(() => {});
               setToast({ msg: 'User deleted successfully', type: 'success' });
               if (isModalOpen) setIsModalOpen(false);
           }).catch(err => {

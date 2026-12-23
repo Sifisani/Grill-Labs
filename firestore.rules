@@ -136,7 +136,7 @@ service cloud.firestore {
                       // 3. Anyone updating their own profile: harmless fields only (no role, no permissions)
                       (request.auth.uid == userId &&
                        request.resource.data.role == resource.data.role &&
-                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['firstName', 'lastName', 'name', 'phoneNumber', 'fcmToken'])) ||
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['firstName', 'lastName', 'name', 'phoneNumber', 'fcmToken', 'lastSeenAt', 'lastLoginAt'])) ||
                       // 4. An owner editing their own profile (role must stay the same)
                       (request.auth.uid == resource.data.ownerId && userId == request.auth.uid &&
                        request.resource.data.role == resource.data.role) ||

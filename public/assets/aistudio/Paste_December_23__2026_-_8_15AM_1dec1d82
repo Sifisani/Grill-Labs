@@ -1,0 +1,957 @@
+You are editing an existing React + TypeScript + Firebase app (a butchery POS). Apply the numbered changes below.
+
+RULES FOR APPLYING THESE CHANGES
+- A "FIND / REPLACE" change gives text to FIND and text to REPLACE IT WITH. Replace exactly that text, once, in the file named.
+- A "REPLACE THE ENTIRE FILE" or "CREATE THIS NEW FILE" change gives the complete content of that file. Use it exactly as written.
+- Copy everything exactly, keeping indentation. Do not rename, reformat, reorder or "improve" anything else.
+- Do not touch any file that is not named. Add no dependencies.
+- If you cannot find the exact text for a FIND / REPLACE change, do NOT guess: skip it and tell me which change number could not be applied.
+- When finished, confirm the app compiles and list the change numbers you applied.
+
+### CHANGE 1 - src/core/domain/types.ts
+SystemActivity.type becomes free text
+
+----- FIND THIS EXACT TEXT -----
+  type: 'admin' | 'sale' | 'system';
+----- REPLACE IT WITH -----
+  type: string; // e.g. INVENTORY_ADD, WASTAGE_LOGGED, LOGIN, USER_CREATE (sales and voids are read from the sales records)
+----- END OF CHANGE 1 -----
+
+### CHANGE 2 - src/core/domain/types.ts
+User gets presence fields (this appears once, inside `interface User`)
+
+----- FIND THIS EXACT TEXT -----
+  permissions: Permission[];
+----- REPLACE IT WITH -----
+  permissions: Permission[];
+  lastSeenAt?: string; // last time their app checked in (about once a minute while open)
+  lastLoginAt?: string;
+----- END OF CHANGE 2 -----
+
+### CHANGE 3 - src/infra/db/services.ts
+services: import
+
+----- FIND THIS EXACT TEXT -----
+import { WriteOp, buildStockOps, round2, round4 } from './stockOps';
+----- REPLACE IT WITH -----
+import { WriteOp, buildStockOps, round2, round4 } from './stockOps';
+import { buildAuditFeed } from '@core/domain/audit';
+----- END OF CHANGE 3 -----
+
+### CHANGE 4 - src/infra/db/services.ts
+ActivityService.logActivity: real name and role, plus feed, login and presence
+
+----- FIND THIS EXACT TEXT -----
+            userId: user.id,
+            userName: user.name,
+            timestamp: new Date().toISOString(),
+            ownerId: user.ownerId
+        });
+    }
+    
+----- REPLACE IT WITH -----
+            userId: user.id,
+            userName: user.name || `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
+            userRole: user.role,
+            timestamp: new Date().toISOString(),
+            ownerId: user.ownerId || user.id
+        });
+    }
+
+    /** Logged events plus every sale and void for this branch, newest first (see buildAuditFeed). */
+    async getAuditFeed(bid: string, limitCount = 100): Promise<any[]> {
+        return buildAuditFeed(this.core.cache.activity || [], this.core.cache.sales || [], bid, limitCount);
+    }
+
+    /** Records that someone signed in, and stamps their profile so owners can see who is online. */
+    async recordLogin(user: User): Promise<void> {
+        const now = new Date().toISOString();
+        try {
+            await this.core.update(COLLS.USERS, user.id, { lastLoginAt: now, lastSeenAt: now });
+        } catch (e) {
+            console.warn('Could not stamp last sign-in on the profile:', e); // the login is still logged below
+        }
+        await this.logActivity(user.butcheryId || 'all', 'LOGIN', `${user.name || user.firstName || user.email} signed in`, user);
+    }
+
+    /** Heartbeat: "this person's app is open right now". Called about once a minute while the app is visible. */
+    async touchPresence(user: User): Promise<void> {
+        await this.core.update(COLLS.USERS, user.id, { lastSeenAt: new Date().toISOString() });
+    }
+    
+----- END OF CHANGE 4 -----
+
+### CHANGE 5 - src/infra/db.ts
+db.ts facade
+
+----- FIND THIS EXACT TEXT -----
+    public async getActivities(bid: string, limitCount = 15): Promise<SystemActivity[]> { return this.activitySrc.getActivities(bid, limitCount); }
+----- REPLACE IT WITH -----
+    public async getActivities(bid: string, limitCount = 15): Promise<SystemActivity[]> { return this.activitySrc.getActivities(bid, limitCount); }
+    public async getAuditFeed(bid: string, limitCount = 100): Promise<SystemActivity[]> { return this.activitySrc.getAuditFeed(bid, limitCount); }
+    public async recordLogin(user: User) { return this.activitySrc.recordLogin(user); }
+    public async touchPresence(user: User) { return this.activitySrc.touchPresence(user); }
+----- END OF CHANGE 5 -----
+
+### CHANGE 6 - src/infra/store/authStore.ts
+authStore: record the sign-in
+
+----- FIND THIS EXACT TEXT -----
+      if (loggedInUser) {
+        set({ user: loggedInUser as User });
+      } else {
+----- REPLACE IT WITH -----
+      if (loggedInUser) {
+        set({ user: loggedInUser as User });
+        // Record the sign-in for the audit log; never let this block or break signing in.
+        db.recordLogin(loggedInUser as User).catch(e => console.warn('Could not record sign-in:', e));
+      } else {
+----- END OF CHANGE 6 -----
+
+### CHANGE 7 - src/App.tsx
+App: guard the admin page
+
+----- FIND THIS EXACT TEXT -----
+      case 'admin': // CTO Route
+        return <AdminMonitor />;
+----- REPLACE IT WITH -----
+      case 'admin': // CTO Route (developer only)
+        return user?.role === 'developer'
+            ? <AdminMonitor />
+            : <div className="p-8 text-center text-gray-500">Access Denied</div>;
+----- END OF CHANGE 7 -----
+
+### CHANGE 8 - src/App.tsx
+App: presence heartbeat (add before `if (isAuthLoading)`)
+
+----- FIND THIS EXACT TEXT -----
+  }, [user, selectedButcheryId]);
+
+  if (isAuthLoading) {
+----- REPLACE IT WITH -----
+  }, [user, selectedButcheryId]);
+
+  // Presence: tell the system this person's app is open (about once a minute, only while the screen is visible),
+  // so owners can see who is online.
+  useEffect(() => {
+      if (!user) return;
+      const beat = () => {
+          if (document.visibilityState === 'visible') db.touchPresence(user).catch(() => { /* presence is best-effort */ });
+      };
+      const first = setTimeout(beat, 5000);
+      const timer = setInterval(beat, 60000);
+      return () => { clearTimeout(first); clearInterval(timer); };
+  }, [user?.id]);
+
+  if (isAuthLoading) {
+----- END OF CHANGE 8 -----
+
+### CHANGE 9 - src/ui/pages/UserManagement.tsx
+UserManagement: log edits
+
+----- FIND THIS EXACT TEXT -----
+            permissions: permissions
+        });
+        if (password) {
+----- REPLACE IT WITH -----
+            permissions: permissions
+        });
+        db.logActivity('all', 'USER_UPDATE', `Updated team member ${editingUser.email} (${selectedRole})`, currentUser).catch(() => {});
+        if (password) {
+----- END OF CHANGE 9 -----
+
+### CHANGE 10 - src/ui/pages/UserManagement.tsx
+UserManagement: log password changes
+
+----- FIND THIS EXACT TEXT -----
+                setToast({ msg: 'User updated and password changed', type: 'success' });
+----- REPLACE IT WITH -----
+                db.logActivity('all', 'USER_PASSWORD', `Changed the password for ${editingUser.email}`, currentUser).catch(() => {});
+                setToast({ msg: 'User updated and password changed', type: 'success' });
+----- END OF CHANGE 10 -----
+
+### CHANGE 11 - src/ui/pages/UserManagement.tsx
+UserManagement: log new members
+
+----- FIND THIS EXACT TEXT -----
+            setToast({ msg: 'User added successfully', type: 'success' });
+----- REPLACE IT WITH -----
+            db.logActivity('all', 'USER_CREATE', `Added team member ${email} as ${selectedRole}`, currentUser).catch(() => {});
+            setToast({ msg: 'User added successfully', type: 'success' });
+----- END OF CHANGE 11 -----
+
+### CHANGE 12 - src/ui/pages/UserManagement.tsx
+UserManagement: log removals
+
+----- FIND THIS EXACT TEXT -----
+              setToast({ msg: 'User deleted successfully', type: 'success' });
+----- REPLACE IT WITH -----
+              db.logActivity('all', 'USER_DELETE', `Removed team member ${userToDelete.email}`, currentUser as User).catch(() => {});
+              setToast({ msg: 'User deleted successfully', type: 'success' });
+----- END OF CHANGE 12 -----
+
+### CHANGE 13 - firestore.rules
+firestore.rules in the repo (you must also publish the rules in the Firebase Console - see the instructions above)
+
+----- FIND THIS EXACT TEXT -----
+hasOnly(['firstName', 'lastName', 'name', 'phoneNumber', 'fcmToken'])
+----- REPLACE IT WITH -----
+hasOnly(['firstName', 'lastName', 'name', 'phoneNumber', 'fcmToken', 'lastSeenAt', 'lastLoginAt'])
+----- END OF CHANGE 13 -----
+
+### CHANGE 14 - CREATE THIS NEW FILE: src/core/domain/audit.ts
+Use exactly this as the whole content of the file:
+
+----- START OF FILE src/core/domain/audit.ts -----
+/**
+ * Pure helpers for the activity audit: what category an event belongs to, how sales and voids appear in the
+ * feed, and who counts as "online". No database access here, so it is easy to test.
+ */
+
+export type AuditCategory = 'sales' | 'inventory' | 'wastage' | 'team';
+
+export const AUDIT_CATEGORIES: { id: AuditCategory; label: string }[] = [
+    { id: 'sales', label: 'Sales & Voids' },
+    { id: 'inventory', label: 'Stock & Items' },
+    { id: 'wastage', label: 'Wastage' },
+    { id: 'team', label: 'Team & Logins' },
+];
+
+/** Maps an event type (e.g. INVENTORY_ADD, SALE_VOID, LOGIN) to its category. Unknown types return 'other'. */
+export function categoryOf(type?: string): AuditCategory | 'other' {
+    const t = (type || '').toUpperCase();
+    if (t === 'SALE' || t.startsWith('SALE_')) return 'sales';
+    if (t.startsWith('INVENTORY') || t.startsWith('STOCK')) return 'inventory';
+    if (t.startsWith('WASTAGE')) return 'wastage';
+    if (t.startsWith('USER') || t === 'LOGIN' || t === 'ADMIN') return 'team';
+    return 'other';
+}
+
+export interface AuditEntry {
+    id: string;
+    butcheryId: string;
+    type: string;
+    message: string;
+    userName?: string;
+    userRole?: string;
+    timestamp: string;
+}
+
+const money = (n: number) => `R${(Number(n) || 0).toFixed(2)}`;
+
+/**
+ * The audit feed for one branch: the logged events (stock, wastage, logins, team changes) PLUS every sale and
+ * every void, read straight from the sales records so nothing is written twice. Newest first.
+ * Events logged for the whole business (butcheryId 'all', e.g. logins and team changes) appear in every branch.
+ */
+export function buildAuditFeed(activities: any[], sales: any[], butcheryId: string, limit = 100): AuditEntry[] {
+    const feed: AuditEntry[] = [];
+
+    for (const a of activities || []) {
+        if (a.butcheryId !== butcheryId && a.butcheryId !== 'all') continue;
+        feed.push({
+            id: a.id, butcheryId: a.butcheryId, type: a.type || 'system', message: a.message || '',
+            userName: a.userName, userRole: a.userRole, timestamp: a.timestamp
+        });
+    }
+
+    for (const s of sales || []) {
+        if (s.butcheryId !== butcheryId) continue;
+        const count = (s.items || []).length;
+        feed.push({
+            id: `sale-${s.id}`, butcheryId, type: 'SALE',
+            message: `Sale ${money(s.totalAmount)} - ${count} item${count === 1 ? '' : 's'} (${s.paymentMethod || 'cash'})`,
+            userName: s.cashierName, userRole: s.cashierRole, timestamp: s.timestamp
+        });
+        if (s.status === 'voided') {
+            const v = s.voidDetails || {};
+            feed.push({
+                id: `void-${s.id}`, butcheryId, type: 'SALE_VOID',
+                message: `Voided sale ${money(s.totalAmount)}${v.reason || s.voidReason ? ` - ${v.reason || s.voidReason}` : ''}`,
+                userName: v.voidedByName, timestamp: v.timestamp || s.timestamp
+            });
+        }
+    }
+
+    return feed
+        .sort((x, y) => new Date(y.timestamp).getTime() - new Date(x.timestamp).getTime())
+        .slice(0, limit);
+}
+
+/** A person counts as online if their app checked in within the last 3 minutes (it checks in every minute). */
+export function isOnline(lastSeenAt?: string, now: number = Date.now()): boolean {
+    if (!lastSeenAt) return false;
+    const t = new Date(lastSeenAt).getTime();
+    return Number.isFinite(t) && now - t <= 3 * 60 * 1000;
+}
+----- END OF FILE src/core/domain/audit.ts -----
+
+### CHANGE 15 - CREATE THIS NEW FILE: src/core/domain/access.ts
+Use exactly this as the whole content of the file:
+
+----- START OF FILE src/core/domain/access.ts -----
+/** Who may see what. The same rules are used by the screens so the permissions you tick in Team really work. */
+
+interface AccessUser { role?: string; permissions?: string[] }
+
+/** Owners and the developer account manage the business itself (branches, audit log, financial setup). */
+export const isOwnerOrDeveloper = (u?: AccessUser | null): boolean =>
+    u?.role === 'owner' || u?.role === 'developer';
+
+/** Revenue, projections and profit figures need the "View Analytics" permission (owners always have it). */
+export const canViewFinancials = (u?: AccessUser | null): boolean =>
+    isOwnerOrDeveloper(u) || !!u?.permissions?.includes('analytics_view');
+----- END OF FILE src/core/domain/access.ts -----
+
+### CHANGE 16 - REPLACE THE ENTIRE FILE: src/ui/pages/ActivityAudit.tsx
+Use exactly this as the whole content of the file:
+
+----- START OF FILE src/ui/pages/ActivityAudit.tsx -----
+import React, { useState, useEffect, useContext } from 'react';
+import { db } from '@infra/db';
+import { useAuthStore } from '@infra/store/authStore';
+import { SystemActivity, User as TeamUser } from '@core/domain/types';
+import { AUDIT_CATEGORIES, categoryOf, isOnline } from '@core/domain/audit';
+import { Search, Filter, Clock, User, Tag, ArrowLeft } from 'lucide-react';
+import { motion } from 'framer-motion';
+
+interface ActivityAuditProps {
+    selectedButcheryId: string;
+    onBack: () => void;
+}
+
+export const ActivityAudit: React.FC<ActivityAuditProps> = ({ selectedButcheryId, onBack }) => {
+    const { user } = useAuthStore();
+    const [activities, setActivities] = useState<SystemActivity[]>([]);
+    const [searchTerm, setSearchTerm] = useState('');
+    const [filterType, setFilterType] = useState('all');
+
+    const [team, setTeam] = useState<TeamUser[]>([]);
+    const [now, setNow] = useState(Date.now());
+
+    useEffect(() => {
+        const load = async () => {
+            // Logged events plus every sale and void for this branch, newest first
+            const acts = await db.getAuditFeed(selectedButcheryId, 200);
+            setActivities(acts);
+            if (user) setTeam(db.getUsers(user.ownerId || user.id));
+        };
+        load();
+        const unsub = db.subscribe(load);
+        const tick = setInterval(() => setNow(Date.now()), 30000); // keeps "online now" honest between updates
+        return () => { unsub(); clearInterval(tick); };
+    }, [selectedButcheryId, user?.id]);
+
+    const formatTime = (isoString: string) => {
+        const date = new Date(isoString);
+        return date.toLocaleString([], { 
+            month: 'short', day: 'numeric', 
+            hour: '2-digit', minute: '2-digit', second: '2-digit' 
+        });
+    };
+
+    const filteredActivities = activities.filter(a => {
+        const matchesSearch = a.message.toLowerCase().includes(searchTerm.toLowerCase()) || 
+                              (a.userName || '').toLowerCase().includes(searchTerm.toLowerCase());
+        const matchesType = filterType === 'all' || categoryOf(a.type) === filterType;
+        return matchesSearch && matchesType;
+    });
+
+    const getTypeIcon = (type: string) => {
+        switch (categoryOf(type)) {
+            case 'sales': return <i className="fas fa-shopping-cart text-green-600"></i>;
+            case 'inventory': return <i className="fas fa-boxes text-blue-600"></i>;
+            case 'wastage': return <i className="fas fa-trash text-red-600"></i>;
+            case 'team': return <i className="fas fa-user-shield text-purple-600"></i>;
+            default: return <i className="fas fa-bolt text-slate-600"></i>;
+        }
+    };
+
+    const getTypeColor = (type: string) => {
+        switch (categoryOf(type)) {
+            case 'sales': return 'bg-green-50 border-green-100';
+            case 'inventory': return 'bg-blue-50 border-blue-100';
+            case 'wastage': return 'bg-red-50 border-red-100';
+            case 'team': return 'bg-purple-50 border-purple-100';
+            default: return 'bg-slate-50 border-slate-100';
+        }
+    };
+
+    const memberName = (m: any) => `${m.firstName || ''} ${m.lastName || ''}`.trim() || m.name || m.email;
+
+    return (
+        <div className="space-y-6 animate-slide-up pb-20">
+            <div className="flex items-center gap-4">
+                <button 
+                    onClick={onBack}
+                    className="p-2 bg-white rounded-xl shadow-sm hover:bg-slate-50 transition-colors border border-slate-200"
+                >
+                    <ArrowLeft size={20} className="text-slate-600" />
+                </button>
+                <div>
+                    <h1 className="text-2xl font-black text-slate-900">Activity Audit Log</h1>
+                    <p className="text-slate-500 text-sm font-medium">Detailed history of all system events and user actions.</p>
+                </div>
+            </div>
+
+            <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200">
+                <h2 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">
+                    Team presence &bull; {team.filter(m => isOnline(m.lastSeenAt, now)).length} online now
+                </h2>
+                <div className="flex flex-wrap gap-3">
+                    {team.map(m => {
+                        const online = isOnline(m.lastSeenAt, now);
+                        return (
+                            <div key={m.id} className="flex items-center gap-3 px-4 py-2 rounded-2xl bg-slate-50 border border-slate-100">
+                                <span className={`w-2.5 h-2.5 rounded-full ${online ? 'bg-green-500 animate-pulse' : 'bg-slate-300'}`}></span>
+                                <div>
+                                    <p className="text-xs font-black text-slate-800">{memberName(m)}</p>
+                                    <p className="text-[10px] text-slate-400 uppercase tracking-widest">
+                                        {m.role} &bull; {online ? 'online' : m.lastSeenAt ? `last seen ${formatTime(m.lastSeenAt)}` : 'not seen yet'}
+                                    </p>
+                                </div>
+                            </div>
+                        );
+                    })}
+                    {team.length === 0 && <p className="text-xs text-slate-400 italic">No team members yet.</p>}
+                </div>
+            </div>
+
+            <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200 flex flex-col md:flex-row gap-4">
+                <div className="relative flex-1">
+                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" size={20} />
+                    <input 
+                        type="text" 
+                        placeholder="Search by user or action..." 
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all font-medium"
+                    />
+                </div>
+                <div className="relative w-full md:w-64">
+                    <Filter className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-400" size={20} />
+                    <select 
+                        value={filterType}
+                        onChange={(e) => setFilterType(e.target.value)}
+                        className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all font-medium appearance-none"
+                    >
+                        <option value="all">All Activity Types</option>
+                        <option value="sales">Sales & Voids</option>
+                        <option value="inventory">Stock & Items</option>
+                        <option value="wastage">Wastage</option>
+                        <option value="team">Team & Logins</option>
+                    </select>
+                </div>
+            </div>
+
+            <div className="bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+                <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                        <thead>
+                            <tr className="bg-slate-50 border-b border-slate-200 text-[10px] uppercase tracking-widest text-slate-500">
+                                <th className="p-4 font-black">Type</th>
+                                <th className="p-4 font-black">Action Details</th>
+                                <th className="p-4 font-black">User</th>
+                                <th className="p-4 font-black">Timestamp</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {filteredActivities.map((a, idx) => (
+                                <motion.tr 
+                                    initial={{ opacity: 0, y: 10 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    transition={{ delay: idx * 0.02 }}
+                                    key={a.id} 
+                                    className="border-b border-slate-100 hover:bg-slate-50 transition-colors"
+                                >
+                                    <td className="p-4">
+                                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center border ${getTypeColor(a.type)}`}>
+                                            {getTypeIcon(a.type)}
+                                        </div>
+                                    </td>
+                                    <td className="p-4">
+                                        <p className="font-bold text-slate-800 text-sm">{a.message}</p>
+                                    </td>
+                                    <td className="p-4">
+                                        <div className="flex items-center gap-2">
+                                            <div className="w-6 h-6 rounded-full bg-slate-200 flex items-center justify-center text-[10px] font-black text-slate-600 uppercase">
+                                                {(a.userName || '?').charAt(0)}
+                                            </div>
+                                            <div>
+                                                <p className="text-sm font-bold text-slate-700">{a.userName || 'System'}</p>
+                                                <p className="text-[10px] text-slate-400 uppercase tracking-widest">{a.userRole || 'system'}</p>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td className="p-4">
+                                        <div className="flex items-center gap-2 text-slate-500 text-xs font-medium">
+                                            <Clock size={14} />
+                                            {formatTime(a.timestamp)}
+                                        </div>
+                                    </td>
+                                </motion.tr>
+                            ))}
+                            {filteredActivities.length === 0 && (
+                                <tr>
+                                    <td colSpan={4} className="p-12 text-center text-slate-400">
+                                        <i className="fas fa-search text-3xl mb-3 opacity-50"></i>
+                                        <p className="font-medium">No activities found matching your criteria.</p>
+                                    </td>
+                                </tr>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    );
+};
+----- END OF FILE src/ui/pages/ActivityAudit.tsx -----
+
+### CHANGE 17 - REPLACE THE ENTIRE FILE: src/ui/pages/Dashboard.tsx
+Use exactly this as the whole content of the file:
+
+----- START OF FILE src/ui/pages/Dashboard.tsx -----
+import React, { useEffect, useState, useContext, useMemo } from 'react';
+import { db } from '@infra/db';
+import { canViewFinancials, isOwnerOrDeveloper } from '@core/domain/access';
+import { categoryOf } from '@core/domain/audit';
+import { useAuthStore } from '@infra/store/authStore';
+import { Butchery, SystemActivity, Sale, Business } from '@core/domain/types';
+import { Toast } from '../components/Toast';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
+import { MarketPulse } from '../components/MarketPulse';
+
+interface DashboardProps {
+  selectedButcheryId: string;
+  onNavigateToLowStock?: () => void;
+  onSelectButchery?: (id: string) => void;
+  onNavigateToSettings?: () => void;
+  onNavigateToActivityAudit?: () => void;
+}
+
+export const Dashboard: React.FC<DashboardProps> = ({ 
+    selectedButcheryId, 
+    onNavigateToLowStock, 
+    onSelectButchery,
+    onNavigateToSettings,
+    onNavigateToActivityAudit
+}) => {
+  const { user } = useAuthStore();
+  const [butcheries, setButcheries] = useState<Butchery[]>([]);
+  const [parentBusiness, setParentBusiness] = useState<Business | null>(null);
+  const [sales, setSales] = useState<Sale[]>([]);
+  const [lowStockCount, setLowStockCount] = useState(0);
+  const [activities, setActivities] = useState<SystemActivity[]>([]);
+  
+  // Branch Creation State
+  const [isAddingBranch, setIsAddingBranch] = useState(false);
+  const [newBranchName, setNewBranchName] = useState('');
+  const [newBranchLocation, setNewBranchLocation] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const [toast, setToast] = useState<any>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    const load = async () => {
+      if (!user) return;
+      setIsLoading(true);
+      
+      const list = db.getAllButcheriesForUser(user);
+      setButcheries(list);
+
+      const rootOwnerId = user.ownerId || user.id;
+      const businesses = db.getBusinesses(rootOwnerId);
+      
+      if (businesses.length > 0) {
+          setParentBusiness(businesses[0]);
+      } else {
+          console.warn("Dashboard: No parent business found for ID:", rootOwnerId);
+      }
+
+      if (selectedButcheryId) {
+          const now = new Date();
+          const s = await db.getSalesForMonth(selectedButcheryId, now.getFullYear(), now.getMonth());
+          setSales(s);
+
+          const inv = db.getInventory(selectedButcheryId);
+          setLowStockCount(inv.filter(i => i.currentStock <= i.minStock).length);
+          
+          // Owners only: the live activity feed (sales, voids, stock changes, logins ...)
+          const acts = isOwnerOrDeveloper(user) ? await db.getAuditFeed(selectedButcheryId, 8) : [];
+          setActivities(acts);
+      }
+      setIsLoading(false);
+    };
+    load();
+    const unsub = db.subscribe(load);
+    return unsub;
+  }, [user, selectedButcheryId]);
+
+  // What this person may see: money figures need "View Analytics"; running the business is for owners.
+  const showFinancials = canViewFinancials(user);
+  const isOwner = isOwnerOrDeveloper(user);
+
+  // --- Intelligence Computations ---
+  const todayRevenue = useMemo(() => {
+      // CTO FIX: Parse timestamps to local Date objects to avoid UTC string mismatch
+      const todayStr = new Date().toDateString();
+      return sales.filter(s => new Date(s.timestamp).toDateString() === todayStr)
+                  .reduce((acc, s) => acc + s.totalAmount, 0);
+  }, [sales]);
+
+  const todaySaleCount = useMemo(() => {
+      const todayStr = new Date().toDateString();
+      return sales.filter(s => new Date(s.timestamp).toDateString() === todayStr).length;
+  }, [sales]);
+
+  const projectedMonth = useMemo(() => {
+      const now = new Date();
+      const currentMonth = now.getMonth();
+      const currentYear = now.getFullYear();
+      const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+      const daysSoFar = now.getDate();
+      
+      // CTO FIX: Compare local month/year instead of UTC string prefix
+      const monthSales = sales.filter(s => {
+          const d = new Date(s.timestamp);
+          return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
+      });
+      const monthTotal = monthSales.reduce((acc, s) => acc + s.totalAmount, 0);
+      
+      if (daysSoFar === 0) return 0; // Should not happen, but safety first
+      
+      // Projection: (Average Daily Revenue so far) * Total Days in Month
+      return (monthTotal / daysSoFar) * daysInMonth;
+  }, [sales]);
+
+  const hourlyPulse = useMemo(() => {
+      const hours: Record<number, number> = {};
+      
+      // CTO FIX: Parse timestamps to local Date objects to avoid UTC string mismatch
+      const todayStr = new Date().toDateString();
+      const todaysSales = sales.filter(s => new Date(s.timestamp).toDateString() === todayStr);
+
+      // Find the range of hours to display (default 6 AM to 8 PM, expand if needed)
+      let minHour = 6;
+      let maxHour = 20;
+
+      todaysSales.forEach(s => {
+          const h = new Date(s.timestamp).getHours();
+          if (h < minHour) minHour = h;
+          if (h > maxHour) maxHour = h;
+      });
+
+      // Initialize the dynamic range
+      for (let i = minHour; i <= maxHour; i++) hours[i] = 0;
+
+      todaysSales.forEach(s => {
+          const h = new Date(s.timestamp).getHours();
+          hours[h] += s.totalAmount;
+      });
+      
+      return Object.entries(hours).map(([hour, val]) => ({ hour: `${hour}:00`, val }));
+  }, [sales]);
+
+  const handleCreateBranch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    if (!newBranchName.trim()) {
+        setToast({ msg: 'Branch name is required', type: 'warning' });
+        return;
+    }
+
+    setIsSubmitting(true);
+    try {
+        const rootOwnerId = user.ownerId || user.id;
+
+        // Auto-heal: If parent business doesn't exist, create it immediately
+        let currentBusiness = parentBusiness;
+        if (!currentBusiness) {
+            const newBizPayload = {
+                name: `${user.firstName || user.name || 'My'} Butchery Enterprise`,
+                address: newBranchLocation || 'Headquarters',
+                contactNumber: user.phoneNumber || '',
+                ownerId: rootOwnerId
+            };
+            const createdBiz = await db.write('businesses', newBizPayload);
+            currentBusiness = createdBiz as Business;
+            setParentBusiness(currentBusiness);
+            if (user.role === 'owner') {
+                await db.updateUser(user.id, { businessId: currentBusiness.id });
+            }
+        }
+
+        const newBranch: Omit<Butchery, 'id'> = {
+            businessId: currentBusiness.id,
+            name: newBranchName,
+            location: newBranchLocation || 'Main Street',
+            ownerId: rootOwnerId
+        };
+
+        const result = await db.write('butcheries', newBranch);
+        setToast({ msg: 'New branch deployed successfully', type: 'success' });
+        setIsAddingBranch(false);
+        setNewBranchName('');
+        setNewBranchLocation('');
+        
+        // Auto-select the newly created branch
+        if (onSelectButchery && result.id) {
+            onSelectButchery(result.id);
+        }
+    } catch (err) {
+        console.error("Branch creation failed:", err);
+        setToast({ msg: 'Failed to deploy branch. Try again.', type: 'error' });
+    } finally {
+        setIsSubmitting(false);
+    }
+  };
+
+  // CTO Helper: Smart Timestamp Formatting
+  const formatActivityTime = (isoString: string) => {
+      const date = new Date(isoString);
+      const now = new Date();
+      const isToday = date.toDateString() === now.toDateString();
+      const isYesterday = new Date(now.setDate(now.getDate() - 1)).toDateString() === date.toDateString();
+      
+      const timeStr = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      
+      if (isToday) return `Today, ${timeStr}`;
+      if (isYesterday) return `Yesterday, ${timeStr}`;
+      return `${date.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${timeStr}`;
+  };
+
+  return (
+    <div className="space-y-8 pb-20 animate-slide-up">
+      {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
+      
+      <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <div>
+          <h2 className="text-4xl font-black text-slate-900 tracking-tight">Enterprise Console</h2>
+          <div className="flex items-center gap-3 mt-1">
+            <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+            <p className="text-slate-500 font-bold text-xs uppercase tracking-widest">{user?.firstName || user?.email}'s Network Pulse</p>
+          </div>
+        </div>
+      </header>
+
+      {/* CTO FEATURE: Onboarding Nudge - Financial Logic */}
+      {isOwner && parentBusiness && !parentBusiness.costingMethod && (
+          <div className="bg-amber-500 text-white p-8 rounded-[2rem] shadow-glow-orange flex flex-col md:flex-row items-center justify-between gap-6 animate-pop">
+              <div className="flex items-center gap-6">
+                  <div className="w-14 h-14 bg-white/20 rounded-2xl flex items-center justify-center text-2xl shrink-0">
+                      <i className="fas fa-calculator"></i>
+                  </div>
+                  <div>
+                      <h3 className="text-xl font-black uppercase tracking-wide">Action Required: Financial Logic</h3>
+                      <p className="text-white/90 font-medium text-sm mt-1">
+                          You haven't selected a Costing Method (FIFO/AVCO) yet. 
+                          Your Gross Profit calculations will be disabled until this is configured.
+                      </p>
+                  </div>
+              </div>
+              <button 
+                  onClick={onNavigateToSettings}
+                  className="px-8 py-3 bg-white text-amber-600 rounded-xl font-black text-xs uppercase tracking-widest shadow-lg hover:bg-amber-50 transition-all whitespace-nowrap"
+              >
+                  Configure Now <i className="fas fa-arrow-right ml-2"></i>
+              </button>
+          </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          {/* Main Visual Intelligence */}
+          <div className="lg:col-span-8 space-y-8">
+              {!showFinancials && (
+                  <div className="bg-white p-10 rounded-[3rem] shadow-premium border border-slate-100">
+                      <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Stock Alerts</p>
+                      <p className="text-5xl font-black text-slate-900 tracking-tighter">{lowStockCount}</p>
+                      <p className="mt-2 text-slate-500 text-sm font-medium">item{lowStockCount === 1 ? '' : 's'} at or below minimum stock</p>
+                      {lowStockCount > 0 && onNavigateToLowStock && (
+                          <button onClick={onNavigateToLowStock} className="mt-6 px-6 py-3 bg-slate-900 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-slate-700 transition">
+                              View low stock
+                          </button>
+                      )}
+                  </div>
+              )}
+              {showFinancials && (<>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                  <div className="bg-white p-10 rounded-[3rem] shadow-premium border border-slate-100 relative overflow-hidden group hover:shadow-2xl hover:-translate-y-1 transition-all duration-300">
+                      <div className="relative z-10">
+                          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Projected Monthly Revenue</p>
+                          <p className="text-5xl font-black text-slate-900 tracking-tighter">R{projectedMonth.toLocaleString(undefined, { maximumFractionDigits: 0 })}</p>
+                          <div className="mt-4 flex items-center gap-2 text-primary-600 font-black text-[10px] uppercase">
+                              <i className="fas fa-magic"></i>
+                              <span>Based on this month's daily average</span>
+                          </div>
+                      </div>
+                      <div className="absolute bottom-0 right-0 w-40 h-40 bg-primary-500/5 blur-[80px] -mr-10 -mb-10 group-hover:bg-primary-500/10 transition-colors duration-500"></div>
+                  </div>
+
+                  <div className="bg-white p-10 rounded-[3rem] shadow-premium border border-slate-100 relative overflow-hidden hover:shadow-2xl hover:-translate-y-1 transition-all duration-300">
+                      <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">Today's Performance</p>
+                      <p className="text-5xl font-black text-slate-900 tracking-tighter">R{todayRevenue.toLocaleString()}</p>
+                      <div className="mt-4 flex items-center gap-2 text-green-500 font-black text-[10px] uppercase">
+                          <i className="fas fa-receipt"></i>
+                          <span>{todaySaleCount} sale{todaySaleCount === 1 ? '' : 's'} today</span>
+                      </div>
+                  </div>
+              </div>
+
+              {/* Gemini Market Pulse (Stage 5 Integration) */}
+              <MarketPulse />
+
+              {/* Hourly Pulse Heatmap */}
+              <div className="bg-white p-10 rounded-[3.5rem] shadow-premium border border-slate-100 hover:shadow-2xl hover:-translate-y-1 transition-all duration-300">
+                  <div className="flex justify-between items-center mb-10">
+                      <div>
+                        <h3 className="text-lg font-black text-slate-900 uppercase tracking-widest">Business Pulse</h3>
+                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">Hourly Revenue Distribution</p>
+                      </div>
+                      <i className="fas fa-bolt text-primary-500"></i>
+                  </div>
+                  <div className="h-80">
+                      <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={hourlyPulse}>
+                              <XAxis dataKey="hour" axisLine={false} tickLine={false} fontSize={10} fontWeight="800" stroke="#94a3b8" />
+                              <Tooltip cursor={{fill: '#f8fafc'}} contentStyle={{borderRadius: '24px', border: 'none', boxShadow: '0 20px 50px rgba(0,0,0,0.1)'}} />
+                              <Bar dataKey="val" fill="#ea580c" radius={[10, 10, 0, 0]} />
+                          </BarChart>
+                      </ResponsiveContainer>
+                  </div>
+              </div>
+              </>)}
+          </div>
+
+          {/* Right Sidebar: Operational Audit */}
+          <div className="lg:col-span-4 space-y-6">
+              <div className="bg-slate-900 text-white p-10 rounded-[3.5rem] shadow-2xl relative overflow-hidden flex flex-col h-full max-h-[600px] hover:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)] hover:-translate-y-1 transition-all duration-300">
+                  <h3 className="text-xl font-black mb-8 flex items-center gap-3 shrink-0">
+                      <i className="fas fa-layer-group text-primary-500"></i> Local Network
+                  </h3>
+                  
+                  <div className="space-y-4 overflow-y-auto scrollbar-hide flex-1 pr-2">
+                      {butcheries.length === 0 ? (
+                          <div className="flex flex-col items-center justify-center h-40 text-center opacity-70">
+                              <i className="fas fa-store-slash text-3xl mb-3 text-slate-500"></i>
+                              <p className="text-sm font-bold text-slate-300">No Active Branches</p>
+                              <p className="text-[10px] text-slate-500 uppercase tracking-widest mt-1">System requires at least one branch</p>
+                              {isOwner && (<button 
+                                onClick={() => setIsAddingBranch(true)}
+                                className="mt-4 px-6 py-2 bg-primary-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-primary-500 transition-colors"
+                              >
+                                Initialize Main Branch
+                              </button>)}
+                          </div>
+                      ) : (
+                          butcheries.map(b => (
+                              <button key={b.id} onClick={() => onSelectButchery?.(b.id)} className={`w-full flex items-center justify-between p-5 rounded-[2rem] transition-all border ${selectedButcheryId === b.id ? 'bg-white text-slate-950 border-white shadow-xl scale-[1.02]' : 'bg-slate-800 text-slate-400 border-slate-700 hover:bg-slate-800 hover:text-white'}`}>
+                                  <div className="flex items-center gap-4">
+                                      <div className={`w-10 h-10 rounded-2xl flex items-center justify-center ${selectedButcheryId === b.id ? 'bg-primary-50 text-primary-600' : 'bg-slate-700'}`}>
+                                          <i className="fas fa-store-alt text-sm"></i>
+                                      </div>
+                                      <div className="text-left">
+                                          <span className="font-black text-xs block">{b.name}</span>
+                                          <span className="text-[9px] uppercase tracking-wider opacity-60 block">{b.location}</span>
+                                      </div>
+                                  </div>
+                                  {selectedButcheryId === b.id && <i className="fas fa-check-circle text-primary-600"></i>}
+                              </button>
+                          ))
+                      )}
+                  </div>
+
+                  {isOwner && (
+                  <div className="mt-8 pt-6 border-t border-slate-800 shrink-0">
+                      <button onClick={() => setIsAddingBranch(true)} className="w-full py-5 border-2 border-dashed border-slate-700 rounded-[2rem] text-slate-500 font-black text-[10px] tracking-widest uppercase hover:border-primary-500 hover:text-primary-500 transition-all flex items-center justify-center gap-3">
+                          <i className="fas fa-plus"></i> Expand Enterprise
+                      </button>
+                  </div>
+                  )}
+              </div>
+
+              {isOwner && (
+              <div 
+                  className="bg-white p-10 rounded-[3.5rem] shadow-premium border border-slate-100 cursor-pointer hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 group"
+                  onClick={onNavigateToActivityAudit}
+              >
+                  <div className="flex justify-between items-center mb-8 border-b border-slate-50 pb-4">
+                      <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Real-time Activity Audit</h3>
+                      <i className="fas fa-arrow-right text-slate-300 group-hover:text-primary-500 transition-colors"></i>
+                  </div>
+                  <div className="space-y-8">
+                      {activities.map(a => (
+                          <div key={a.id} className="flex gap-5">
+                              <div className={`w-10 h-10 rounded-2xl shrink-0 flex items-center justify-center text-xs font-black shadow-sm ${categoryOf(a.type) === 'sales' ? 'bg-green-50 text-green-600' : 'bg-slate-50 text-slate-400'}`}>
+                                  {categoryOf(a.type) === 'sales' ? <i className="fas fa-shopping-cart"></i> : <i className="fas fa-user-edit"></i>}
+                              </div>
+                              <div>
+                                  <p className="text-xs font-black text-slate-800 leading-tight">{a.message}</p>
+                                  <p className="text-[9px] text-slate-400 font-bold uppercase mt-1">{a.userName} &bull; {formatActivityTime(a.timestamp)}</p>
+                              </div>
+                          </div>
+                      ))}
+                      {activities.length === 0 && <p className="text-xs text-slate-400 italic">No recent activity logged.</p>}
+                  </div>
+              </div>
+              )}
+          </div>
+      </div>
+
+      {/* MODAL: Add Branch */}
+      {isAddingBranch && (
+        <div className="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-2xl flex items-center justify-center p-6 animate-[fadeIn_0.3s]">
+          <div className="bg-white rounded-[3rem] p-12 max-w-lg w-full shadow-2xl animate-pop relative overflow-hidden">
+             <div className="absolute top-0 right-0 w-32 h-32 bg-primary-500/10 blur-[60px] -mr-10 -mt-10"></div>
+             
+             <div className="mb-8">
+                 <div className="w-16 h-16 bg-slate-900 rounded-3xl flex items-center justify-center text-white text-2xl mb-6 shadow-xl">
+                     <i className="fas fa-building"></i>
+                 </div>
+                 <h3 className="text-3xl font-black text-slate-900 tracking-tight">Expand Enterprise</h3>
+                 <p className="text-slate-400 font-bold text-xs uppercase tracking-widest mt-2">Deploy a new physical branch</p>
+             </div>
+
+             <form onSubmit={handleCreateBranch} className="space-y-6">
+                 <div>
+                     <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 ml-1">Branch Identity</label>
+                     <input 
+                        required 
+                        autoFocus
+                        placeholder="e.g. Manzini CBD Branch" 
+                        className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-black text-slate-800"
+                        value={newBranchName}
+                        onChange={e => setNewBranchName(e.target.value)}
+                     />
+                 </div>
+                 <div>
+                     <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3 ml-1">Physical Location</label>
+                     <input 
+                        required 
+                        placeholder="City / Region" 
+                        className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-bold text-slate-800"
+                        value={newBranchLocation}
+                        onChange={e => setNewBranchLocation(e.target.value)}
+                     />
+                 </div>
+
+                 <div className="pt-8 flex gap-4">
+                     <button type="button" onClick={() => setIsAddingBranch(false)} className="flex-1 py-4 font-black text-slate-400 uppercase text-xs hover:text-slate-600 transition-colors">Cancel</button>
+                     <button 
+                        type="submit" 
+                        disabled={isSubmitting} 
+                        className="flex-[2] bg-slate-950 text-white rounded-2xl font-black shadow-premium hover:bg-primary-600 transition-all uppercase tracking-widest text-xs flex items-center justify-center gap-3"
+                     >
+                        {isSubmitting ? <i className="fas fa-spinner fa-spin"></i> : <i className="fas fa-rocket"></i>}
+                        Deploy Branch
+                     </button>
+                 </div>
+             </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+----- END OF FILE src/ui/pages/Dashboard.tsx -----

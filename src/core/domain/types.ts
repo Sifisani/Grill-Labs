@@ -27,6 +27,8 @@ export interface User {
   phoneNumber?: string;
   role: UserRole;
   permissions: Permission[];
+  lastSeenAt?: string; // last time their app checked in (about once a minute while open)
+  lastLoginAt?: string;
   createdAt: string;
   passwordHash?: string;
   password?: string;
@@ -151,7 +153,7 @@ export interface Sale {
 export interface SystemActivity {
   id: string;
   butcheryId: string;
-  type: 'admin' | 'sale' | 'system';
+  type: string; // e.g. INVENTORY_ADD, WASTAGE_LOGGED, LOGIN, USER_CREATE (sales and voids are read from the sales records)
   message: string;
   userName?: string;
   userRole?: string;

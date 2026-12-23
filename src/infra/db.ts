@@ -97,6 +97,9 @@ class DatabaseFacade {
     // --- Activity & Metrics ---
     public async logActivity(bid: string, type: string, msg: string, user: User) { return this.activitySrc.logActivity(bid, type, msg, user); }
     public async getActivities(bid: string, limitCount = 15): Promise<SystemActivity[]> { return this.activitySrc.getActivities(bid, limitCount); }
+    public async getAuditFeed(bid: string, limitCount = 100): Promise<SystemActivity[]> { return this.activitySrc.getAuditFeed(bid, limitCount); }
+    public async recordLogin(user: User) { return this.activitySrc.recordLogin(user); }
+    public async touchPresence(user: User) { return this.activitySrc.touchPresence(user); }
     public async getAllActivityLogs(): Promise<SystemActivity[]> { return this.activitySrc.getAllActivityLogs(); }
     public async getSystemStats() { return this.metricsSrc.getSystemStats(); }
 

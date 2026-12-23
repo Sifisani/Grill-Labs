@@ -4,6 +4,7 @@ import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } f
 import { doc, setDoc } from 'firebase/firestore';
 import { COLLS } from './config';
 import { WriteOp, buildStockOps, round2, round4 } from './stockOps';
+import { buildAuditFeed } from '@core/domain/audit';
 
 export class AuthService {
     constructor(private core: DatabaseCore) {}
@@ -442,10 +443,32 @@ export class ActivityService {
             type,
             message: msg,
             userId: user.id,
-            userName: user.name,
+            userName: user.name || `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
+            userRole: user.role,
             timestamp: new Date().toISOString(),
-            ownerId: user.ownerId
+            ownerId: user.ownerId || user.id
         });
+    }
+
+    /** Logged events plus every sale and void for this branch, newest first (see buildAuditFeed). */
+    async getAuditFeed(bid: string, limitCount = 100): Promise<any[]> {
+        return buildAuditFeed(this.core.cache.activity || [], this.core.cache.sales || [], bid, limitCount);
+    }
+
+    /** Records that someone signed in, and stamps their profile so owners can see who is online. */
+    async recordLogin(user: User): Promise<void> {
+        const now = new Date().toISOString();
+        try {
+            await this.core.update(COLLS.USERS, user.id, { lastLoginAt: now, lastSeenAt: now });
+        } catch (e) {
+            console.warn('Could not stamp last sign-in on the profile:', e); // the login is still logged below
+        }
+        await this.logActivity(user.butcheryId || 'all', 'LOGIN', `${user.name || user.firstName || user.email} signed in`, user);
+    }
+
+    /** Heartbeat: "this person's app is open right now". Called about once a minute while the app is visible. */
+    async touchPresence(user: User): Promise<void> {
+        await this.core.update(COLLS.USERS, user.id, { lastSeenAt: new Date().toISOString() });
     }
     
     async getActivities(bid: string, limitCount = 15): Promise<any[]> { 

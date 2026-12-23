@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useContext } from 'react';
 import { db } from '@infra/db';
 import { useAuthStore } from '@infra/store/authStore';
-import { SystemActivity } from '@core/domain/types';
+import { SystemActivity, User as TeamUser } from '@core/domain/types';
+import { AUDIT_CATEGORIES, categoryOf, isOnline } from '@core/domain/audit';
 import { Search, Filter, Clock, User, Tag, ArrowLeft } from 'lucide-react';
 import { motion } from 'framer-motion';
 
@@ -16,16 +17,21 @@ export const ActivityAudit: React.FC<ActivityAuditProps> = ({ selectedButcheryId
     const [searchTerm, setSearchTerm] = useState('');
     const [filterType, setFilterType] = useState('all');
 
+    const [team, setTeam] = useState<TeamUser[]>([]);
+    const [now, setNow] = useState(Date.now());
+
     useEffect(() => {
         const load = async () => {
-            // Get more activities for the dedicated page (e.g., 100)
-            const acts = await db.getActivities(selectedButcheryId, 100);
+            // Logged events plus every sale and void for this branch, newest first
+            const acts = await db.getAuditFeed(selectedButcheryId, 200);
             setActivities(acts);
+            if (user) setTeam(db.getUsers(user.ownerId || user.id));
         };
         load();
         const unsub = db.subscribe(load);
-        return unsub;
-    }, [selectedButcheryId]);
+        const tick = setInterval(() => setNow(Date.now()), 30000); // keeps "online now" honest between updates
+        return () => { unsub(); clearInterval(tick); };
+    }, [selectedButcheryId, user?.id]);
 
     const formatTime = (isoString: string) => {
         const date = new Date(isoString);
@@ -38,27 +44,31 @@ export const ActivityAudit: React.FC<ActivityAuditProps> = ({ selectedButcheryId
     const filteredActivities = activities.filter(a => {
         const matchesSearch = a.message.toLowerCase().includes(searchTerm.toLowerCase()) || 
                               (a.userName || '').toLowerCase().includes(searchTerm.toLowerCase());
-        const matchesType = filterType === 'all' || a.type === filterType;
+        const matchesType = filterType === 'all' || categoryOf(a.type) === filterType;
         return matchesSearch && matchesType;
     });
 
     const getTypeIcon = (type: string) => {
-        switch (type) {
-            case 'sale': return <i className="fas fa-shopping-cart text-green-600"></i>;
+        switch (categoryOf(type)) {
+            case 'sales': return <i className="fas fa-shopping-cart text-green-600"></i>;
             case 'inventory': return <i className="fas fa-boxes text-blue-600"></i>;
-            case 'admin': return <i className="fas fa-user-shield text-purple-600"></i>;
+            case 'wastage': return <i className="fas fa-trash text-red-600"></i>;
+            case 'team': return <i className="fas fa-user-shield text-purple-600"></i>;
             default: return <i className="fas fa-bolt text-slate-600"></i>;
         }
     };
 
     const getTypeColor = (type: string) => {
-        switch (type) {
-            case 'sale': return 'bg-green-50 border-green-100';
+        switch (categoryOf(type)) {
+            case 'sales': return 'bg-green-50 border-green-100';
             case 'inventory': return 'bg-blue-50 border-blue-100';
-            case 'admin': return 'bg-purple-50 border-purple-100';
+            case 'wastage': return 'bg-red-50 border-red-100';
+            case 'team': return 'bg-purple-50 border-purple-100';
             default: return 'bg-slate-50 border-slate-100';
         }
     };
+
+    const memberName = (m: any) => `${m.firstName || ''} ${m.lastName || ''}`.trim() || m.name || m.email;
 
     return (
         <div className="space-y-6 animate-slide-up pb-20">
@@ -72,6 +82,29 @@ export const ActivityAudit: React.FC<ActivityAuditProps> = ({ selectedButcheryId
                 <div>
                     <h1 className="text-2xl font-black text-slate-900">Activity Audit Log</h1>
                     <p className="text-slate-500 text-sm font-medium">Detailed history of all system events and user actions.</p>
+                </div>
+            </div>
+
+            <div className="bg-white p-6 rounded-3xl shadow-sm border border-slate-200">
+                <h2 className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">
+                    Team presence &bull; {team.filter(m => isOnline(m.lastSeenAt, now)).length} online now
+                </h2>
+                <div className="flex flex-wrap gap-3">
+                    {team.map(m => {
+                        const online = isOnline(m.lastSeenAt, now);
+                        return (
+                            <div key={m.id} className="flex items-center gap-3 px-4 py-2 rounded-2xl bg-slate-50 border border-slate-100">
+                                <span className={`w-2.5 h-2.5 rounded-full ${online ? 'bg-green-500 animate-pulse' : 'bg-slate-300'}`}></span>
+                                <div>
+                                    <p className="text-xs font-black text-slate-800">{memberName(m)}</p>
+                                    <p className="text-[10px] text-slate-400 uppercase tracking-widest">
+                                        {m.role} &bull; {online ? 'online' : m.lastSeenAt ? `last seen ${formatTime(m.lastSeenAt)}` : 'not seen yet'}
+                                    </p>
+                                </div>
+                            </div>
+                        );
+                    })}
+                    {team.length === 0 && <p className="text-xs text-slate-400 italic">No team members yet.</p>}
                 </div>
             </div>
 
@@ -94,9 +127,10 @@ export const ActivityAudit: React.FC<ActivityAuditProps> = ({ selectedButcheryId
                         className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all font-medium appearance-none"
                     >
                         <option value="all">All Activity Types</option>
-                        <option value="sale">Sales & Transactions</option>
-                        <option value="inventory">Inventory Adjustments</option>
-                        <option value="admin">Admin Actions</option>
+                        <option value="sales">Sales & Voids</option>
+                        <option value="inventory">Stock & Items</option>
+                        <option value="wastage">Wastage</option>
+                        <option value="team">Team & Logins</option>
                     </select>
                 </div>
             </div>

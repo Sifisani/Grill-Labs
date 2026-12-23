@@ -77,6 +77,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const loggedInUser = res.user || db.getCurrentUser();
       if (loggedInUser) {
         set({ user: loggedInUser as User });
+        // Record the sign-in for the audit log; never let this block or break signing in.
+        db.recordLogin(loggedInUser as User).catch(e => console.warn('Could not record sign-in:', e));
       } else {
         console.warn("[AuthStore] Login succeeded but user object is missing from both cloud and local cache.");
       }
