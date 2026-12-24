@@ -35,6 +35,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
   const [nameInput, setNameInput] = useState('');
   const [selectedType, setSelectedType] = useState('Beef');
   const [selectedUom, setSelectedUom] = useState<'kg' | 'unit' | 'pack'>('kg');
+  const [catalogLinkId, setCatalogLinkId] = useState('');
   const [costPrice, setCostPrice] = useState<number>(0);
   const [sellingPrice, setSellingPrice] = useState<number>(0);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -95,6 +96,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
       setNameInput(item.name);
       setSelectedType(item.category);
       setSelectedUom(item.unit);
+      setCatalogLinkId(item.catalogItemId || '');
       setShowSuggestions(false);
   };
 
@@ -166,6 +168,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
         maxStock: max,
         unit: selectedUom,
         supplier: (formData.get('supplier') as string) || 'General',
+        ...(catalogLinkId && !catalogLinkId.startsWith('starter:') ? { masterItemId: catalogLinkId } : {}),
     };
 
     try {
@@ -203,6 +206,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
   const closeModal = () => {
       setIsModalOpen(false);
       setSelectedItem(null);
+      setCatalogLinkId('');
       setNameInput('');
       setCostPrice(0);
       setSellingPrice(0);
@@ -711,6 +715,7 @@ export const Inventory: React.FC<InventoryProps> = ({ selectedButcheryId, initia
                                   <select value={selectedUom} onChange={e => setSelectedUom(e.target.value as any)} className="w-full bg-slate-50 border-none rounded-2xl px-6 py-4 outline-none focus:ring-2 focus:ring-primary-500 font-black text-slate-700">
                                         <option value="kg">Weight (kg)</option>
                                         <option value="unit">Unit (ea)</option>
+                                        <option value="pack">Pack</option>
                                   </select>
                               </div>
                           </div>

@@ -211,6 +211,7 @@ export class DatabaseCore {
             { coll: COLLS.BUSINESSES, key: 'businesses', q: query(collection(this.db, COLLS.BUSINESSES), where('ownerId', '==', ownerId)) },
             { coll: COLLS.BUTCHERIES, key: 'butcheries', q: query(collection(this.db, COLLS.BUTCHERIES), where('ownerId', '==', ownerId)) },
             { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
+            { coll: COLLS.CATALOG_ITEMS, key: 'catalog', q: query(collection(this.db, COLLS.CATALOG_ITEMS), where('ownerId', '==', ownerId)) },
         ];
 
         // Only owners (and the developer) may list other users; for everyone else the rules would refuse the query.
@@ -252,7 +253,8 @@ export class DatabaseCore {
         const map: Record<string, string> = {
             [COLLS.INVENTORY_LOGS]: 'inventoryLogs',
             [COLLS.WASTAGE_LOGS]: 'wastageLogs',
-            [COLLS.MASTER_CATALOG]: 'masterCatalog'
+            [COLLS.MASTER_CATALOG]: 'masterCatalog',
+            [COLLS.CATALOG_ITEMS]: 'catalog'
         };
         return map[coll] || coll;
     }

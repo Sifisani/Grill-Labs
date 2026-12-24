@@ -3,6 +3,7 @@ import { db } from '@infra/db';
 import { LexiconItem, MasterCatalogItem } from '@core/domain/types';
 // Fix: Import catalogDiagnostics to enable search logging
 import { catalogDiagnostics } from '@core/shared/diagnostics';
+import { searchCatalog, starterAsCatalogItems } from '@core/domain/catalog';
 
 class CatalogService {
     // High-quality Icon Mappings (Layer 5)
@@ -45,40 +46,18 @@ class CatalogService {
         return this.CATEGORY_COLORS[category] || this.CATEGORY_COLORS['Other'];
     }
 
-    private FALLBACK_LEXICON: any[] = [
-        { name: 'Beef Brisket', category: 'Beef', defaultUnit: 'kg', tags: ['brisket', 'roast', 'slow cook'] },
-        { name: 'T-Bone Steak', category: 'Beef', defaultUnit: 'kg', tags: ['steak', 'grill', 't-bone'] },
-        { name: 'Pork Chops', category: 'Pork', defaultUnit: 'kg', tags: ['chops', 'grill', 'pan fry'] },
-        { name: 'Chicken Breast', category: 'Chicken', defaultUnit: 'kg', tags: ['breast', 'lean', 'fillet'] },
-        { name: 'Lamb Chops', category: 'Lamb', defaultUnit: 'kg', tags: ['chops', 'grill'] },
-        { name: 'Boerewors', category: 'Sausage', defaultUnit: 'kg', tags: ['sausage', 'braai'] },
-        { name: 'Coca-Cola 2L', category: 'Drinks', defaultUnit: 'unit', tags: ['coke', 'soda', 'cold drink'] }
-    ];
-
+    /**
+     * Suggestions while typing an item name: from this business's own catalog (names, other names and variants);
+     * before any starter packs have been added, from the built-in starter list so the form is useful straight away.
+     */
     public suggest(query: string): LexiconItem[] {
         if (!query || query.length < 1) return [];
-        const q = query.toLowerCase();
-        
-        // Use Master Catalog from DB, fallback to hardcoded if empty
-        let masterCatalog = db.getMasterCatalog();
-        if (!masterCatalog || masterCatalog.length === 0) {
-            masterCatalog = this.FALLBACK_LEXICON as any;
-        }
-        
-        const results = masterCatalog.filter(item => {
-            const nameMatch = item.name ? item.name.toLowerCase().includes(q) : false;
-            const tagMatch = item.tags ? item.tags.some(t => t.toLowerCase().includes(q)) : false;
-            const catMatch = item.category ? item.category.toLowerCase().includes(q) : false;
-            return nameMatch || tagMatch || catMatch;
-        }).map(item => ({
-            name: item.name || 'Unknown',
-            category: item.category || 'Other',
-            unit: item.defaultUnit || 'kg',
-            tags: item.tags || []
-        })).slice(0, 5);
+        const business = db.getCatalog();
+        const source = business.length > 0 ? business : starterAsCatalogItems();
+        const results = searchCatalog(source, query, 8);
 
-        // Fix: Add logging for diagnostic visibility
         if (results.length > 0 && results[0].name) {
+            const q = query.toLowerCase();
             catalogDiagnostics.logSearch({
                 query,
                 status: results[0].name.toLowerCase() === q ? 'high_confidence' : 'ambiguous',
@@ -87,7 +66,6 @@ class CatalogService {
                 alternatives: results.slice(1).map(r => ({ name: r.name, score: 60 }))
             });
         }
-        
         return results;
     }
 

@@ -1,0 +1,622 @@
+You are editing an existing React + TypeScript + Firebase app (a butchery POS). The starter-catalog files from the previous prompt already exist. Apply the numbered changes below.
+
+RULES FOR APPLYING THESE CHANGES
+- A "FIND / REPLACE" change gives text to FIND and text to REPLACE IT WITH. Replace exactly that text, once, in the file named.
+- A "CREATE THIS NEW FILE" change gives the complete content of a new file. Create it exactly as written.
+- Copy everything exactly, keeping indentation. Do not rename, reformat, reorder or "improve" anything else.
+- Do not touch any file that is not named. Add no dependencies. Do not delete anything.
+- If you cannot find the exact text for a FIND / REPLACE change, do NOT guess: skip it and tell me which change number could not be applied.
+- When finished, confirm the app compiles and list the change numbers you applied.
+
+### CHANGE 1 - src/infra/db/core.ts
+core.ts: listen to the business catalog
+
+----- FIND THIS EXACT TEXT -----
+            { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
+        ];
+----- REPLACE IT WITH -----
+            { coll: COLLS.INVENTORY, key: 'inventory', q: query(collection(this.db, COLLS.INVENTORY), where('ownerId', '==', ownerId)) },
+            { coll: COLLS.CATALOG_ITEMS, key: 'catalog', q: query(collection(this.db, COLLS.CATALOG_ITEMS), where('ownerId', '==', ownerId)) },
+        ];
+----- END OF CHANGE 1 -----
+
+### CHANGE 2 - src/infra/db/core.ts
+core.ts: cache name for the catalog
+
+----- FIND THIS EXACT TEXT -----
+            [COLLS.MASTER_CATALOG]: 'masterCatalog'
+----- REPLACE IT WITH -----
+            [COLLS.MASTER_CATALOG]: 'masterCatalog',
+            [COLLS.CATALOG_ITEMS]: 'catalog'
+----- END OF CHANGE 2 -----
+
+### CHANGE 3 - src/infra/db/services.ts
+services.ts: import CatalogItem
+
+----- FIND THIS EXACT TEXT -----
+import { User, LoginResponse, InventoryItem, Sale, Butchery, Business, RegisterData, ALL_PERMISSIONS } from '@core/domain/types';
+----- REPLACE IT WITH -----
+import { User, LoginResponse, InventoryItem, Sale, CatalogItem, Butchery, Business, RegisterData, ALL_PERMISSIONS } from '@core/domain/types';
+----- END OF CHANGE 3 -----
+
+### CHANGE 4 - src/infra/db/services.ts
+services.ts: more imports
+
+----- FIND THIS EXACT TEXT -----
+import { buildAuditFeed } from '@core/domain/audit';
+----- REPLACE IT WITH -----
+import { buildAuditFeed } from '@core/domain/audit';
+import { planStarterInstall, starterToCatalogDoc } from '@core/domain/catalog';
+import { StarterPackId } from '@core/shared/starterCatalog';
+----- END OF CHANGE 4 -----
+
+### CHANGE 5 - src/infra/db/services.ts
+services.ts: add the business catalog methods (end of CatalogService)
+
+----- FIND THIS EXACT TEXT -----
+    async migrateInventorySchema(): Promise<void> {}
+}
+----- REPLACE IT WITH -----
+    async migrateInventorySchema(): Promise<void> {}
+
+    // ---------------- The business's OWN catalog ----------------
+
+    /** This business's catalog, A-Z by category then name. Hidden (archived) items are left out unless asked for. */
+    getCatalog(includeHidden = false): CatalogItem[] {
+        const all: CatalogItem[] = this.core.cache.catalog || [];
+        return all
+            .filter(i => includeHidden || i.isActive !== false)
+            .slice()
+            .sort((a, b) =>
+                (a.category || '').localeCompare(b.category || '') ||
+                (a.subcategory || '').localeCompare(b.subcategory || '') ||
+                (a.name || '').localeCompare(b.name || ''));
+    }
+
+    async addCatalogItem(data: Partial<CatalogItem>, user: User): Promise<CatalogItem> {
+        const ownerId = user.ownerId || user.id;
+        const name = (data.name || '').trim();
+        if (!name) throw new Error('Please enter a name.');
+        const exists = this.getCatalog(true).some(i =>
+            i.category === data.category && (i.name || '').trim().toLowerCase() === name.toLowerCase());
+        if (exists) throw new Error(`"${name}" is already in your catalog.`);
+        const doc = {
+            name, category: data.category || 'Other', subcategory: (data.subcategory || '').trim(),
+            defaultUnit: data.defaultUnit || 'kg', aliases: data.aliases || [], variants: data.variants || [],
+            ownerId, isActive: true, createdAt: new Date().toISOString()
+        };
+        return await this.core.write(COLLS.CATALOG_ITEMS, doc) as CatalogItem;
+    }
+
+    async updateCatalogItem(id: string, data: Partial<CatalogItem>): Promise<void> {
+        const { id: _id, ownerId: _o, starterKey: _k, ...fields } = data as any; // identity never changes
+        await this.core.update(COLLS.CATALOG_ITEMS, id, fields);
+    }
+
+    /** Starter items are hidden (so "add missing items" never brings them back); your own items are erased. */
+    async removeCatalogItem(id: string): Promise<void> {
+        const item = (this.core.cache.catalog || []).find((i: CatalogItem) => i.id === id);
+        if (item?.starterKey) await this.core.update(COLLS.CATALOG_ITEMS, id, { isActive: false });
+        else await this.core.delete(COLLS.CATALOG_ITEMS, id);
+    }
+
+    async restoreCatalogItem(id: string): Promise<void> {
+        await this.core.update(COLLS.CATALOG_ITEMS, id, { isActive: true });
+    }
+
+    /**
+     * Copies the chosen starter packs into this business's catalog. Only items the business does not have yet are
+     * added: nothing is duplicated, hidden items stay hidden, and nothing the owner edited is overwritten.
+     */
+    async installStarterPacks(packIds: StarterPackId[], user: User): Promise<{ added: number; skipped: number }> {
+        const ownerId = user.ownerId || user.id;
+        const existing: CatalogItem[] = this.core.cache.catalog || [];
+        const toAdd = planStarterInstall(existing, packIds);
+        const now = new Date().toISOString();
+        const ops: WriteOp[] = toAdd.map(item => {
+            const doc = starterToCatalogDoc(item, ownerId, now);
+            return { kind: 'set' as const, coll: COLLS.CATALOG_ITEMS, id: doc.id, data: doc };
+        });
+        for (let i = 0; i < ops.length; i += 400) {
+            await this.core.commitOps(ops.slice(i, i + 400));
+        }
+        const requested = planStarterInstall([], packIds).length;
+        return { added: toAdd.length, skipped: requested - toAdd.length };
+    }
+}
+----- END OF CHANGE 5 -----
+
+### CHANGE 6 - src/infra/db.ts
+db.ts: imports
+
+----- FIND THIS EXACT TEXT -----
+import type { LoginResponse, User, Business, Butchery, InventoryItem, Sale, MasterCatalogItem, SystemActivity, InventoryLog, WastageLog, Message } from '@core/domain/types';
+----- REPLACE IT WITH -----
+import type { LoginResponse, User, Business, Butchery, InventoryItem, Sale, MasterCatalogItem, CatalogItem, SystemActivity, InventoryLog, WastageLog, Message } from '@core/domain/types';
+import type { StarterPackId } from '@core/shared/starterCatalog';
+----- END OF CHANGE 6 -----
+
+### CHANGE 7 - src/infra/db.ts
+db.ts: catalog methods
+
+----- FIND THIS EXACT TEXT -----
+    public getCatalogVersion(): number { return this.catalogSrc.getCatalogVersion(); }
+----- REPLACE IT WITH -----
+    public getCatalogVersion(): number { return this.catalogSrc.getCatalogVersion(); }
+    // The business's own catalog
+    public getCatalog(includeHidden = false): CatalogItem[] { return this.catalogSrc.getCatalog(includeHidden); }
+    public async addCatalogItem(data: Partial<CatalogItem>, user: User) { return this.catalogSrc.addCatalogItem(data, user); }
+    public async updateCatalogItem(id: string, data: Partial<CatalogItem>) { return this.catalogSrc.updateCatalogItem(id, data); }
+    public async removeCatalogItem(id: string) { return this.catalogSrc.removeCatalogItem(id); }
+    public async restoreCatalogItem(id: string) { return this.catalogSrc.restoreCatalogItem(id); }
+    public async installStarterPacks(packIds: StarterPackId[], user: User) { return this.catalogSrc.installStarterPacks(packIds, user); }
+----- END OF CHANGE 7 -----
+
+### CHANGE 8 - src/infra/services/catalogService.ts
+catalogService.ts: import
+
+----- FIND THIS EXACT TEXT -----
+import { catalogDiagnostics } from '@core/shared/diagnostics';
+----- REPLACE IT WITH -----
+import { catalogDiagnostics } from '@core/shared/diagnostics';
+import { searchCatalog, starterAsCatalogItems } from '@core/domain/catalog';
+----- END OF CHANGE 8 -----
+
+### CHANGE 9 - src/infra/services/catalogService.ts
+catalogService.ts: suggestions come from the business catalog
+
+----- FIND THIS EXACT TEXT -----
+    private FALLBACK_LEXICON: any[] = [
+        { name: 'Beef Brisket', category: 'Beef', defaultUnit: 'kg', tags: ['brisket', 'roast', 'slow cook'] },
+        { name: 'T-Bone Steak', category: 'Beef', defaultUnit: 'kg', tags: ['steak', 'grill', 't-bone'] },
+        { name: 'Pork Chops', category: 'Pork', defaultUnit: 'kg', tags: ['chops', 'grill', 'pan fry'] },
+        { name: 'Chicken Breast', category: 'Chicken', defaultUnit: 'kg', tags: ['breast', 'lean', 'fillet'] },
+        { name: 'Lamb Chops', category: 'Lamb', defaultUnit: 'kg', tags: ['chops', 'grill'] },
+        { name: 'Boerewors', category: 'Sausage', defaultUnit: 'kg', tags: ['sausage', 'braai'] },
+        { name: 'Coca-Cola 2L', category: 'Drinks', defaultUnit: 'unit', tags: ['coke', 'soda', 'cold drink'] }
+    ];
+
+    public suggest(query: string): LexiconItem[] {
+        if (!query || query.length < 1) return [];
+        const q = query.toLowerCase();
+        
+        // Use Master Catalog from DB, fallback to hardcoded if empty
+        let masterCatalog = db.getMasterCatalog();
+        if (!masterCatalog || masterCatalog.length === 0) {
+            masterCatalog = this.FALLBACK_LEXICON as any;
+        }
+        
+        const results = masterCatalog.filter(item => {
+            const nameMatch = item.name ? item.name.toLowerCase().includes(q) : false;
+            const tagMatch = item.tags ? item.tags.some(t => t.toLowerCase().includes(q)) : false;
+            const catMatch = item.category ? item.category.toLowerCase().includes(q) : false;
+            return nameMatch || tagMatch || catMatch;
+        }).map(item => ({
+            name: item.name || 'Unknown',
+            category: item.category || 'Other',
+            unit: item.defaultUnit || 'kg',
+            tags: item.tags || []
+        })).slice(0, 5);
+
+        // Fix: Add logging for diagnostic visibility
+        if (results.length > 0 && results[0].name) {
+            catalogDiagnostics.logSearch({
+                query,
+                status: results[0].name.toLowerCase() === q ? 'high_confidence' : 'ambiguous',
+                confidenceScore: results[0].name.toLowerCase() === q ? 100 : 75,
+                selectedName: results[0].name,
+                alternatives: results.slice(1).map(r => ({ name: r.name, score: 60 }))
+            });
+        }
+        
+        return results;
+    }
+----- REPLACE IT WITH -----
+    /**
+     * Suggestions while typing an item name: from this business's own catalog (names, other names and variants);
+     * before any starter packs have been added, from the built-in starter list so the form is useful straight away.
+     */
+    public suggest(query: string): LexiconItem[] {
+        if (!query || query.length < 1) return [];
+        const business = db.getCatalog();
+        const source = business.length > 0 ? business : starterAsCatalogItems();
+        const results = searchCatalog(source, query, 8);
+
+        if (results.length > 0 && results[0].name) {
+            const q = query.toLowerCase();
+            catalogDiagnostics.logSearch({
+                query,
+                status: results[0].name.toLowerCase() === q ? 'high_confidence' : 'ambiguous',
+                confidenceScore: results[0].name.toLowerCase() === q ? 100 : 75,
+                selectedName: results[0].name,
+                alternatives: results.slice(1).map(r => ({ name: r.name, score: 60 }))
+            });
+        }
+        return results;
+    }
+----- END OF CHANGE 9 -----
+
+### CHANGE 10 - src/ui/components/CarcassBreakdown.tsx
+CarcassBreakdown: use the business catalog
+
+----- FIND THIS EXACT TEXT -----
+        setCatalogItems(db.getMasterCatalog());
+----- REPLACE IT WITH -----
+        const load = () => setCatalogItems(db.getCatalog() as any);
+        load();
+        return db.subscribe(load);
+----- END OF CHANGE 10 -----
+
+### CHANGE 11 - src/ui/pages/Inventory.tsx
+Inventory: add Pack as a unit
+
+----- FIND THIS EXACT TEXT -----
+                                        <option value="unit">Unit (ea)</option>
+----- REPLACE IT WITH -----
+                                        <option value="unit">Unit (ea)</option>
+                                        <option value="pack">Pack</option>
+----- END OF CHANGE 11 -----
+
+### CHANGE 12 - src/ui/pages/Inventory.tsx
+Inventory: remember the catalog item picked
+
+----- FIND THIS EXACT TEXT -----
+  const [selectedUom, setSelectedUom] = useState<'kg' | 'unit' | 'pack'>('kg');
+----- REPLACE IT WITH -----
+  const [selectedUom, setSelectedUom] = useState<'kg' | 'unit' | 'pack'>('kg');
+  const [catalogLinkId, setCatalogLinkId] = useState('');
+----- END OF CHANGE 12 -----
+
+### CHANGE 13 - src/ui/pages/Inventory.tsx
+Inventory: applySuggestion
+
+----- FIND THIS EXACT TEXT -----
+      setSelectedUom(item.unit);
+      setShowSuggestions(false);
+----- REPLACE IT WITH -----
+      setSelectedUom(item.unit);
+      setCatalogLinkId(item.catalogItemId || '');
+      setShowSuggestions(false);
+----- END OF CHANGE 13 -----
+
+### CHANGE 14 - src/ui/pages/Inventory.tsx
+Inventory: save the link
+
+----- FIND THIS EXACT TEXT -----
+        supplier: (formData.get('supplier') as string) || 'General',
+    };
+----- REPLACE IT WITH -----
+        supplier: (formData.get('supplier') as string) || 'General',
+        ...(catalogLinkId && !catalogLinkId.startsWith('starter:') ? { masterItemId: catalogLinkId } : {}),
+    };
+----- END OF CHANGE 14 -----
+
+### CHANGE 15 - src/ui/pages/Inventory.tsx
+Inventory: reset the link when the form closes
+
+----- FIND THIS EXACT TEXT -----
+      setSelectedItem(null);
+      setNameInput('');
+----- REPLACE IT WITH -----
+      setSelectedItem(null);
+      setCatalogLinkId('');
+      setNameInput('');
+----- END OF CHANGE 15 -----
+
+### CHANGE 16 - src/App.tsx
+App: import the new page
+
+----- FIND THIS EXACT TEXT -----
+import { MasterCatalog } from '@ui/pages/MasterCatalog';
+----- REPLACE IT WITH -----
+import { CatalogPage } from '@ui/pages/CatalogPage';
+----- END OF CHANGE 16 -----
+
+### CHANGE 17 - src/App.tsx
+App: show the new page
+
+----- FIND THIS EXACT TEXT -----
+            ? <MasterCatalog />
+----- REPLACE IT WITH -----
+            ? <CatalogPage />
+----- END OF CHANGE 17 -----
+
+### CHANGE 18 - src/ui/components/Layout.tsx
+Layout: menu label
+
+----- FIND THIS EXACT TEXT -----
+{ id: 'master-catalog', label: 'Master Catalog', icon: BookOpen, requiredPerm: 'inventory_manage' }
+----- REPLACE IT WITH -----
+{ id: 'master-catalog', label: 'Catalog', icon: BookOpen, requiredPerm: 'inventory_manage' }
+----- END OF CHANGE 18 -----
+
+### CHANGE 19 - firestore.rules
+firestore.rules in the repo (you must ALSO publish the rules in the Firebase Console - see the instructions above)
+
+----- FIND THIS EXACT TEXT -----
+    match /master_catalog
+----- REPLACE IT WITH -----
+    // Each business's OWN catalog (copied from the starter list, then edited freely by the business).
+    match /catalog_items/{itemId} {
+      allow read: if canReadTenantData(resource.data.ownerId);
+      allow create: if hasPerm(request.resource.data.ownerId, 'inventory_manage') &&
+                    request.resource.data.keys().hasAll(['id', 'ownerId', 'name', 'category', 'defaultUnit']) &&
+                    request.resource.data.name is string &&
+                    request.resource.data.name.size() > 0 && request.resource.data.name.size() < 100;
+      allow update: if hasPerm(resource.data.ownerId, 'inventory_manage') &&
+                    request.resource.data.ownerId == resource.data.ownerId;
+      allow delete: if hasPerm(resource.data.ownerId, 'inventory_manage');
+    }
+
+    match /master_catalog
+----- END OF CHANGE 19 -----
+
+### CHANGE 20 - CREATE THIS NEW FILE: src/ui/pages/CatalogPage.tsx
+Use exactly this as the whole content of the file:
+
+----- START OF FILE src/ui/pages/CatalogPage.tsx -----
+import React, { useEffect, useMemo, useState } from 'react';
+import { Search, Plus, Pencil, EyeOff, Eye, Trash2, PackagePlus } from 'lucide-react';
+import { db } from '@infra/db';
+import { useAuthStore } from '@infra/store/authStore';
+import { CatalogItem } from '@core/domain/types';
+import { starterPackStatus } from '@core/domain/catalog';
+import { StarterPackId } from '@core/shared/starterCatalog';
+import { catalogService } from '@infra/services/catalogService';
+import { Toast } from '../components/Toast';
+
+const csv = (s: string) => s.split(',').map(x => x.trim()).filter(Boolean);
+const norm = (s: string) => (s || '').toLowerCase();
+
+export const CatalogPage: React.FC = () => {
+    const { user } = useAuthStore();
+    const [items, setItems] = useState<CatalogItem[]>([]);
+    const [search, setSearch] = useState('');
+    const [categoryFilter, setCategoryFilter] = useState('All');
+    const [showHidden, setShowHidden] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' | 'info' } | null>(null);
+    const [editing, setEditing] = useState<CatalogItem | null>(null);
+    const [isModalOpen, setIsModalOpen] = useState(false);
+
+    useEffect(() => {
+        const load = () => setItems(db.getCatalog(true));
+        load();
+        return db.subscribe(load);
+    }, []);
+
+    const visibleItems = useMemo(() => items.filter(i => showHidden ? i.isActive === false : i.isActive !== false), [items, showHidden]);
+    const hiddenCount = useMemo(() => items.filter(i => i.isActive === false).length, [items]);
+    const packs = useMemo(() => starterPackStatus(items), [items]);
+    const missingTotal = packs.reduce((n, p) => n + p.missing, 0);
+
+    const categories = useMemo(() => ['All', ...Array.from(new Set(visibleItems.map(i => i.category)))], [visibleItems]);
+
+    const filtered = useMemo(() => visibleItems.filter(i => {
+        if (categoryFilter !== 'All' && i.category !== categoryFilter) return false;
+        const q = norm(search).trim();
+        if (!q) return true;
+        return norm(i.name).includes(q) ||
+            (i.aliases || []).some(a => norm(a).includes(q)) ||
+            (i.variants || []).some(v => norm(v).includes(q)) ||
+            norm(i.subcategory || '').includes(q);
+    }), [visibleItems, categoryFilter, search]);
+
+    // category -> subcategory -> items
+    const grouped = useMemo(() => {
+        const out: Record<string, Record<string, CatalogItem[]>> = {};
+        filtered.forEach(i => {
+            const c = i.category || 'Other'; const s = i.subcategory || 'General';
+            ((out[c] ||= {})[s] ||= []).push(i);
+        });
+        return out;
+    }, [filtered]);
+
+    const handleInstall = async (ids: StarterPackId[]) => {
+        if (!user) return;
+        setBusy(true);
+        try {
+            const r = await db.installStarterPacks(ids, user);
+            if (r.added > 0) db.logActivity('all', 'CATALOG_ADD', `Added ${r.added} starter items to the catalog`, user).catch(() => {});
+            setToast({ msg: r.added > 0 ? `Added ${r.added} items to your catalog.` : 'Nothing new to add.', type: r.added > 0 ? 'success' : 'info' });
+        } catch (e: any) {
+            setToast({ msg: e.message || 'Could not add the items.', type: 'error' });
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleSave = async (e: React.FormEvent<HTMLFormElement>) => {
+        e.preventDefault();
+        if (!user) return;
+        const f = new FormData(e.currentTarget);
+        const data: Partial<CatalogItem> = {
+            name: String(f.get('name') || '').trim(),
+            category: String(f.get('category') || 'Other'),
+            subcategory: String(f.get('subcategory') || '').trim(),
+            defaultUnit: String(f.get('unit') || 'kg') as any,
+            aliases: csv(String(f.get('aliases') || '')),
+            variants: csv(String(f.get('variants') || '')),
+        };
+        setBusy(true);
+        try {
+            if (editing) await db.updateCatalogItem(editing.id, data);
+            else await db.addCatalogItem(data, user);
+            setToast({ msg: editing ? 'Item updated.' : 'Item added.', type: 'success' });
+            setIsModalOpen(false); setEditing(null);
+        } catch (err: any) {
+            setToast({ msg: err.message || 'Could not save the item.', type: 'error' });
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleRemove = async (item: CatalogItem) => {
+        const isStarter = !!item.starterKey;
+        const ok = window.confirm(isStarter
+            ? `Hide "${item.name}"? It will stop appearing in suggestions. You can restore it under "Hidden items".`
+            : `Delete "${item.name}"? This cannot be undone.`);
+        if (!ok) return;
+        try { await db.removeCatalogItem(item.id); setToast({ msg: isStarter ? 'Item hidden.' : 'Item deleted.', type: 'success' }); }
+        catch (err: any) { setToast({ msg: err.message, type: 'error' }); }
+    };
+
+    const handleRestore = async (item: CatalogItem) => {
+        try { await db.restoreCatalogItem(item.id); setToast({ msg: 'Item restored.', type: 'success' }); }
+        catch (err: any) { setToast({ msg: err.message, type: 'error' }); }
+    };
+
+    const field = "w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500 font-bold text-slate-700 text-sm";
+    const label = "block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2 ml-1";
+
+    return (
+        <div className="space-y-8 animate-slide-up pb-20">
+            {toast && <Toast message={toast.msg} type={toast.type} onClose={() => setToast(null)} />}
+
+            <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
+                <div>
+                    <h1 className="text-3xl font-black text-slate-900 tracking-tight">Catalog</h1>
+                    <p className="text-slate-500 font-medium mt-1">The products your business sells. They appear as suggestions when you add stock.</p>
+                </div>
+                <button onClick={() => { setEditing(null); setIsModalOpen(true); }}
+                    className="px-6 py-3 bg-slate-900 text-white rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-slate-700 transition flex items-center gap-2 self-start">
+                    <Plus size={16} /> Add item
+                </button>
+            </div>
+
+            {/* Starter packs */}
+            <div className="bg-white p-8 rounded-[2.5rem] shadow-premium border border-slate-100">
+                <div className="flex items-center justify-between mb-6">
+                    <div>
+                        <h2 className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Starter packs</h2>
+                        <p className="text-sm text-slate-500 font-medium mt-1">
+                            {missingTotal > 0
+                                ? 'Common cuts and braai-shop goods to build on. Adding a pack copies the items into YOUR catalog, which you can then change freely.'
+                                : 'All starter items are in your catalog.'}
+                        </p>
+                    </div>
+                    {missingTotal > 0 && (
+                        <button disabled={busy} onClick={() => handleInstall(packs.filter(p => p.missing > 0).map(p => p.id))}
+                            className="px-5 py-3 bg-primary-600 text-white rounded-xl font-black text-[10px] uppercase tracking-widest hover:bg-primary-700 transition disabled:opacity-50 flex items-center gap-2 shrink-0">
+                            <PackagePlus size={14} /> Add everything missing ({missingTotal})
+                        </button>
+                    )}
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {packs.map(p => (
+                        <div key={p.id} className="p-5 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between gap-4">
+                            <div>
+                                <p className="font-black text-slate-800 text-sm">{p.label}</p>
+                                <p className="text-[11px] text-slate-400 font-medium">{p.description}</p>
+                                <p className="text-[10px] font-black uppercase tracking-widest mt-2 text-slate-500">{p.added} of {p.total} added</p>
+                            </div>
+                            {p.missing > 0 ? (
+                                <button disabled={busy} onClick={() => handleInstall([p.id])}
+                                    className="px-4 py-2 bg-white border border-slate-200 rounded-xl font-black text-[10px] uppercase tracking-widest text-slate-700 hover:bg-slate-100 transition disabled:opacity-50 shrink-0">
+                                    {p.added === 0 ? 'Add pack' : `Add ${p.missing} missing`}
+                                </button>
+                            ) : <span className="text-emerald-600 text-[10px] font-black uppercase tracking-widest shrink-0">Complete</span>}
+                        </div>
+                    ))}
+                </div>
+            </div>
+
+            {/* Search and filters */}
+            <div className="space-y-4">
+                <div className="relative">
+                    <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                    <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search by name, other name or variant (e.g. tenderloin, boneless)..."
+                        className="w-full pl-12 pr-4 py-4 bg-white border border-slate-200 rounded-2xl outline-none focus:ring-2 focus:ring-primary-500 font-medium" />
+                </div>
+                <div className="flex flex-wrap gap-2 items-center">
+                    {categories.map(c => (
+                        <button key={c} onClick={() => setCategoryFilter(c)}
+                            className={`px-4 py-2 rounded-full text-[10px] font-black uppercase tracking-widest transition ${categoryFilter === c ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-500 hover:bg-slate-50'}`}>
+                            {c}
+                        </button>
+                    ))}
+                    {(hiddenCount > 0 || showHidden) && (
+                        <button onClick={() => { setShowHidden(v => !v); setCategoryFilter('All'); }}
+                            className="ml-auto px-4 py-2 rounded-full text-[10px] font-black uppercase tracking-widest bg-white border border-slate-200 text-slate-500 hover:bg-slate-50 flex items-center gap-2">
+                            {showHidden ? <><Eye size={12} /> Back to catalog</> : <><EyeOff size={12} /> Hidden items ({hiddenCount})</>}
+                        </button>
+                    )}
+                </div>
+            </div>
+
+            {/* List */}
+            {filtered.length === 0 ? (
+                <div className="bg-white p-12 rounded-[2.5rem] border border-slate-100 text-center">
+                    <p className="text-slate-500 font-medium">
+                        {items.length === 0 ? 'Your catalog is empty. Add a starter pack above, or add your own items.' : 'No items match.'}
+                    </p>
+                </div>
+            ) : Object.keys(grouped).sort().map(cat => (
+                <div key={cat} className="bg-white rounded-[2.5rem] shadow-premium border border-slate-100 overflow-hidden">
+                    <div className="px-8 py-5 bg-slate-50 border-b border-slate-100 flex items-center gap-3">
+                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${catalogService.getColorClasses(cat)}`}>
+                            <i className={`fas ${catalogService.getIcon(cat)}`}></i>
+                        </div>
+                        <h3 className="font-black text-slate-900">{cat}</h3>
+                    </div>
+                    {Object.keys(grouped[cat]).sort().map(sub => (
+                        <div key={sub}>
+                            <p className="px-8 pt-5 pb-2 text-[10px] font-black text-slate-400 uppercase tracking-widest">{sub}</p>
+                            {grouped[cat][sub].map(item => (
+                                <div key={item.id} className="px-8 py-4 flex items-center justify-between gap-4 border-t border-slate-50 hover:bg-slate-50/60">
+                                    <div className="min-w-0">
+                                        <p className="font-black text-slate-800 text-sm">{item.name}
+                                            <span className="ml-3 text-[10px] font-black uppercase tracking-widest text-slate-400">{item.defaultUnit}</span>
+                                        </p>
+                                        {(item.aliases && item.aliases.length > 0) && <p className="text-[11px] text-slate-400 font-medium truncate">Also: {item.aliases.join(', ')}</p>}
+                                        {(item.variants && item.variants.length > 0) && <p className="text-[11px] text-slate-400 font-medium truncate">Options: {item.variants.join(' / ')}</p>}
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                        {showHidden ? (
+                                            <button onClick={() => handleRestore(item)} className="px-4 py-2 rounded-xl border border-slate-200 text-[10px] font-black uppercase tracking-widest text-slate-600 hover:bg-white">Restore</button>
+                                        ) : (<>
+                                            <button aria-label={`Edit ${item.name}`} onClick={() => { setEditing(item); setIsModalOpen(true); }} className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-white"><Pencil size={16} /></button>
+                                            <button aria-label={`${item.starterKey ? 'Hide' : 'Delete'} ${item.name}`} onClick={() => handleRemove(item)} className="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-white">
+                                                {item.starterKey ? <EyeOff size={16} /> : <Trash2 size={16} />}
+                                            </button>
+                                        </>)}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    ))}
+                </div>
+            ))}
+
+            {/* Add / edit */}
+            {isModalOpen && (
+                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+                    <div className="bg-white w-full max-w-xl rounded-[2.5rem] p-8 shadow-2xl max-h-[90vh] overflow-y-auto">
+                        <h3 className="text-2xl font-black text-slate-900 mb-6">{editing ? 'Edit item' : 'Add catalog item'}</h3>
+                        <form onSubmit={handleSave} className="space-y-5" key={editing?.id || 'new'}>
+                            <div><label className={label}>Name</label><input name="name" required defaultValue={editing?.name} className={field} placeholder="e.g. Rump Steak" /></div>
+                            <div className="grid grid-cols-2 gap-4">
+                                <div><label className={label}>Category</label>
+                                    <select name="category" defaultValue={editing?.category || 'Beef'} className={field}>
+                                        {catalogService.getTypes().map(c => <option key={c} value={c}>{c}</option>)}
+                                    </select></div>
+                                <div><label className={label}>Sold by</label>
+                                    <select name="unit" defaultValue={editing?.defaultUnit || 'kg'} className={field}>
+                                        <option value="kg">Weight (kg)</option><option value="unit">Unit (each)</option><option value="pack">Pack</option>
+                                    </select></div>
+                            </div>
+                            <div><label className={label}>Group (optional)</label><input name="subcategory" defaultValue={editing?.subcategory} className={field} placeholder="e.g. Braai / Grilling Cuts" /></div>
+                            <div><label className={label}>Other names (separate with commas)</label><input name="aliases" defaultValue={(editing?.aliases || []).join(', ')} className={field} placeholder="e.g. Tenderloin, Fillet" /></div>
+                            <div><label className={label}>Options (separate with commas)</label><input name="variants" defaultValue={(editing?.variants || []).join(', ')} className={field} placeholder="e.g. Bone-in, Boneless" /></div>
+                            <div className="flex gap-3 pt-2">
+                                <button type="button" onClick={() => { setIsModalOpen(false); setEditing(null); }} className="flex-1 py-4 rounded-2xl border border-slate-200 font-black text-xs uppercase tracking-widest text-slate-500 hover:bg-slate-50">Cancel</button>
+                                <button type="submit" disabled={busy} className="flex-1 py-4 rounded-2xl bg-slate-900 text-white font-black text-xs uppercase tracking-widest hover:bg-slate-700 disabled:opacity-50">{editing ? 'Save changes' : 'Add item'}</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+};
+----- END OF FILE src/ui/pages/CatalogPage.tsx -----

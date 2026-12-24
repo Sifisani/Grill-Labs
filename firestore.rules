@@ -148,6 +148,18 @@ service cloud.firestore {
       allow delete: if isDeveloper();
     }
 
+    // Each business's OWN catalog (copied from the starter list, then edited freely by the business).
+    match /catalog_items/{itemId} {
+      allow read: if canReadTenantData(resource.data.ownerId);
+      allow create: if hasPerm(request.resource.data.ownerId, 'inventory_manage') &&
+                    request.resource.data.keys().hasAll(['id', 'ownerId', 'name', 'category', 'defaultUnit']) &&
+                    request.resource.data.name is string &&
+                    request.resource.data.name.size() > 0 && request.resource.data.name.size() < 100;
+      allow update: if hasPerm(resource.data.ownerId, 'inventory_manage') &&
+                    request.resource.data.ownerId == resource.data.ownerId;
+      allow delete: if hasPerm(resource.data.ownerId, 'inventory_manage');
+    }
+
     match /master_catalog/{itemId} {
       allow read: if isAuthenticated();
       allow write: if isDeveloper(); // Only developers should modify the master catalog

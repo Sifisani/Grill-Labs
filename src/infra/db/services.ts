@@ -1,10 +1,12 @@
 import { DatabaseCore } from './core';
-import { User, LoginResponse, InventoryItem, Sale, Butchery, Business, RegisterData, ALL_PERMISSIONS } from '@core/domain/types';
+import { User, LoginResponse, InventoryItem, Sale, CatalogItem, Butchery, Business, RegisterData, ALL_PERMISSIONS } from '@core/domain/types';
 import { createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
 import { COLLS } from './config';
 import { WriteOp, buildStockOps, round2, round4 } from './stockOps';
 import { buildAuditFeed } from '@core/domain/audit';
+import { planStarterInstall, starterToCatalogDoc } from '@core/domain/catalog';
+import { StarterPackId } from '@core/shared/starterCatalog';
 
 export class AuthService {
     constructor(private core: DatabaseCore) {}
@@ -585,6 +587,71 @@ export class CatalogService {
     }
     
     async migrateInventorySchema(): Promise<void> {}
+
+    // ---------------- The business's OWN catalog ----------------
+
+    /** This business's catalog, A-Z by category then name. Hidden (archived) items are left out unless asked for. */
+    getCatalog(includeHidden = false): CatalogItem[] {
+        const all: CatalogItem[] = this.core.cache.catalog || [];
+        return all
+            .filter(i => includeHidden || i.isActive !== false)
+            .slice()
+            .sort((a, b) =>
+                (a.category || '').localeCompare(b.category || '') ||
+                (a.subcategory || '').localeCompare(b.subcategory || '') ||
+                (a.name || '').localeCompare(b.name || ''));
+    }
+
+    async addCatalogItem(data: Partial<CatalogItem>, user: User): Promise<CatalogItem> {
+        const ownerId = user.ownerId || user.id;
+        const name = (data.name || '').trim();
+        if (!name) throw new Error('Please enter a name.');
+        const exists = this.getCatalog(true).some(i =>
+            i.category === data.category && (i.name || '').trim().toLowerCase() === name.toLowerCase());
+        if (exists) throw new Error(`"${name}" is already in your catalog.`);
+        const doc = {
+            name, category: data.category || 'Other', subcategory: (data.subcategory || '').trim(),
+            defaultUnit: data.defaultUnit || 'kg', aliases: data.aliases || [], variants: data.variants || [],
+            ownerId, isActive: true, createdAt: new Date().toISOString()
+        };
+        return await this.core.write(COLLS.CATALOG_ITEMS, doc) as CatalogItem;
+    }
+
+    async updateCatalogItem(id: string, data: Partial<CatalogItem>): Promise<void> {
+        const { id: _id, ownerId: _o, starterKey: _k, ...fields } = data as any; // identity never changes
+        await this.core.update(COLLS.CATALOG_ITEMS, id, fields);
+    }
+
+    /** Starter items are hidden (so "add missing items" never brings them back); your own items are erased. */
+    async removeCatalogItem(id: string): Promise<void> {
+        const item = (this.core.cache.catalog || []).find((i: CatalogItem) => i.id === id);
+        if (item?.starterKey) await this.core.update(COLLS.CATALOG_ITEMS, id, { isActive: false });
+        else await this.core.delete(COLLS.CATALOG_ITEMS, id);
+    }
+
+    async restoreCatalogItem(id: string): Promise<void> {
+        await this.core.update(COLLS.CATALOG_ITEMS, id, { isActive: true });
+    }
+
+    /**
+     * Copies the chosen starter packs into this business's catalog. Only items the business does not have yet are
+     * added: nothing is duplicated, hidden items stay hidden, and nothing the owner edited is overwritten.
+     */
+    async installStarterPacks(packIds: StarterPackId[], user: User): Promise<{ added: number; skipped: number }> {
+        const ownerId = user.ownerId || user.id;
+        const existing: CatalogItem[] = this.core.cache.catalog || [];
+        const toAdd = planStarterInstall(existing, packIds);
+        const now = new Date().toISOString();
+        const ops: WriteOp[] = toAdd.map(item => {
+            const doc = starterToCatalogDoc(item, ownerId, now);
+            return { kind: 'set' as const, coll: COLLS.CATALOG_ITEMS, id: doc.id, data: doc };
+        });
+        for (let i = 0; i < ops.length; i += 400) {
+            await this.core.commitOps(ops.slice(i, i + 400));
+        }
+        const requested = planStarterInstall([], packIds).length;
+        return { added: toAdd.length, skipped: requested - toAdd.length };
+    }
 }
 
 export class MetricsService {

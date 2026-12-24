@@ -44,7 +44,7 @@ export const Layout: React.FC<LayoutProps> = ({
     { id: 'sales', label: 'Sales History', icon: History, requiredPerm: 'sales_view' },
     { id: 'wastage', label: 'Wastage Logs', icon: Trash2, requiredPerm: 'inventory_manage' },
     { id: 'users', label: 'Team', icon: Users, requiredPerm: 'users_manage' },
-    { id: 'master-catalog', label: 'Master Catalog', icon: BookOpen, requiredPerm: 'inventory_manage' }, 
+    { id: 'master-catalog', label: 'Catalog', icon: BookOpen, requiredPerm: 'inventory_manage' }, 
     // CTO: Settings restricted to Owner only as per request
     { id: 'profile', label: 'Settings', icon: Settings, requiredPerm: 'owner_only' }, 
   ];

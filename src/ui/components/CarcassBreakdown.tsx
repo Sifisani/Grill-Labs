@@ -53,7 +53,9 @@ export const CarcassBreakdown: React.FC<CarcassBreakdownProps> = ({ selectedButc
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     useEffect(() => {
-        setCatalogItems(db.getMasterCatalog());
+        const load = () => setCatalogItems(db.getCatalog() as any);
+        load();
+        return db.subscribe(load);
     }, []);
 
     const handleAnimalTypeChange = (type: 'Beef' | 'Pork' | 'Lamb') => {

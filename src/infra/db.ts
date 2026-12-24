@@ -7,7 +7,8 @@ import {
 
 import { COLLS } from './db/config';
 import { sendPasswordResetEmail } from 'firebase/auth';
-import type { LoginResponse, User, Business, Butchery, InventoryItem, Sale, MasterCatalogItem, SystemActivity, InventoryLog, WastageLog, Message } from '@core/domain/types';
+import type { LoginResponse, User, Business, Butchery, InventoryItem, Sale, MasterCatalogItem, CatalogItem, SystemActivity, InventoryLog, WastageLog, Message } from '@core/domain/types';
+import type { StarterPackId } from '@core/shared/starterCatalog';
 export { COLLS };
 
 class DatabaseFacade {
@@ -114,6 +115,13 @@ class DatabaseFacade {
     // --- Master Catalog ---
     public getMasterCatalog(): MasterCatalogItem[] { return this.catalogSrc.getMasterCatalog(); }
     public getCatalogVersion(): number { return this.catalogSrc.getCatalogVersion(); }
+    // The business's own catalog
+    public getCatalog(includeHidden = false): CatalogItem[] { return this.catalogSrc.getCatalog(includeHidden); }
+    public async addCatalogItem(data: Partial<CatalogItem>, user: User) { return this.catalogSrc.addCatalogItem(data, user); }
+    public async updateCatalogItem(id: string, data: Partial<CatalogItem>) { return this.catalogSrc.updateCatalogItem(id, data); }
+    public async removeCatalogItem(id: string) { return this.catalogSrc.removeCatalogItem(id); }
+    public async restoreCatalogItem(id: string) { return this.catalogSrc.restoreCatalogItem(id); }
+    public async installStarterPacks(packIds: StarterPackId[], user: User) { return this.catalogSrc.installStarterPacks(packIds, user); }
     public async uploadCatalogImage(file: File, p: (n: number) => void): Promise<string> { return this.catalogSrc.uploadCatalogImage(file, p); }
     public async addToMasterCatalog(item: any) { return this.catalogSrc.addToMasterCatalog(item); }
     public async updateMasterCatalogItem(id: string, data: Partial<MasterCatalogItem>) { return this.catalogSrc.updateMasterCatalogItem(id, data); }

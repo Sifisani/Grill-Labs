@@ -13,7 +13,7 @@ import { LandingPage } from '@ui/pages/LandingPage';
 import { PrivacyPolicy } from '@ui/pages/PrivacyPolicy';
 import { TermsOfService } from '@ui/pages/TermsOfService';
 import { SupportPage } from '@ui/pages/SupportPage';
-import { MasterCatalog } from '@ui/pages/MasterCatalog';
+import { CatalogPage } from '@ui/pages/CatalogPage';
 import { WastageLogPage } from '@ui/pages/WastageLogPage';
 import { HelpCenter } from '@ui/pages/HelpCenter';
 import { AdminMonitor } from '@ui/pages/AdminMonitor';
@@ -118,7 +118,7 @@ const AppContent = () => {
             : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'master-catalog':
         return hasPermission('inventory_manage')
-            ? <MasterCatalog />
+            ? <CatalogPage />
             : <div className="p-8 text-center text-gray-500">Access Denied</div>;
       case 'support':
         return <HelpCenter onOpenChat={() => setIsMessagesOpen(true)} />;
