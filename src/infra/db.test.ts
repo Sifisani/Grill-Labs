@@ -247,6 +247,45 @@ describe('Database Service - Money Loop', () => {
     expect(Date.now() - new Date(me.lastSeenAt).getTime()).toBeLessThan(60000);
   });
 
+  it('should copy starter packs into the business catalog once, without duplicates or overwriting edits', async () => {
+    const user = (await db.login('sifisani@gmail.com', 'password')).user!;
+    const first = await db.installStarterPacks(['lamb'], user);
+    expect(first.added).toBeGreaterThan(10);
+    const lamb = db.getCatalog().filter(i => i.category === 'Lamb');
+    expect(lamb.length).toBe(first.added);
+    // the owner renames one starter item...
+    const target = lamb.find(i => i.starterKey === 'lamb-lamb-shanks')!;
+    await db.updateCatalogItem(target.id, { name: 'Shanks (our name)' });
+    // ...adding the pack again adds nothing and keeps the rename
+    const second = await db.installStarterPacks(['lamb'], user);
+    expect(second.added).toBe(0);
+    expect(db.getCatalog().filter(i => i.category === 'Lamb').length).toBe(lamb.length);
+    expect(db.getCatalog().find(i => i.id === target.id)!.name).toBe('Shanks (our name)');
+  });
+
+  it('should hide starter items (never re-offered) and delete the business\'s own items', async () => {
+    const user = (await db.login('sifisani@gmail.com', 'password')).user!;
+    await db.installStarterPacks(['pork'], user);
+    const starterItem = db.getCatalog().find(i => i.starterKey === 'pork-pork-mince')!;
+    await db.removeCatalogItem(starterItem.id);
+    expect(db.getCatalog().some(i => i.id === starterItem.id)).toBe(false);          // hidden from the list
+    expect(db.getCatalog(true).find(i => i.id === starterItem.id)!.isActive).toBe(false); // but kept, so it is not re-added
+    expect((await db.installStarterPacks(['pork'], user)).added).toBe(0);
+    await db.restoreCatalogItem(starterItem.id);
+    expect(db.getCatalog().some(i => i.id === starterItem.id)).toBe(true);
+
+    const own = await db.addCatalogItem({ name: 'Our House Special', category: 'Pork', defaultUnit: 'kg' }, user);
+    await db.removeCatalogItem(own.id);
+    expect(db.getCatalog(true).some(i => i.id === own.id)).toBe(false);               // really gone
+  });
+
+  it('should refuse a duplicate or empty catalog item', async () => {
+    const user = (await db.login('sifisani@gmail.com', 'password')).user!;
+    await db.addCatalogItem({ name: 'Zebra Biltong', category: 'Sausage', defaultUnit: 'kg' }, user);
+    await expect(db.addCatalogItem({ name: ' zebra biltong ', category: 'Sausage', defaultUnit: 'kg' }, user)).rejects.toThrow(/already in your catalog/);
+    await expect(db.addCatalogItem({ name: '  ', category: 'Sausage', defaultUnit: 'kg' }, user)).rejects.toThrow(/enter a name/);
+  });
+
   it('should provision business entity and primary branch upon owner registration', async () => {
     const regData = {
       name: 'Gugu Dlamini',
