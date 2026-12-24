@@ -89,6 +89,26 @@ export interface LexiconItem {
   category: string;
   unit: 'kg' | 'unit' | 'pack';
   tags: string[];
+  /** The business catalog item this suggestion came from (if any) */
+  catalogItemId?: string;
+}
+
+/** One product in a business's OWN catalog (copied from the starter list or added by the owner). */
+export interface CatalogItem {
+  id: string;
+  ownerId: string;
+  name: string;
+  category: string;
+  subcategory?: string;
+  defaultUnit: 'kg' | 'unit' | 'pack';
+  aliases?: string[];
+  variants?: string[];
+  /** Set when the item came from the starter list; used so "add missing items" never duplicates or revives it */
+  starterKey?: string;
+  starterVersion?: number;
+  /** false = hidden (archived). Starter items are hidden rather than erased, so they are not offered again. */
+  isActive?: boolean;
+  createdAt?: string;
 }
 
 export interface MasterCatalogItem {

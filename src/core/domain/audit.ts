@@ -16,7 +16,7 @@ export const AUDIT_CATEGORIES: { id: AuditCategory; label: string }[] = [
 export function categoryOf(type?: string): AuditCategory | 'other' {
     const t = (type || '').toUpperCase();
     if (t === 'SALE' || t.startsWith('SALE_')) return 'sales';
-    if (t.startsWith('INVENTORY') || t.startsWith('STOCK')) return 'inventory';
+    if (t.startsWith('INVENTORY') || t.startsWith('STOCK') || t.startsWith('CATALOG')) return 'inventory';
     if (t.startsWith('WASTAGE')) return 'wastage';
     if (t.startsWith('USER') || t === 'LOGIN' || t === 'ADMIN') return 'team';
     return 'other';
