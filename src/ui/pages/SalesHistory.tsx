@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useMemo, useContext } from 'react';
 import { db } from '@infra/db';
 import { Sale } from '@core/domain/types';
+import { periodStart, comparisonWindow, periodTotals, percentChange, trendText, pointsText } from '@core/domain/trend';
 import { useAuthStore } from '@infra/store/authStore';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, 
@@ -20,6 +21,7 @@ export const SalesHistory: React.FC<{ selectedButcheryId: string }> = ({ selecte
   const { user } = useAuthStore();
   const [sales, setSales] = useState<Sale[]>([]);
   const [filter, setFilter] = useState<'today' | 'week' | 'month'>('week');
+  const [previousSales, setPreviousSales] = useState<Sale[] | null>(null);
   const [activeTab, setActiveTab] = useState<'ledger' | 'intelligence'>('intelligence');
   const [isLoading, setIsLoading] = useState(false);
   const [toast, setToast] = useState<{ msg: string, type: 'success' | 'error' } | null>(null);
@@ -35,23 +37,16 @@ export const SalesHistory: React.FC<{ selectedButcheryId: string }> = ({ selecte
       
       setIsLoading(true);
       try {
-          const today = new Date();
-          let start: Date;
-          if (filter === 'today') {
-              start = new Date();
-              start.setHours(0,0,0,0);
-          } else if (filter === 'week') {
-              start = new Date();
-              start.setDate(today.getDate() - 7);
-              start.setHours(0,0,0,0);
-          } else {
-              start = new Date();
-              start.setMonth(today.getMonth() - 1);
-              start.setHours(0,0,0,0);
-          }
-          
-          const historicalSales = await db.getSalesHistory(selectedButcheryId, start.toISOString());
-          setSales(historicalSales);
+          const now = new Date();
+          const start = periodStart(filter, now);
+          const win = comparisonWindow(filter, now);
+
+          // Load from the start of the comparison period (when there is one), then split it in two
+          const loaded = await db.getSalesHistory(selectedButcheryId, (win ? win.prevStart : start).toISOString());
+          setSales(loaded.filter(s => new Date(s.timestamp) >= start));
+          setPreviousSales(win
+              ? loaded.filter(s => { const t = new Date(s.timestamp).getTime(); return t >= win.prevStart.getTime() && t < win.prevEnd.getTime(); })
+              : null);
       } catch (e) {
           console.error("[Audit Error]", e);
           setToast({ msg: 'Terminal: Financial query failed.', type: 'error' });
@@ -109,6 +104,20 @@ export const SalesHistory: React.FC<{ selectedButcheryId: string }> = ({ selecte
     };
   }, [sales]);
 
+  // Real comparisons with the previous period; a figure is only shown when it can be worked out honestly.
+  const trends = useMemo<Record<string, string | undefined>>(() => {
+      const win = comparisonWindow(filter, new Date());
+      if (!win || !previousSales) return {};
+      const cur = periodTotals(sales);
+      const prev = periodTotals(previousSales);
+      return {
+          revenue: trendText(percentChange(cur.revenue, prev.revenue), win.label),
+          profit: trendText(percentChange(cur.profit, prev.profit), win.label),
+          margin: pointsText(cur.margin, prev.margin, win.label, prev.revenue > 0),
+          basket: trendText(percentChange(cur.avgBasket, prev.avgBasket), win.label),
+      };
+  }, [sales, previousSales, filter]);
+
   const handleExport = () => {
       window.print();
   };
@@ -153,7 +162,7 @@ export const SalesHistory: React.FC<{ selectedButcheryId: string }> = ({ selecte
              <div className="bg-white p-2 rounded-[1.5rem] shadow-sm border border-slate-100 flex">
                 {(['today', 'week', 'month'] as const).map(f => (
                     <button key={f} onClick={() => setFilter(f)} className={`px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all ${filter === f ? 'bg-slate-900 text-white shadow-lg' : 'text-slate-400 hover:bg-slate-50'}`}>
-                        {f}
+                        {{ today: 'Today', week: 'Last 7 days', month: 'Last 30 days' }[f]}
                     </button>
                 ))}
             </div>
@@ -172,10 +181,10 @@ export const SalesHistory: React.FC<{ selectedButcheryId: string }> = ({ selecte
           <>
             {/* KPI Ribbon */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 animate-slide-up">
-                <StatCard label="Total Revenue" value={`R${stats.revenue.toLocaleString()}`} trend="+12%" icon="fa-coins" color="slate" />
-                <StatCard label="Gross Profit" value={`R${stats.profit.toLocaleString()}`} trend="+8%" icon="fa-chart-pie" color="green" />
-                <StatCard label="Profit Margin" value={`${stats.margin.toFixed(1)}%`} trend="Stable" icon="fa-percent" color="primary" />
-                <StatCard label="Avg Basket" value={`R${(stats.revenue / Math.max(1, sales.length)).toFixed(2)}`} trend="-2%" icon="fa-shopping-basket" color="blue" />
+                <StatCard label="Total Revenue" value={`R${stats.revenue.toLocaleString()}`} trend={trends.revenue} icon="fa-coins" color="slate" />
+                <StatCard label="Gross Profit" value={`R${stats.profit.toLocaleString()}`} trend={trends.profit} icon="fa-chart-pie" color="green" />
+                <StatCard label="Profit Margin" value={`${stats.margin.toFixed(1)}%`} trend={trends.margin} icon="fa-percent" color="primary" />
+                <StatCard label="Avg Basket" value={`R${periodTotals(sales).avgBasket.toFixed(2)}`} trend={trends.basket} icon="fa-shopping-basket" color="blue" />
             </div>
 
             {/* Intelligence Tabs */}
@@ -468,12 +477,15 @@ const StatCard = ({ label, value, trend, icon, color }: any) => {
                 <div className="space-y-4">
                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{label}</p>
                     <p className="text-4xl font-black text-slate-900 tracking-tighter">{value}</p>
-                    <div className="flex items-center gap-2">
-                        <span className={`text-[10px] font-black uppercase px-2 py-1 rounded-lg ${trend.includes('+') ? 'bg-green-50 text-green-600' : trend.includes('-') ? 'bg-red-50 text-red-600' : 'bg-slate-50 text-slate-500'}`}>
-                            {trend}
-                        </span>
-                        <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wide">vs Last Period</span>
-                    </div>
+                    {trend ? (
+                        <div className="flex items-center gap-2">
+                            <span className={`text-[10px] font-black uppercase px-2 py-1 rounded-lg ${trend.startsWith('+') ? 'bg-green-50 text-green-600' : trend.startsWith('-') ? 'bg-red-50 text-red-600' : 'bg-slate-50 text-slate-500'}`}>
+                                {trend}
+                            </span>
+                        </div>
+                    ) : (
+                        <div className="h-6"></div>
+                    )}
                 </div>
                 <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-xl shadow-sm group-hover:scale-110 transition-transform ${iconColor}`}>
                     <i className={`fas ${icon}`}></i>

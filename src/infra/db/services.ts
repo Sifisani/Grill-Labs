@@ -509,7 +509,7 @@ export class MessagesService {
     }
     
     async markMessageRead(mid: string): Promise<void> {
-        await this.core.update(COLLS.MESSAGES, mid, { read: true });
+        await this.core.update(COLLS.MESSAGES, mid, { isRead: true, read: true });
     }
 }
 
@@ -657,11 +657,17 @@ export class CatalogService {
 export class MetricsService {
     constructor(private core: DatabaseCore) {}
     
+    /** Real figures from this account's loaded data (sales: the last 35 days; voided sales are not counted). */
     async getSystemStats(): Promise<any> { 
+        const c = this.core.cache;
+        const completed = (c.sales || []).filter((s: any) => s.status !== 'voided');
         return {
-            users: this.core.cache.users?.length || 0,
-            sales: this.core.cache.sales?.length || 0,
-            businesses: this.core.cache.businesses?.length || 0
+            totalUsers: c.users?.length || 0,
+            activeBusinesses: c.butcheries?.length || 0,
+            totalTransactions: completed.length,
+            totalRevenue: completed.reduce((sum: number, s: any) => sum + (Number(s.totalAmount) || 0), 0),
+            lowStockAlerts: (c.inventory || []).filter((i: any) => i.currentStock <= i.minStock).length,
+            totalMessages: c.messages?.length || 0
         };
     }
 }

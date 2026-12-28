@@ -94,7 +94,7 @@ export const AdminMonitor: React.FC = () => {
                     <i className="fas fa-terminal mr-3"></i>
                     Grill Labs <span className="text-white">Mainframe</span>
                 </h1>
-                <p className="text-xs text-gray-500 mt-1">System Version: {stats.systemVersion} | Cluster: Eswatini-South | DB Size: {stats.databaseSize || '0 MB'}</p>
+                <p className="text-xs text-gray-500 mt-1">Showing this account only | Sales: last 35 days</p>
             </div>
             <div className="flex gap-4">
                  <div className="text-right">
@@ -146,7 +146,7 @@ export const AdminMonitor: React.FC = () => {
                     <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
                         <i className="fas fa-receipt text-6xl"></i>
                     </div>
-                    <h3 className="text-gray-500 text-xs font-black uppercase tracking-widest mb-2">Total Transactions</h3>
+                    <h3 className="text-gray-500 text-xs font-black uppercase tracking-widest mb-2">Sales (last 35 days)</h3>
                     <p className="text-4xl font-bold text-white">{stats.totalTransactions}</p>
                     <div className="mt-4 flex items-center gap-2 text-orange-500 text-xs font-bold">
                         <i className="fas fa-bolt"></i>
@@ -158,7 +158,7 @@ export const AdminMonitor: React.FC = () => {
                     <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-20 transition-opacity">
                         <i className="fas fa-chart-line text-6xl"></i>
                     </div>
-                    <h3 className="text-gray-500 text-xs font-black uppercase tracking-widest mb-2">Platform Revenue</h3>
+                    <h3 className="text-gray-500 text-xs font-black uppercase tracking-widest mb-2">Revenue (last 35 days)</h3>
                     <p className="text-4xl font-bold text-white">{formatCurrency(stats.totalRevenue || 0)}</p>
                     <div className="mt-4 flex items-center gap-2 text-emerald-500 text-xs font-bold">
                         <i className="fas fa-money-bill-wave"></i>

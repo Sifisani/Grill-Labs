@@ -1,0 +1,13 @@
+# dependencies and build output
+node_modules
+dist
+.vercel
+
+# secrets - never commit these
+.env
+.env.*
+!.env.example
+
+# logs and editor files
+*.log
+.DS_Store

@@ -37,7 +37,7 @@ vi.mock('@ui/pages/LandingPage', () => ({ LandingPage: () => <div>LandingPage</d
 vi.mock('@ui/pages/PrivacyPolicy', () => ({ PrivacyPolicy: () => <div>PrivacyPolicy</div> }));
 vi.mock('@ui/pages/TermsOfService', () => ({ TermsOfService: () => <div>TermsOfService</div> }));
 vi.mock('@ui/pages/SupportPage', () => ({ SupportPage: () => <div>SupportPage</div> }));
-vi.mock('@ui/pages/MasterCatalog', () => ({ MasterCatalog: () => <div>MasterCatalog</div> }));
+vi.mock('@ui/pages/CatalogPage', () => ({ CatalogPage: () => <div>CatalogPage</div> }));
 vi.mock('@ui/pages/WastageLogPage', () => ({ WastageLogPage: () => <div>WastageLogPage</div> }));
 vi.mock('@ui/pages/HelpCenter', () => ({ HelpCenter: () => <div>HelpCenter</div> }));
 vi.mock('@ui/pages/AdminMonitor', () => ({ AdminMonitor: () => <div>AdminMonitor</div> }));

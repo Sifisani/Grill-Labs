@@ -3,6 +3,7 @@ import { Firestore, getFirestore, collection, doc, setDoc, updateDoc, deleteDoc,
 import { Auth, getAuth, onAuthStateChanged } from 'firebase/auth';
 import { COLLS } from './config';
 import { WriteOp, round4 } from './stockOps';
+import { SALES_WINDOW_DAYS } from '@core/domain/trend';
 import { firebaseConfig, isCloudConfigured } from '../firebase/cloudConfig';
 import { User } from '@core/domain/types';
 
@@ -232,7 +233,7 @@ export class DatabaseCore {
         ];
         // Sales: everything from the last 35 days (covers month-to-date and "last 30 days"), not "the latest N".
         // Sale IDs are 9999999999999 - timestamp, so "newer than X" means "ID smaller than X's ID".
-        const salesWindowStart = Date.now() - 35 * 24 * 60 * 60 * 1000;
+        const salesWindowStart = Date.now() - SALES_WINDOW_DAYS * 24 * 60 * 60 * 1000;
         const salesIdBound = `sale-${9999999999999 - salesWindowStart}-~`;
         coreConfigs.push({
             coll: COLLS.SALES, key: 'sales',
