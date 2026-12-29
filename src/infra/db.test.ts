@@ -286,6 +286,38 @@ describe('Database Service - Money Loop', () => {
     await expect(db.addCatalogItem({ name: '  ', category: 'Sausage', defaultUnit: 'kg' }, user)).rejects.toThrow(/enter a name/);
   });
 
+  it('should mark a message read using the flag the Messages page checks', async () => {
+    const sent = await db.sendDirectMessage('some-user', 'Hello support', 'user', 'a@b.co');
+    const id = (sent as any)?.id || ((db as any).core.cache.messages || []).slice(-1)[0]?.id;
+    expect(id).toBeTruthy();
+    await db.markMessageRead(id);
+    const stored = ((db as any).core.cache.messages || []).find((m: any) => m.id === id);
+    expect(stored.isRead).toBe(true);
+  });
+
+  it('should report real system figures for the Admin Monitor, leaving out voided sales', async () => {
+    const user = (await db.login('sifisani@gmail.com', 'password')).user!;
+    const item = await db.addInventoryItem({
+      butcheryId: 'ceo-branch-1', name: 'Stats Test Chops', category: 'Pork',
+      sellingPrice: 10, costPrice: 5, unit: 'kg', currentStock: 50, minStock: 1, supplier: 'S'
+    }, user);
+    const mk = (amt: number) => db.createSale({
+      butcheryId: 'ceo-branch-1', cashierId: user.id, cashierName: 'T', cashierRole: user.role,
+      ownerId: user.ownerId || user.id, totalAmount: amt, amountTendered: amt, changeGiven: 0, paymentMethod: 'cash',
+      items: [{ inventoryItemId: item.id, quantity: 1, priceAtSale: amt, costPrice: 5, name: item.name, category: 'Pork' }]
+    } as any);
+    const before = await db.getSystemStats();
+    await mk(40);
+    const toVoid = await mk(75);
+    await db.voidSale(toVoid, 'test', user);
+    const after = await db.getSystemStats();
+    expect(after.totalTransactions).toBe(before.totalTransactions + 1);
+    expect(after.totalRevenue).toBe(before.totalRevenue + 40);
+    for (const k of ['totalUsers', 'activeBusinesses', 'totalTransactions', 'totalRevenue', 'lowStockAlerts', 'totalMessages']) {
+      expect(typeof after[k]).toBe('number');
+    }
+  });
+
   it('should provision business entity and primary branch upon owner registration', async () => {
     const regData = {
       name: 'Gugu Dlamini',
